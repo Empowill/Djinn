@@ -357,4 +357,13 @@ func TestService_Beside(t *testing.T) {
 		t.Errorf("the script said nothing waits because %q", why)
 	}
 	notGranted(t, alone, "a script said nothing, beside two")
+	// Outside any task and any project, the waiter too says only who it is.
+	res, err := client.List(t.Context(), connect.NewRequest(&machinev1.GateServiceListRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := res.Msg.GetGates()[0].GetWaiters(); len(w) != 1 || w[0].GetWho() != "a holder outside any task: ./rebuild.sh" ||
+		w[0].GetTaskId() != "" || w[0].GetProject() != "" {
+		t.Errorf("waiters: %v", w)
+	}
 }

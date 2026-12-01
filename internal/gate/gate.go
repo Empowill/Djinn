@@ -1130,11 +1130,9 @@ func (g *Gates) IfritWaits() map[string][]string {
 // State is a gate held or waited for.
 type State struct {
 	Name, Holder, HolderTaskID string
-	Project                    string    // the holder's project, by name; "" when none
-	WaitingProjects            []string  // the waiters' projects, by name, in the order of Waiting; "" for one of none
-	Since, Until               time.Time // Until: when it is taken back at the latest; zero when not known
-	Waiting                    []string
-	WaitingTaskIDs             []string          // the tasks of the waiters, in the same order; a waiter outside any task left out
+	Project                    string            // the holder's project, by name; "" when none
+	Since, Until               time.Time         // Until: when it is taken back at the latest; zero when not known
+	Waiters                    []Waiter          // the commands that wait for it, the next one first
 	TakesSlot                  bool              // held alone outside a running worker
 	Sharers                    []Sharer          // the light commands that share it, the first granted first; Holder is the first unless one holds it alone
 	Ifrit                      bool              // held by a lit ifrit, until it goes out or ends
@@ -1143,6 +1141,13 @@ type State struct {
 
 // Sharer is a command that holds a gate shared with others.
 type Sharer struct {
+	Who     string // who it is, with what it runs
+	TaskID  string // its task; "" outside any task
+	Project string // its project, by name; "" outside any
+}
+
+// Waiter is a command that waits for a gate.
+type Waiter struct {
 	Who     string // who it is, with what it runs
 	TaskID  string // its task; "" outside any task
 	Project string // its project, by name; "" outside any
@@ -1193,11 +1198,7 @@ func (g *Gates) List() []State {
 			continue // An admission is no gate to list: Held and Waiting tell its task's.
 		}
 		s := get(w.name)
-		s.Waiting = append(s.Waiting, w.who)
-		s.WaitingProjects = append(s.WaitingProjects, w.project)
-		if w.taskID != "" {
-			s.WaitingTaskIDs = append(s.WaitingTaskIDs, w.taskID)
-		}
+		s.Waiters = append(s.Waiters, Waiter{Who: w.who, TaskID: w.taskID, Project: w.project})
 	}
 	g.mu.Unlock()
 	out := make([]State, 0, len(byName))
