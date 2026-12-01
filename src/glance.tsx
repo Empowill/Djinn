@@ -754,9 +754,7 @@ function checkGate(
   if (!gate) return undefined;
   if (batch.some((x) => x.id === gate.holderTaskId))
     return { since: gate.since };
-  const waits = gate.waiting.some((who) =>
-    batch.some((x) => who.startsWith(`${x.code} (${x.title})`)),
-  );
+  const waits = gate.waiters.some((w) => batch.some((x) => x.id === w.taskId));
   return waits ? { holder: gate.holder } : undefined;
 }
 

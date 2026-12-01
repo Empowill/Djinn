@@ -42,12 +42,12 @@ func TestTake(t *testing.T) {
 		notGranted(t, second, "a held gate")
 		other, _ := take(t, g, "e2e", "")
 		await(t, other, "another gate")
-		if l := g.List(); len(l) != 2 || l[0].Name != "codegen" || l[0].HolderTaskID != "W1" || !slices.Equal(l[0].Waiting, []string{"W2"}) ||
-			!slices.Equal(l[0].WaitingTaskIDs, []string{"W2"}) || l[1].WaitingTaskIDs != nil {
+		// Each says its project: the holder's, and each waiter's with its task; a holder outside any task has none.
+		if l := g.List(); len(l) != 2 || l[0].Name != "codegen" || l[0].HolderTaskID != "W1" ||
+			!slices.Equal(l[0].Waiters, []Waiter{{Who: "W2", TaskID: "W2", Project: "dolmen"}}) || l[1].Waiters != nil {
 			t.Errorf("list = %+v", l)
 		}
-		// Each says its project: the holder's, and the waiters' in their order; a holder outside any task has none.
-		if l := g.List(); l[0].Project != "djinn" || !slices.Equal(l[0].WaitingProjects, []string{"dolmen"}) || l[1].Project != "" {
+		if l := g.List(); l[0].Project != "djinn" || l[1].Project != "" {
 			t.Errorf("projects = %+v", l)
 		}
 		// What a task holds, a worker that waits holding nothing; the holder outside any task is no task's.

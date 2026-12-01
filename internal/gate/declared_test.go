@@ -104,7 +104,7 @@ func TestDeclared(t *testing.T) {
 	if why := times(await(t, typedWaits, "the typed gate waits")); why != label+"held by W2: cd back && task run-back, for Ns" {
 		t.Errorf("the typed gate waits because %q", why)
 	}
-	if l := g.List(); len(l) != 2 || l[0].Name != "stack@dolmen" || l[0].HolderTaskID != "W2" || len(l[0].Waiting) != 2 ||
+	if l := g.List(); len(l) != 2 || l[0].Name != "stack@dolmen" || l[0].HolderTaskID != "W2" || len(l[0].Waiters) != 2 ||
 		l[1].Name != "stack@whakatuu" {
 		t.Errorf("list = %+v", l)
 	}

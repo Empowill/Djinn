@@ -67,10 +67,15 @@ const live = [
     holder: "W1 (Lint): go tool task lint",
     holderTaskId: "task-w1",
     since: at(t3 - 98n),
-    waiting: ["W2 (Test): go tool task lint", "a holder outside any task"],
-    waitingTaskIds: ["task-w2"],
     project: "djinn",
-    waitingProjects: ["djinn", ""],
+    waiters: [
+      {
+        who: "W2 (Test): go tool task lint",
+        taskId: "task-w2",
+        project: "djinn",
+      },
+      { who: "a holder outside any task", taskId: "", project: "" },
+    ],
     sharers: [],
     takesSlot: false,
     ifrit: false,
@@ -395,10 +400,12 @@ function heavy() {
     holder: `W${i} (Task): go tool task ${name}`,
     holderTaskId: "task-w1",
     since: ts(end - 60),
-    waiting: ["W10: a", "W11: b", "outside"],
-    waitingTaskIds: ["task-w2"],
     project: "djinn",
-    waitingProjects: ["djinn", "dolmen", ""],
+    waiters: [
+      { who: "W10: a", taskId: "task-w2", project: "djinn" },
+      { who: "W11: b", taskId: "", project: "dolmen" },
+      { who: "outside", taskId: "", project: "" },
+    ],
     sharers: [],
     takesSlot: false,
     ifrit: false,
@@ -772,9 +779,11 @@ test("now, by project: a gate of the machine under its holder's project and each
     holder,
     holderTaskId: "",
     project,
-    waiting: waitingProjects.map((p, i) => `W${i + 10}: ${p}`),
-    waitingTaskIds: [],
-    waitingProjects,
+    waiters: waitingProjects.map((p, i) => ({
+      who: `W${i + 10}: ${p}`,
+      taskId: "",
+      project: p,
+    })),
     sharers: [],
     takesSlot: false,
     ifrit: false,
@@ -831,9 +840,7 @@ test("now, a gate held alone names its holder; held beside, each sharer under it
   const gate = (name, extra) => ({
     ...live[0],
     name,
-    waiting: [],
-    waitingTaskIds: [],
-    waitingProjects: [],
+    waiters: [],
     ...extra,
   });
   const sharers = [
@@ -854,26 +861,39 @@ test("now, a gate held alone names its holder; held beside, each sharer under it
     gate("stack@dolmen", {
       holder: "W1 (Lint): ./rebuild.sh",
       project: "dolmen",
-      waiting: ["W2 (Test): ./read-logs.sh"],
-      waitingTaskIds: ["task-w2"],
-      waitingProjects: ["dolmen"],
+      waiters: [
+        {
+          who: "W2 (Test): ./read-logs.sh",
+          taskId: "task-w2",
+          project: "dolmen",
+        },
+      ],
     }),
     // recette@dolmen held beside by two: W1's script, then one outside any task; W2's script said nothing waits.
     gate("recette@dolmen", {
       holder: sharers[0].who,
       project: "dolmen",
       sharers: sharers.slice(0, 2),
-      waiting: ["W2 (Test): ./rebuild.sh"],
-      waitingTaskIds: ["task-w2"],
-      waitingProjects: ["dolmen"],
+      waiters: [
+        {
+          who: "W2 (Test): ./rebuild.sh",
+          taskId: "task-w2",
+          project: "dolmen",
+        },
+      ],
     }),
     // lint, a gate of the machine, shared by dolmen's W1 and djinn's W2; one outside any project waits.
     gate("lint", {
       holder: sharers[0].who,
       project: "dolmen",
       sharers: [sharers[0], sharers[2]],
-      waiting: ["a holder outside any task: go tool task lint"],
-      waitingProjects: [""],
+      waiters: [
+        {
+          who: "a holder outside any task: go tool task lint",
+          taskId: "",
+          project: "",
+        },
+      ],
     }),
   ];
   // Each sharer counts under its project: lint under dolmen and djinn, held in both.
@@ -1031,9 +1051,7 @@ test("now, each gate a seal: free open, held shut, waited for with a flame per w
   const gate = (name, extra) => ({
     ...live[0],
     name,
-    waiting: [],
-    waitingTaskIds: [],
-    waitingProjects: [],
+    waiters: [],
     ...extra,
   });
   const html = s.renderToStaticMarkup(
@@ -1042,14 +1060,22 @@ test("now, each gate a seal: free open, held shut, waited for with a flame per w
       initialGates: [
         gate("held"),
         gate("waited", {
-          waiting: ["W2 (Test): go tool task lint", "W2 (Test): again"],
-          waitingTaskIds: ["task-w2", "task-w2"],
-          waitingProjects: ["djinn", "djinn"],
+          waiters: [
+            {
+              who: "W2 (Test): go tool task lint",
+              taskId: "task-w2",
+              project: "djinn",
+            },
+            { who: "W2 (Test): again", taskId: "task-w2", project: "djinn" },
+          ],
         }),
         gate("heavy", { takesSlot: true }),
         gate("crowded", {
-          waiting: Array(7).fill("a holder outside any task"),
-          waitingProjects: Array(7).fill("djinn"),
+          waiters: Array(7).fill({
+            who: "a holder outside any task",
+            taskId: "",
+            project: "djinn",
+          }),
         }),
       ],
       initialSummary: summary,

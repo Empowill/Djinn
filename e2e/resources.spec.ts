@@ -281,9 +281,10 @@ async function routeResources(
                 holder: "W1: go tool task lint",
                 holderTaskId: taskId,
                 since: timestampFromMs(start - 60_000),
-                waiting: ["a holder outside any task: go tool task lint"],
                 project: "oil",
-                waitingProjects: [""],
+                waiters: [
+                  { who: "a holder outside any task: go tool task lint" },
+                ],
               },
             ],
           }),

@@ -489,9 +489,9 @@ export function nowGroups(
       e.shares.push(i);
     });
     if (gate.holder && gate.sharers.length === 0) entry(own).holds = true;
-    gate.waiting.forEach((_, i) => {
-      const project = declared ? own : (gate.waitingProjects[i] ?? "");
-      entry(project).waiting.push(i);
+    // Each waiter counts under its own project (GateWaiter.project).
+    gate.waiters.forEach((w, i) => {
+      entry(declared ? own : w.project).waiting.push(i);
     });
     for (const [project, e] of entries) {
       const g = group(project);
@@ -527,7 +527,7 @@ const GatesNow = memo(function GatesNow({
   tasks?: Tasks;
   onWorker?: (taskId: string) => void;
 }) {
-  const busy = gates.some((g) => g.holder || g.waiting.length > 0);
+  const busy = gates.some((g) => g.holder || g.waiters.length > 0);
   const now = useNow(busy);
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -752,11 +752,11 @@ function LiveGate({
             {waiting.map((i) => (
               <li key={i} value={i + 1}>
                 <TaskCode
-                  taskId={waiterTask(g, i)}
+                  taskId={g.waiters[i].taskId}
                   tasks={tasks}
                   onShow={onWorker}
                 />{" "}
-                {g.waiting[i]}
+                {g.waiters[i].who}
               </li>
             ))}
           </ol>
@@ -847,18 +847,6 @@ const Seal = memo(function Seal({ waiters }: { waiters: number }) {
     </div>
   );
 });
-
-// How a waiter outside any task is named (gate.Take).
-const OUTSIDE = "a holder outside any task";
-
-// waiterTask is the task of the i-th of a gate's waiters: their task ids leave those outside any task out, so the ones
-// before i that are outside any task do not count.
-function waiterTask(g: Gate, i: number) {
-  if (g.waitingTaskIds.length === g.waiting.length) return g.waitingTaskIds[i];
-  if (g.waiting[i].startsWith(OUTSIDE)) return "";
-  const k = g.waiting.slice(0, i).filter((w) => !w.startsWith(OUTSIDE)).length;
-  return g.waitingTaskIds[k] ?? "";
-}
 
 // A gate no one holds or waits for, with its last hold.
 function FreeGate({
