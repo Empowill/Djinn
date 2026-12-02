@@ -1039,7 +1039,7 @@ func (g *Gates) heavyHolder(w *waiter) *waiter {
 	}
 	var found *waiter
 	look := func(h *waiter) {
-		if h.heavy && (w.taskID == "" || h.taskID != w.taskID) && (found == nil || h.since.Before(found.since)) {
+		if h.heavy && (w.taskID == "" || h.taskID != w.taskID) && (found == nil || granted(h, found)) {
 			found = h
 		}
 	}
@@ -1052,13 +1052,19 @@ func (g *Gates) heavyHolder(w *waiter) *waiter {
 	return found
 }
 
+// granted says a was granted before b: two granted within one clock tick (~0.5 to 16 ms on Windows) by their order, or
+// the one a holder is named by would depend on a map's order.
+func granted(a, b *waiter) bool {
+	return a.since.Before(b.since) || a.since.Equal(b.since) && a.seq < b.seq
+}
+
 // sharer is the first granted of those that share the declared gate w waits to hold alone, leaving out w's own task's:
 // one of its commands may run the other (a beside command whose script runs djinn gate run with the gate), and would
 // wait for itself. nil when none does. The caller holds g.mu.
 func (g *Gates) sharer(w *waiter) *waiter {
 	var found *waiter
 	for h := range g.shared {
-		if h.name == w.name && (w.taskID == "" || h.taskID != w.taskID) && (found == nil || h.since.Before(found.since)) {
+		if h.name == w.name && (w.taskID == "" || h.taskID != w.taskID) && (found == nil || granted(h, found)) {
 			found = h
 		}
 	}
