@@ -348,7 +348,7 @@ test("an ifrit's card: its word, its links and gates, Finish; out, Relight; warn
             holder: "W12 (Front of the lamp W12): task run-back",
             holderTaskId: "i1",
             ifrit: true,
-            waiting: ["W15 (Tests): go tool task test"],
+            waiters: [{ who: "W15 (Tests): go tool task test", taskId: "t15" }],
             expireTime: ifritAt(release / 1000),
           },
           { name: "lint", holder: "W3 (Lint)", holderTaskId: "t3" },
@@ -438,14 +438,17 @@ test("an ifrit's card: its word, its links and gates, Finish; out, Relight; warn
     ),
   );
   // A task no ifrit holds up: no such line.
-  assert.doesNotMatch(card({ ...waiter, code: "W16" }), /ifrit-wait/);
+  assert.doesNotMatch(
+    card({ ...waiter, id: "t16", code: "W16" }),
+    /ifrit-wait/,
+  );
 });
 
 test("the status bar says how many gates an ifrit holds, apart, with a vermilion dot", () => {
   const gates = [
-    { name: "stack", holder: "W12 (Front)", ifrit: true, waiting: [] },
-    { name: "lint", holder: "W3 (Lint)", ifrit: false, waiting: [] },
-    { name: "test", holder: "", ifrit: false, waiting: ["W4 (Test)"] },
+    { name: "stack", holder: "W12 (Front)", ifrit: true, waiters: [] },
+    { name: "lint", holder: "W3 (Lint)", ifrit: false, waiters: [] },
+    { name: "test", holder: "", ifrit: false, waiters: [{ who: "W4 (Test)" }] },
   ];
   assert.equal(
     s.renderToStaticMarkup(h(s.HeldGates, { gates })),

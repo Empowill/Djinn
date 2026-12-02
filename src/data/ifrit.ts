@@ -146,18 +146,14 @@ export interface IfritWait {
   release: string;
 }
 
-// ifritWaitOf is the gate held by an ifrit that the task waits for, if any. Djinn names each waiter by its code and
-// title, then what it runs (gate.Gates, Describe).
+// ifritWaitOf is the gate held by an ifrit that the task waits for, if any: a waiter of it is the task's
+// (GateWaiter.task_id).
 export function ifritWaitOf(
-  task: Pick<Task, "code" | "title">,
+  task: Pick<Task, "id">,
   gates: readonly Gate[],
 ): IfritWait | undefined {
-  const who = `${task.code} (${task.title})`;
   const gate = gates.find(
-    (g) =>
-      g.ifrit &&
-      g.holder &&
-      g.waiting.some((w) => w === who || w.startsWith(`${who}:`)),
+    (g) => g.ifrit && g.holder && g.waiters.some((w) => w.taskId === task.id),
   );
   if (!gate) return undefined;
   const release = ms(gate.expireTime);

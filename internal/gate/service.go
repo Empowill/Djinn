@@ -54,6 +54,7 @@ func (s *service) Hold(
 	hold, err := s.g.Take(ctx, Request{
 		Name: name, TaskID: req.Msg.GetTaskId(), What: req.Msg.GetWhat(), Dir: req.Msg.GetDirectory(),
 		PID: int(req.Msg.GetPid()), Timeout: time.Duration(req.Msg.GetTimeoutSeconds()) * time.Second,
+		Beside: req.Msg.GetBeside(),
 	}, func(why string) {
 		_ = stream.Send(&machinev1.GateServiceHoldResponse{State: machinev1.GateState_GATE_STATE_WAITING, Reason: why})
 	})
@@ -134,9 +135,14 @@ func (s *service) List(
 	res := &machinev1.GateServiceListResponse{}
 	for _, st := range s.g.List() {
 		gate := &machinev1.Gate{
-			Name: st.Name, Holder: st.Holder, HolderTaskId: st.HolderTaskID, Waiting: st.Waiting,
-			WaitingTaskIds: st.WaitingTaskIDs, TakesSlot: st.TakesSlot, Resources: st.Use, Ifrit: st.Ifrit,
-			Project: st.Project, WaitingProjects: st.WaitingProjects,
+			Name: st.Name, Holder: st.Holder, HolderTaskId: st.HolderTaskID, TakesSlot: st.TakesSlot, Resources: st.Use,
+			Ifrit: st.Ifrit, Project: st.Project,
+		}
+		for _, w := range st.Waiters {
+			gate.Waiters = append(gate.Waiters, &machinev1.GateWaiter{Who: w.Who, TaskId: w.TaskID, Project: w.Project})
+		}
+		for _, sh := range st.Sharers {
+			gate.Sharers = append(gate.Sharers, &machinev1.GateSharer{Who: sh.Who, TaskId: sh.TaskID, Project: sh.Project})
 		}
 		if !st.Since.IsZero() {
 			gate.Since = timestamppb.New(st.Since)
