@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -189,7 +190,12 @@ func TestNetProbePass(t *testing.T) {
 		t.Errorf("%d probes 20 s after the last; want none more", n-calls)
 	}
 	clock.set(start.Add(time.Minute))
-	e.passes(3)
+	eventually(t, func() bool {
+		e.h.Wake()
+		return probe.count() >= calls+1
+	}, func() string {
+		return fmt.Sprintf("%d probes 60 s after the last; want one", probe.count()-calls)
+	})
 	if n := probe.count(); n != calls+1 {
 		t.Errorf("%d probes 60 s after the last; want one", n-calls)
 	}
