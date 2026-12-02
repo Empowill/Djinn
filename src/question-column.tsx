@@ -390,46 +390,27 @@ export function QuestionColumn({
   // where its scroll anchoring keeps nothing, what grew above the question since (the bar of what waits for you, a
   // wish's group) scrolls the page by as much, before it paints, so it stays where you read it. Once scrolled, the
   // anchoring holds it.
-  // Read at the frame that paints the render, before it paints, once however many renders came before it: read in
-  // the render's own effect, it forced a layout of the whole page at each render of the column, each event of the
-  // stream that touched it, in front of the keys typed meanwhile (W1243, L119). The frame lays the page out anyway.
-  // Asked from a layout effect, so the frame asked for is the one that paints the render.
   const stood = useRef<{ id: string; at: number }>(undefined);
-  const shownNow = useRef(current);
-  const reading = useRef(0);
-  useEffect(
-    () => () => {
-      window.cancelAnimationFrame(reading.current);
-      reading.current = 0;
-    },
-    [],
-  );
   useLayoutEffect(() => {
-    shownNow.current = current;
-    if (reading.current) return;
-    reading.current = window.requestAnimationFrame(() => {
-      reading.current = 0;
-      const was = stood.current;
-      stood.current = undefined;
-      const open = shownNow.current;
-      if (open === undefined || !column.current?.isConnected) return;
-      const element = document.getElementById(`question-${open}`);
-      const scroller = element && scrollerOf(element, true);
-      if (!element || !scroller) return;
-      const view = scroller.getBoundingClientRect();
-      const at = () =>
-        element.getBoundingClientRect().top - view.top + scroller.scrollTop;
-      const top = element.getBoundingClientRect().top;
-      if (
-        was?.id === open &&
-        scroller.scrollTop <= 0 &&
-        top >= view.top &&
-        top < view.bottom &&
-        at() - was.at >= 1
-      )
-        scroller.scrollTop += at() - was.at;
-      stood.current = { id: open, at: at() };
-    });
+    const was = stood.current;
+    stood.current = undefined;
+    if (current === undefined || !column.current?.isConnected) return;
+    const element = document.getElementById(`question-${current}`);
+    const scroller = element && scrollerOf(element, true);
+    if (!element || !scroller) return;
+    const view = scroller.getBoundingClientRect();
+    const at = () =>
+      element.getBoundingClientRect().top - view.top + scroller.scrollTop;
+    const top = element.getBoundingClientRect().top;
+    if (
+      was?.id === current &&
+      scroller.scrollTop <= 0 &&
+      top >= view.top &&
+      top < view.bottom &&
+      at() - was.at >= 1
+    )
+      scroller.scrollTop += at() - was.at;
+    stood.current = { id: current, at: at() };
   });
 
   return (
