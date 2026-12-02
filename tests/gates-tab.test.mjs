@@ -67,10 +67,16 @@ const live = [
     holder: "W1 (Lint): go tool task lint",
     holderTaskId: "task-w1",
     since: at(t3 - 98n),
-    waiting: ["W2 (Test): go tool task lint", "a holder outside any task"],
-    waitingTaskIds: ["task-w2"],
     project: "djinn",
-    waitingProjects: ["djinn", ""],
+    waiters: [
+      {
+        who: "W2 (Test): go tool task lint",
+        taskId: "task-w2",
+        project: "djinn",
+      },
+      { who: "a holder outside any task", taskId: "", project: "" },
+    ],
+    sharers: [],
     takesSlot: false,
     ifrit: false,
   },
@@ -394,10 +400,13 @@ function heavy() {
     holder: `W${i} (Task): go tool task ${name}`,
     holderTaskId: "task-w1",
     since: ts(end - 60),
-    waiting: ["W10: a", "W11: b", "outside"],
-    waitingTaskIds: ["task-w2"],
     project: "djinn",
-    waitingProjects: ["djinn", "dolmen", ""],
+    waiters: [
+      { who: "W10: a", taskId: "task-w2", project: "djinn" },
+      { who: "W11: b", taskId: "", project: "dolmen" },
+      { who: "outside", taskId: "", project: "" },
+    ],
+    sharers: [],
     takesSlot: false,
     ifrit: false,
   }));
@@ -770,9 +779,12 @@ test("now, by project: a gate of the machine under its holder's project and each
     holder,
     holderTaskId: "",
     project,
-    waiting: waitingProjects.map((p, i) => `W${i + 10}: ${p}`),
-    waitingTaskIds: [],
-    waitingProjects,
+    waiters: waitingProjects.map((p, i) => ({
+      who: `W${i + 10}: ${p}`,
+      taskId: "",
+      project: p,
+    })),
+    sharers: [],
     takesSlot: false,
     ifrit: false,
   });
@@ -821,6 +833,139 @@ test("now, by project: a gate of the machine under its holder's project and each
       },
       { project: "zz", live: [], free: ["fmt"], held: 0, waiting: 0 },
     ],
+  );
+});
+
+test("now, a gate held alone names its holder; held beside, each sharer under its project; waited for, its queue (Q653 B)", () => {
+  const gate = (name, extra) => ({
+    ...live[0],
+    name,
+    waiters: [],
+    ...extra,
+  });
+  const sharers = [
+    { who: "W1 (Lint): ./read-logs.sh", taskId: "task-w1", project: "dolmen" },
+    {
+      who: "a holder outside any task: ./read-db.sh",
+      taskId: "",
+      project: "dolmen",
+    },
+    {
+      who: "W2 (Test): go tool task lint",
+      taskId: "task-w2",
+      project: "djinn",
+    },
+  ];
+  const gates = [
+    // stack@dolmen held alone by W1's script, W2's waiting behind it.
+    gate("stack@dolmen", {
+      holder: "W1 (Lint): ./rebuild.sh",
+      project: "dolmen",
+      waiters: [
+        {
+          who: "W2 (Test): ./read-logs.sh",
+          taskId: "task-w2",
+          project: "dolmen",
+        },
+      ],
+    }),
+    // recette@dolmen held beside by two: W1's script, then one outside any task; W2's script said nothing waits.
+    gate("recette@dolmen", {
+      holder: sharers[0].who,
+      project: "dolmen",
+      sharers: sharers.slice(0, 2),
+      waiters: [
+        {
+          who: "W2 (Test): ./rebuild.sh",
+          taskId: "task-w2",
+          project: "dolmen",
+        },
+      ],
+    }),
+    // lint, a gate of the machine, shared by dolmen's W1 and djinn's W2; one outside any project waits.
+    gate("lint", {
+      holder: sharers[0].who,
+      project: "dolmen",
+      sharers: [sharers[0], sharers[2]],
+      waiters: [
+        {
+          who: "a holder outside any task: go tool task lint",
+          taskId: "",
+          project: "",
+        },
+      ],
+    }),
+  ];
+  // Each sharer counts under its project: lint under dolmen and djinn, held in both.
+  assert.deepEqual(
+    s
+      .nowGroups(gates, [])
+      .map(
+        (g) =>
+          `${g.project}: ${g.live.map((e) => `${e.name} ${e.holds ? "holds" : "-"} [${e.shares}] [${e.waiting}]`).join(", ")}`,
+      ),
+    [
+      "dolmen: stack holds [] [0], recette holds [0,1] [0], lint holds [0] []",
+      "djinn: lint holds [1] []",
+      ": lint - [] [0]",
+    ],
+  );
+  const html = s.renderToStaticMarkup(
+    h(s.GatesTab, {
+      tasks,
+      onWorker: () => {},
+      initialGates: gates,
+      initialSummary: summary,
+    }),
+  );
+  const text = (part) =>
+    part
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  // A card's text in a part of the page, from its id to the next card or the part's end.
+  const card = (part, id) => {
+    const start = part.indexOf(">", part.indexOf(`id="gate-${id}"`)) + 1;
+    const next = part.indexOf('<li id="gate-', start);
+    const end = part.indexOf("</section>", start);
+    return text(part.slice(start, next < 0 || end < next ? end : next));
+  };
+  const projectOf = (name) =>
+    html.indexOf(`aria-label="${name}"`, html.indexOf("gates-project"));
+
+  // Alone: held, its holder and since when; the waiter in the queue.
+  assert.match(
+    card(html, "stack@dolmen"),
+    /^stack held declared by the project W1 W1 \(Lint\): \.\/rebuild\.sh, for \S+ 1 waiting: W2 W2 \(Test\): \.\/read-logs\.sh$/,
+  );
+  // Beside: held beside, each sharer in grant order with its task's code, none of the holder's use or expiry; the waiter.
+  const recette = card(html, "recette@dolmen");
+  assert.match(
+    recette,
+    /^recette held beside declared by the project 2 hold it beside, the first for \S+: W1 W1 \(Lint\): \.\/read-logs\.sh a holder outside any task: \.\/read-db\.sh 1 waiting: W2 W2 \(Test\): \.\/rebuild\.sh$/,
+  );
+  assert.doesNotMatch(recette, /uses|taken back/);
+  // The machine's lint under dolmen: its own sharer, and one more elsewhere.
+  const dolmen = html.slice(projectOf("dolmen"), projectOf("djinn"));
+  assert.match(
+    card(dolmen, "lint"),
+    /^lint held beside 1 holds it beside, for \S+: W1 W1 \(Lint\): \.\/read-logs\.sh also held beside by 1 \(djinn\)$/,
+  );
+  // Under djinn: W2, the second sharer, numbered so; one more in dolmen. One target for lint's links: the first's card.
+  const djinn = html.slice(
+    projectOf("djinn"),
+    projectOf("Outside any project"),
+  );
+  assert.match(
+    text(djinn),
+    /lint held beside 1 holds it beside, for \S+: W2 W2 \(Test\): go tool task lint also held beside by 1 \(dolmen\)/,
+  );
+  assert.match(djinn, /<li value="2">/);
+  assert.equal(html.match(/id="gate-lint"/g)?.length, 1);
+  // Outside any project, only waiting: who hold it beside, the first named.
+  assert.match(
+    text(html.slice(projectOf("Outside any project"))),
+    /lint waited for held beside by 2, the first W1 \(Lint\): \.\/read-logs\.sh \(dolmen, djinn\) 1 waiting: a holder outside any task: go tool task lint/,
   );
 });
 
@@ -906,9 +1051,7 @@ test("now, each gate a seal: free open, held shut, waited for with a flame per w
   const gate = (name, extra) => ({
     ...live[0],
     name,
-    waiting: [],
-    waitingTaskIds: [],
-    waitingProjects: [],
+    waiters: [],
     ...extra,
   });
   const html = s.renderToStaticMarkup(
@@ -917,14 +1060,22 @@ test("now, each gate a seal: free open, held shut, waited for with a flame per w
       initialGates: [
         gate("held"),
         gate("waited", {
-          waiting: ["W2 (Test): go tool task lint", "W2 (Test): again"],
-          waitingTaskIds: ["task-w2", "task-w2"],
-          waitingProjects: ["djinn", "djinn"],
+          waiters: [
+            {
+              who: "W2 (Test): go tool task lint",
+              taskId: "task-w2",
+              project: "djinn",
+            },
+            { who: "W2 (Test): again", taskId: "task-w2", project: "djinn" },
+          ],
         }),
         gate("heavy", { takesSlot: true }),
         gate("crowded", {
-          waiting: Array(7).fill("a holder outside any task"),
-          waitingProjects: Array(7).fill("djinn"),
+          waiters: Array(7).fill({
+            who: "a holder outside any task",
+            taskId: "",
+            project: "djinn",
+          }),
         }),
       ],
       initialSummary: summary,
