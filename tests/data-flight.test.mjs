@@ -459,9 +459,9 @@ test("a wish's workers that wait, by what holds them: the server's hold, never t
     task("working", S.RUNNING),
   ];
   const waiting = f.gateWaiters([
-    { waitingTaskIds: ["gated", "elsewhere"] },
-    { waitingTaskIds: [] },
-    { waitingTaskIds: ["gated"] },
+    { waiters: [{ taskId: "gated" }, { taskId: "elsewhere" }] },
+    { waiters: [{ taskId: "" }] },
+    { waiters: [{ taskId: "gated" }] },
   ]);
   // One string, sorted and without repeats: the store's selector keeps it while the gates stay.
   assert.equal(waiting, "elsewhere gated");
@@ -1493,7 +1493,7 @@ test("an ifrit's ports are links, its gates those it holds, and a task waiting f
       holder: "W12 (Front of the lamp): task run-back",
       holderTaskId: "i1",
       ifrit: true,
-      waiting: ["W15 (Tests): go tool task test"],
+      waiters: [{ who: "W15 (Tests): go tool task test", taskId: "t15" }],
       expireTime: ms(release),
     },
     {
@@ -1501,19 +1501,19 @@ test("an ifrit's ports are links, its gates those it holds, and a task waiting f
       holder: "W3 (Lint)",
       holderTaskId: "t3",
       ifrit: false,
-      waiting: ["W16 (Other): go tool task lint"],
+      waiters: [{ who: "W16 (Other): go tool task lint", taskId: "t16" }],
     },
     {
       name: "e2e",
       holder: "W12 (Front of the lamp): npx playwright test",
       holderTaskId: "i1",
       ifrit: true,
-      waiting: [],
+      waiters: [],
     },
   ];
   // The gates Djinn lists as its own, and those its running serves hold, each once.
   assert.deepEqual(f.ifritGates(ifrit, gates), ["e2e", "stack"]);
-  const wait = f.ifritWaitOf({ code: "W15", title: "Tests" }, gates);
+  const wait = f.ifritWaitOf({ id: "t15" }, gates);
   assert.equal(wait.gate, "stack");
   assert.equal(wait.holder, "W12 (Front of the lamp): task run-back");
   assert.equal(
@@ -1524,11 +1524,8 @@ test("an ifrit's ports are links, its gates those it holds, and a task waiting f
     }),
   );
   // A gate held by a worker that is no ifrit, or a task that waits for nothing: no line.
-  assert.equal(
-    f.ifritWaitOf({ code: "W16", title: "Other" }, gates),
-    undefined,
-  );
-  assert.equal(f.ifritWaitOf({ code: "W1", title: "Tests" }, gates), undefined);
+  assert.equal(f.ifritWaitOf({ id: "t16" }, gates), undefined);
+  assert.equal(f.ifritWaitOf({ id: "t1" }, gates), undefined);
 
   // The lit ifrits, the latest activity first; one put out is not lit.
   const at = (id, seconds, extra = {}) => ({
