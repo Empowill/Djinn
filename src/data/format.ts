@@ -982,14 +982,12 @@ export function waitText(waits: Waits): string {
   });
 }
 
-// gateWaiters names the tasks that wait for a gate (Gate.waitingTaskIds), sorted, in a single string: a selector of
-// the store gives the same value while they stay, and the gates read every few seconds draw nothing again.
-export function gateWaiters(
-  gates: readonly Pick<Gate, "waitingTaskIds">[],
-): string {
-  return [...new Set(gates.flatMap((gate) => gate.waitingTaskIds))]
-    .sort()
-    .join(" ");
+// gateWaiters names the tasks that wait for a gate (GateWaiter.task_id), sorted, in a single string: a selector of
+// the store gives the same value while they stay, and the gates read every few seconds draw nothing again. A waiter
+// outside any task is left out.
+export function gateWaiters(gates: readonly Pick<Gate, "waiters">[]): string {
+  const ids = gates.flatMap((gate) => gate.waiters.map((w) => w.taskId));
+  return [...new Set(ids.filter(Boolean))].sort().join(" ");
 }
 
 export function taskFinished(status: TaskStatus): boolean {

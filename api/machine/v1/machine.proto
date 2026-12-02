@@ -579,8 +579,8 @@ message Gate {
   string holder_task_id = 3;
   // Since when it is held.
   google.protobuf.Timestamp since = 4;
-  // Who waits for it, the next one first.
-  repeated string waiting = 5;
+  reserved 5, 10, 12;
+  reserved "waiting", "waiting_task_ids", "waiting_projects";
   // Its holder is no running worker (a person's terminal, a lead, a script): the gate takes a worker's slot while it
   // is held, so no new worker starts on it.
   bool takes_slot = 6;
@@ -591,15 +591,38 @@ message Gate {
   // Its holder is an ifrit (plan.v1.TaskKind TASK_KIND_IFRIT): it keeps the gate while it is lit, and gives it back when
   // it goes out, at expire_time at the latest, or ends.
   bool ifrit = 9;
-  // The tasks of those who wait for it, by identifier, the next one first: a waiter outside any task is left out. The
-  // window counts a task's worker that waits for a gate as waiting for a place.
-  repeated string waiting_task_ids = 10;
   // Project of its holder, by name; empty when nobody holds it or its holder is outside any project. A gate a project
   // declares (stack@dolmen) is that project's; a gate named for the machine (lint, e2e) is one for every project, held
   // by a worker of one of them.
   string project = 11;
-  // Projects of those who wait for it, by name, in the order of waiting: empty for a waiter outside any project.
-  repeated string waiting_projects = 12;
+  // Who hold it shared, commands that only use what it guards, the first granted first: empty when it is held alone or
+  // by nobody. holder is the first of them, unless a command holds it alone meanwhile.
+  repeated GateSharer sharers = 13;
+  // Who wait for it, the next one first. The window counts a task's worker that waits for a gate as waiting for a
+  // place.
+  repeated GateWaiter waiters = 14;
+}
+
+// GateSharer is a command that holds a gate shared with others (djinn gate run --beside, or light enough).
+message GateSharer {
+  // Who holds it, and what for, as Gate.holder says it.
+  string who = 1;
+  // Task of the sharer; empty for a sharer outside any task (a person's terminal, a script).
+  string task_id = 2;
+  // Project of the sharer, by name; empty for a sharer outside any project. A gate named for the machine (lint, e2e)
+  // may be shared by workers of several projects.
+  string project = 3;
+}
+
+// GateWaiter is a command that waits for a gate.
+message GateWaiter {
+  // Who waits for it, and what for, as Gate.holder says it.
+  string who = 1;
+  // Task of the waiter; empty for a waiter outside any task (a person's terminal, a script).
+  string task_id = 2;
+  // Project of the waiter, by name; empty for a waiter outside any project. A gate named for the machine (lint, e2e)
+  // may be waited for by workers of several projects.
+  string project = 3;
 }
 
 message GateServiceHoldRequest {
@@ -626,6 +649,10 @@ message GateServiceHoldRequest {
   // limit, the gate held as long as its holder lives; past 3 times its command's usual hold, or an hour unmeasured,
   // the lead of its task is told, and nothing is taken back.
   uint32 timeout_seconds = 6 [(buf.validate.field).uint32.lte = 86400];
+  // The command only reads what the gate guards, and may share it with others that do (djinn gate run --beside). On a
+  // gate its project declares, a command no pattern names holds the gate alone without it; an alone pattern that names
+  // the command wins over it.
+  bool beside = 7;
 }
 
 message GateServiceHoldResponse {
