@@ -43,7 +43,9 @@ func dolmenStack(g *Gates) {
 // heavy, held until it ended; W1101's proof.sh, heavy, asked stack@dolmen alone and waited for that heavy turn; then
 // W1093's film.sh, djinn gate run stack, came to share the gate behind W1101, which waits to hold it alone: it waited
 // for its own task's turbo, through W1101, and nothing passed for an hour. It is now refused at once, saying the hold,
-// its command and what to do; W1101 still waits for the turbo, and goes once it ends.
+// its command and what to do; W1101 still waits for the turbo, and goes once it ends. Since W1082 a script no pattern
+// names holds a declared gate alone, and would pass W1101 while the turbo runs: film.sh says --beside here, to share
+// the gate behind W1101 as it did then.
 func TestOwnHoldQ684(t *testing.T) {
 	t.Parallel()
 	const turbo, proof = "pnpm exec turbo run dev --parallel --filter=console", "bash proof.sh"
@@ -60,7 +62,7 @@ func TestOwnHoldQ684(t *testing.T) {
 	}
 
 	began := time.Now()
-	film, failed := refusedAsk(t, g, Request{Name: "stack", TaskID: "W1093", What: "film.sh", PID: os.Getpid()})
+	film, failed := refusedAsk(t, g, Request{Name: "stack", TaskID: "W1093", What: "film.sh", PID: os.Getpid(), Beside: true})
 	var refused *RefusedError
 	select {
 	case err := <-failed:
@@ -158,7 +160,7 @@ func TestOwnHoldSameGate(t *testing.T) {
 		other, otherWaits := run(t, g, "stack", "W2", "task run-back")
 		await(t, otherWaits, "W2's run-back waits")
 		film := await(t, func() <-chan func() { c, _ := run(t, g, "stack", "W1", "film.sh"); return c }(), "W1's film.sh under its own hold")
-		if l := g.List(); len(l) != 1 || l[0].HolderTaskID != "W1" || len(l[0].Waiting) != 1 {
+		if l := g.List(); len(l) != 1 || l[0].HolderTaskID != "W1" || len(l[0].Waiters) != 1 {
 			t.Errorf("list = %+v", l)
 		}
 		notGranted(t, other, "W2's run-back while W1 holds the stack alone")
@@ -260,7 +262,7 @@ func TestOwnHoldService(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second) // Not refused, it would wait for good.
 	defer cancel()
 	stream, err := server(t, g).Hold(ctx, connect.NewRequest(&machinev1.GateServiceHoldRequest{
-		Name: "stack", TaskId: w1, What: "film.sh", Directory: t.TempDir(), Pid: int32(os.Getpid()),
+		Name: "stack", TaskId: w1, What: "film.sh", Directory: t.TempDir(), Pid: int32(os.Getpid()), Beside: true,
 	}))
 	if err != nil {
 		t.Fatal(err)

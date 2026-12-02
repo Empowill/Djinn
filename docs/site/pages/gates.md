@@ -150,7 +150,7 @@ A worker may leave a command running in the background, a development server or 
 then ask for a gate again. Waiting would then wait for its own task: directly, or behind another task's request that
 waits for that very command. The queue would stop there until someone stopped the command by hand: a heavy front
 server, run in the background, keeps the heavy turn; another worker waits to hold the stack alone behind it; the first
-worker's next script comes to share the stack behind that one, and nothing passes.
+worker's next script, said beside, comes to share the stack behind that one, and nothing passes.
 
 Djinn now follows what each request waits for, holder after holder, through the requests ahead of it. When that
 leads back to a gate the asking task holds:
