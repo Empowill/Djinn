@@ -1703,31 +1703,128 @@ html[data-theme="light"] .wordmark-period {
   display: flex;
 }
 
-@keyframes breathe {
-  50% {
-    opacity: 0.45;
-    transform: scale(0.9);
-  }
-}
-@keyframes float {
-  50% {
-    transform: translateY(-0.3125rem);
-  }
-}
 @keyframes wave-flow {
   50% {
     transform: translateY(-0.3125rem);
     opacity: 0.85;
   }
 }
-@keyframes dash {
+
+/* The machine's parts are SVG children: WebKitGTK cannot compose them, and repaints the drawing on the page's own
+   thread at each frame they move, where a key waits its turn (W513; W1243 measured 9 % of a core for six small
+   circles). They move at about 10 frames a second instead of 60, a third of the cost, still moving while you type
+   (Decision Q716): each loop is eased by its keyframes, eight segments of a sine, and steps() inside each segment.
+   With steps(), the engine draws only when a step changes; any smooth timing function draws every frame. The steps
+   per segment are the duration's tenths over eight: change one with the other. A move this slow and this small
+   (a few pixels a second) shows no step. */
+@keyframes machine-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  12.5%,
+  87.5% {
+    transform: translateY(-0.0458rem);
+  }
+  25%,
+  75% {
+    transform: translateY(-0.1563rem);
+  }
+  37.5%,
+  62.5% {
+    transform: translateY(-0.2667rem);
+  }
+  50% {
+    transform: translateY(-0.3125rem);
+  }
+}
+@keyframes machine-breathe {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  12.5%,
+  87.5% {
+    opacity: 0.9195;
+    transform: scale(0.9854);
+  }
+  25%,
+  75% {
+    opacity: 0.725;
+    transform: scale(0.95);
+  }
+  37.5%,
+  62.5% {
+    opacity: 0.5305;
+    transform: scale(0.9146);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.9);
+  }
+}
+@keyframes machine-smoke {
+  0%,
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  12.5%,
+  87.5% {
+    opacity: 0.978;
+    transform: translateY(-0.0458rem);
+  }
+  25%,
+  75% {
+    opacity: 0.925;
+    transform: translateY(-0.1563rem);
+  }
+  37.5%,
+  62.5% {
+    opacity: 0.872;
+    transform: translateY(-0.2667rem);
+  }
+  50% {
+    opacity: 0.85;
+    transform: translateY(-0.3125rem);
+  }
+}
+/* The scanline rests at the opacity its group is drawn with (0.3). */
+@keyframes machine-scan {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  12.5%,
+  87.5% {
+    opacity: 0.3805;
+    transform: translateY(-0.0458rem);
+  }
+  25%,
+  75% {
+    opacity: 0.575;
+    transform: translateY(-0.1563rem);
+  }
+  37.5%,
+  62.5% {
+    opacity: 0.7695;
+    transform: translateY(-0.2667rem);
+  }
+  50% {
+    opacity: 0.85;
+    transform: translateY(-0.3125rem);
+  }
+}
+@keyframes machine-dash {
   to {
     stroke-dashoffset: -64;
   }
 }
 
 .machine .satellite {
-  animation: float 5s ease-in-out infinite;
+  animation: machine-float 5s steps(6) infinite;
 }
 .machine .sat-b {
   animation-delay: -2s;
@@ -1736,19 +1833,19 @@ html[data-theme="light"] .wordmark-period {
   animation-delay: -3.5s;
 }
 .machine-led {
-  animation: breathe 2.5s ease-in-out infinite;
+  animation: machine-breathe 2.5s steps(3) infinite;
 }
 .machine .signal-paths {
-  animation: dash 8s linear infinite;
+  animation: machine-dash 8s steps(80) infinite;
 }
 .scanline {
-  animation: wave-flow 3s ease-in-out infinite;
+  animation: machine-scan 3s steps(4) infinite;
 }
 .machine-smoke {
-  animation: wave-flow 3.2s ease-in-out infinite;
+  animation: machine-smoke 3.2s steps(4) infinite;
 }
 .screen-symbol {
-  animation: breathe 5s ease-in-out infinite;
+  animation: machine-breathe 5s steps(6) infinite;
   transform-origin: 14.25rem 11.25rem;
 }
 .wave-line {
@@ -1781,6 +1878,7 @@ html[data-still] #djinn-splash * {
 }
 html[data-still] .operating-load * {
   --thumb-animation: none !important;
+  --thumb-glow-animation: none !important;
 }
 
 @media (min-width: 1750px) {
