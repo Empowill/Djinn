@@ -305,8 +305,10 @@
                   <span class="chip ghost kind-inv">Enlighten me</span> sends a worker to dig first, then revise the question. A
                   revised question shows its current version only; <span class="chip ghost">Versions (3)</span>, in its
                   corner, opens the earlier ones below it, to read. <span class="chip ghost">Sleep</span> puts one away
-                  until tasks are over, requests merged or a date comes; it then wakes first, checked by the Djinn, as it
-                  does once a request it waits for can never merge. A worker's blocking question holds its task, which waits for you: your answer sends it back to work, with
+                  until tasks are over, requests merged or a date comes; it then wakes first, checked by the Djinn. Once a
+                  request it waits for can never merge (its task cancelled, the request closed), the Djinn decides: it
+                  withdraws the question, or brings it back to you. Once Djinn will never know (the task ended with no
+                  request known), it wakes, 5 minutes later. A worker's blocking question holds its task, which waits for you: your answer sends it back to work, with
                   your decision, once a slot is free. A question the Djinn asks before it can start some work holds that
                   work too, <code>--holds W12</code>: blocking until you answer, the work starts with your decision. An
                   answered question is a decision: who took it, and the tasks it
@@ -373,8 +375,9 @@
                   worktrees (<code>-trimpath</code>); when the disk runs low, Djinn trims that cache, and almost full,
                   it tells you and holds the push checks until space comes back. Under strong memory pressure, its memory
                   brake freezes the worker that grows outside the gates (under 5 % of the memory available, a percent you
-                  choose in the Summoning Circle), interrupts it 30 s later if the memory stays
-                  short, and never cuts a command the gates admitted. On Auto, the load follows the programs
+                  choose in the Summoning Circle), within two seconds, in a loop of its own that never waits for
+                  the database; it interrupts it 30 s later if the memory stays short, and never cuts a command the
+                  gates admitted. On Auto, the load follows the programs
                   outside Djinn, read from its systemd scopes and averaged over 3 minutes: 3 minutes above 30 % of the CPU
                   for a level down, 5 below 15 % for a level up, each level kept at least 3 minutes.
                 </p>
