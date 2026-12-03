@@ -1032,13 +1032,23 @@ func (g *Gates) pass(ctx context.Context) {
 		waits = append(waits, waitNow{w: w, why: why, base: base, cause: cause, kind: kind})
 	}
 	// A request that would wait for its own task passes or is refused first: it is not told it waits. One that passes
-	// still waits for the machine, as any other: under pressure, or for the memory.
+	// still waits for the machine, as any other: under pressure, or for the memory; heavy, for the heavy command of
+	// another task.
 	machineWait := func(w *waiter, heavy bool) (waitNow, bool) {
 		n := waitNow{w: w}
+		var other *waiter
+		if heavy {
+			other = g.heavyHolder(w)
+		}
 		switch {
 		case pressure != "":
 			n.why = "the machine is under pressure: " + pressure
 			n.cause, n.kind = n.why, machinev1.GateWaitCause_GATE_WAIT_CAUSE_PRESSURE
+		case other != nil:
+			n.why = "heavy commands go one at a time: " + other.who + " runs one"
+			n.cause, n.kind = "heavy: "+other.who, machinev1.GateWaitCause_GATE_WAIT_CAUSE_HEAVY
+			n.base = n.why
+			n.why = fmt.Sprintf("%s, for %s", n.why, time.Since(other.since).Round(time.Second))
 		default:
 			if n.why = g.room(w, heavy, snap, policy, held); n.why == "" {
 				held += w.peak
@@ -1046,7 +1056,9 @@ func (g *Gates) pass(ctx context.Context) {
 			}
 			n.cause, n.kind = "memory", machinev1.GateWaitCause_GATE_WAIT_CAUSE_MEMORY
 		}
-		n.base = n.why
+		if n.base == "" {
+			n.base = n.why
+		}
 		if w.label != "" {
 			n.why = w.label + ": " + n.why
 		}
@@ -1123,8 +1135,8 @@ func (g *Gates) grant(w *waiter) {
 // waited for W1093's own heavy turbo run dev, run in the background). It passes under that hold when it is the same
 // gate, its heavy turn kept by the hold, or when the hold runs it (a go tool task check that runs djinn gate run);
 // otherwise it is refused at once, saying which hold and what to do. Djinn's merges and pushes are left to wait: a task's
-// worker is done when its work merges. One that passes still waits for the machine, as machineWait says, heavy or not:
-// what it waits for instead is returned. The caller holds g.mu.
+// worker is done when its work merges. One that passes still waits for the machine, as machineWait says, and a heavy
+// one whose heavy turn the hold does not keep, for another task's heavy command: what it waits for instead is returned. The caller holds g.mu.
 func (g *Gates) selfWaits(queue []*waiter, blocker map[*waiter]*waiter,
 	machineWait func(w *waiter, heavy bool) (waitNow, bool)) map[*waiter]waitNow {
 	instead := map[*waiter]waitNow{}
@@ -1138,12 +1150,14 @@ func (g *Gates) selfWaits(queue []*waiter, blocker map[*waiter]*waiter,
 		}
 		switch {
 		case own.name == w.name:
-			// Under the same gate: shared with the hold, never holding the heavy turn again.
-			if n, wait := machineWait(w, false); wait {
+			// Under the same gate: shared with the hold, never holding the heavy turn again. A heavy request under a
+			// light hold takes the turn, as any heavy command: it waits for another task's.
+			heavy := w.heavy && !own.heavy
+			if n, wait := machineWait(w, heavy); wait {
 				instead[w] = n
 				continue
 			}
-			w.shared, w.exclusive, w.heavy = true, false, false
+			w.shared, w.exclusive, w.heavy = true, false, heavy
 			w.under = own.who + " holds " + own.name
 			g.grant(w)
 		case g.within != nil && g.within(w.caller, own.pid):
