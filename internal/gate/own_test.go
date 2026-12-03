@@ -171,6 +171,35 @@ func TestOwnHoldSameGate(t *testing.T) {
 		await(t, other, "W2's run-back once W1's commands end")()
 	})
 
+	// Greptile on #50: W1 holds the stack alone with a light script; W2's turbo, heavy, runs elsewhere. W1's heavy
+	// film.sh passes under its own hold, but the hold keeps no heavy turn: it waits for W2's turbo, then holds the turn,
+	// and W2's next heavy command waits for it.
+	t.Run("heavy", func(t *testing.T) {
+		t.Parallel()
+		const turbo, proof = "pnpm exec turbo run dev", "bash proof.sh"
+		f := &tasks{rank: map[string]int{"W1": 0, "W2": 0}}
+		g := New(calm(), peaks{"film.sh": 3 << 30, turbo: 3 << 30, proof: 3 << 30}, f)
+		g.tick = 10 * time.Millisecond
+		g.within = func(int, int) bool { return false }
+		dolmenStack(g)
+		hold := await(t, func() <-chan func() { c, _ := run(t, g, "stack", "W1", "hold-stack.sh"); return c }(), "W1's hold-stack.sh")
+		defer hold()
+		front := await(t, func() <-chan func() { c, _ := admit(t, g, "W2", turbo, os.Getpid()); return c }(), "W2's turbo")
+		film, filmWaits := run(t, g, "stack", "W1", "film.sh")
+		if why := times(await(t, filmWaits, "film.sh waits")); !strings.Contains(why, "heavy commands go one at a time: W2: "+turbo) {
+			t.Errorf("film.sh waits because %q", why)
+		}
+		notGranted(t, film, "W1's heavy film.sh while W2's turbo runs")
+		front()
+		giveFilm := await(t, film, "W1's film.sh once W2's turbo ends")
+		proofed, proofWaits := run(t, g, "e2e", "W2", proof)
+		if why := times(await(t, proofWaits, "W2's proof waits")); !strings.Contains(why, "heavy commands go one at a time: W1: film.sh") {
+			t.Errorf("W2's proof waits because %q", why)
+		}
+		giveFilm()
+		await(t, proofed, "W2's proof once film.sh ends")()
+	})
+
 	// Under its own hold, a request still waits for the machine: at critical pressure every waiter waits, this one too,
 	// told why; it passes under the hold once the pressure ends.
 	t.Run("pressure", func(t *testing.T) {

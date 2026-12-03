@@ -167,6 +167,8 @@ leads back to a gate the asking task holds:
 Its task's events say each request that passed under its own hold, and each one refused. A request that waits for
 another task's hold, for the machine or for the memory waits as before; so do Djinn's merges and pushes. One that
 passes under its own task's hold still waits for the machine first: under pressure, or for the memory, as any other.
+A heavy one under a light hold also waits for the heavy command of another task, and then holds the heavy turn: heavy
+commands still go one at a time.
 
 ## The gates Djinn runs through
 
