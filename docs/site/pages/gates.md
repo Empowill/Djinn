@@ -165,7 +165,8 @@ leads back to a gate the asking task holds:
   server, runs the second command and stops the server.
 
 Its task's events say each request that passed under its own hold, and each one refused. A request that waits for
-another task's hold, for the machine or for the memory waits as before; so do Djinn's merges and pushes.
+another task's hold, for the machine or for the memory waits as before; so do Djinn's merges and pushes. One that
+passes under its own task's hold still waits for the machine first: under pressure, or for the memory, as any other.
 
 ## The gates Djinn runs through
 
