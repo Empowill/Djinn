@@ -519,8 +519,11 @@ column and the bar: a grey **N questions asleep** below the column lists them on
 and **Wake**, which wakes it now (`--wake`). Djinn checks the conditions at each pass of its scheduler; once they all
 hold, the question wakes: the Djinn is told to check that its facts still hold (costs, tasks, requests) and revises it
 if they changed, and it comes first in its wish's list, its grey line saying when it woke. A notification tells you.
-It wakes too once one can never hold, and the Djinn is told why: it waited for a request a task would open, and that
-task was cancelled, or ended done 5 minutes ago with no request Djinn knows it opened.
+Once one can never hold, it does not wake by itself: it waited for a request a task would open, and that task was
+cancelled, or the request was closed without being merged. The Djinn is told why, and decides while it sleeps on: it
+withdraws it (`djinn question withdraw`), or puts it to you (`djinn question sleep <question> --wake`). Once Djinn will
+never know whether one holds, the task ended done 5 minutes ago with no request Djinn knows it opened, it wakes, and
+the Djinn is told why.
 
 **From anywhere.** In the window, a question asked in an active wish also shows as a system notification: a click
 shows the wish, a button answers it (one per option, or **Yes**). The browser shows none; on macOS, notifications need
@@ -848,7 +851,11 @@ runaway (a worker's scope and containers); the memory brake catches a slower gro
 cuts a command the gates admitted.
 
 - **When.** Under 5 % of the machine's memory available, or a PSI full of 20 (every task waited for memory a fifth of
-  the last 10 s), two readings in a row, a second apart. The PSI threshold is fixed.
+  the last 10 s), two readings in a row, a second apart. The PSI threshold is fixed. The brake reads the machine in a
+  loop of its own, every second, apart from the scheduler and from Djinn's database: under such pressure Djinn itself
+  slows down, and a scheduler pass may wait a minute on the database; the brake still freezes within its
+  two readings. What it did is recorded at the scheduler's next pass: the task shows paused, and the lead hears it,
+  then.
 - **Its percent.** Chosen at the end of the **Summoning Circle** (Memory brake), or `djinn load set-brake 3`, for this
   machine: it applies at once and is kept in `settings.json` for the next launches; **Off** (0) turns the brake off, and
   what it froze thaws. `djinn load get` shows the percent in effect, or `brake_off: true` when the brake is off. On a
