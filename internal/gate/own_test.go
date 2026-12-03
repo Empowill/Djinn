@@ -13,6 +13,7 @@ import (
 
 	djinnv1 "github.com/empowill/djinn/gen/go/djinn/v1"
 	machinev1 "github.com/empowill/djinn/gen/go/machine/v1"
+	"github.com/empowill/djinn/internal/machine"
 )
 
 // refusedAsk takes the gate r asks in the background, as ask does; the error channel gets why it was not granted.
@@ -168,6 +169,28 @@ func TestOwnHoldSameGate(t *testing.T) {
 		notGranted(t, other, "W2's run-back while W1's film.sh shares the stack")
 		film()
 		await(t, other, "W2's run-back once W1's commands end")()
+	})
+
+	// Under its own hold, a request still waits for the machine: at critical pressure every waiter waits, this one too,
+	// told why; it passes under the hold once the pressure ends.
+	t.Run("pressure", func(t *testing.T) {
+		t.Parallel()
+		f := &tasks{rank: map[string]int{"W1": 0}}
+		m := calm()
+		m.setLevel(1)
+		g := New(m, peaks{"hold-stack.sh": 3 << 30}, f)
+		g.tick = 10 * time.Millisecond
+		dolmenStack(g)
+		hold := await(t, func() <-chan func() { c, _ := run(t, g, "stack", "W1", "hold-stack.sh"); return c }(), "W1's hold-stack.sh")
+		defer hold()
+		m.setLevel(machine.MemoryCritical)
+		film, filmWaits := run(t, g, "stack", "W1", "film.sh")
+		if why := await(t, filmWaits, "film.sh waits"); !strings.HasSuffix(why, "the machine is under pressure: the system reports critical memory pressure") {
+			t.Errorf("film.sh waits because %q", why)
+		}
+		notGranted(t, film, "W1's film.sh at critical pressure")
+		m.setLevel(1)
+		await(t, film, "W1's film.sh under its own hold once the pressure ends")()
 	})
 }
 
