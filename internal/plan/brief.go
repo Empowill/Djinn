@@ -1728,9 +1728,6 @@ func questionsBrief(b *strings.Builder, exp *planv1.WishExport) {
 			if n := q.GetRevision(); n > 0 {
 				fmt.Fprintf(b, "  - Revised %d times\n", n)
 			}
-			if q.GetLaterTime() != nil {
-				b.WriteString("  - Put off for later: listed below the others\n")
-			}
 			if render.Woken(q) {
 				fmt.Fprintf(b, "  - Woke %s, after sleeping until %s: listed first; check its facts still hold\n",
 					when(q.GetSleep().GetWakeTime().AsTime()), SleepTexts(q))

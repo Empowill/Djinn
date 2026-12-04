@@ -73,8 +73,6 @@ const (
 	// QuestionServiceWithdrawProcedure is the fully-qualified name of the QuestionService's Withdraw
 	// RPC.
 	QuestionServiceWithdrawProcedure = "/plan.v1.QuestionService/Withdraw"
-	// QuestionServiceLaterProcedure is the fully-qualified name of the QuestionService's Later RPC.
-	QuestionServiceLaterProcedure = "/plan.v1.QuestionService/Later"
 	// QuestionServiceSleepProcedure is the fully-qualified name of the QuestionService's Sleep RPC.
 	QuestionServiceSleepProcedure = "/plan.v1.QuestionService/Sleep"
 	// QuestionServiceLaunchProcedure is the fully-qualified name of the QuestionService's Launch RPC.
@@ -335,9 +333,6 @@ type QuestionServiceClient interface {
 	Move(context.Context, *connect.Request[v1.QuestionServiceMoveRequest]) (*connect.Response[v1.QuestionServiceMoveResponse], error)
 	// Withdraw an open question without an answer.
 	Withdraw(context.Context, *connect.Request[v1.QuestionServiceWithdrawRequest]) (*connect.Response[v1.QuestionServiceWithdrawResponse], error)
-	// Put an open question off for later: it goes below the open questions asked before now, in the window and the
-	// brief, and keeps that place. With clear, it goes back to its place, by when it was asked.
-	Later(context.Context, *connect.Request[v1.QuestionServiceLaterRequest]) (*connect.Response[v1.QuestionServiceLaterResponse], error)
 	// Put an open question to sleep until typed conditions hold: tasks over, requests merged, a time. It leaves the open
 	// questions until the scheduler finds them all holding; then it wakes, the lead checks it, and it shows at the top.
 	// With wake, it wakes now.
@@ -411,12 +406,6 @@ func NewQuestionServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(questionServiceMethods.ByName("Withdraw")),
 			connect.WithClientOptions(opts...),
 		),
-		later: connect.NewClient[v1.QuestionServiceLaterRequest, v1.QuestionServiceLaterResponse](
-			httpClient,
-			baseURL+QuestionServiceLaterProcedure,
-			connect.WithSchema(questionServiceMethods.ByName("Later")),
-			connect.WithClientOptions(opts...),
-		),
 		sleep: connect.NewClient[v1.QuestionServiceSleepRequest, v1.QuestionServiceSleepResponse](
 			httpClient,
 			baseURL+QuestionServiceSleepProcedure,
@@ -442,7 +431,6 @@ type questionServiceClient struct {
 	revise    *connect.Client[v1.QuestionServiceReviseRequest, v1.QuestionServiceReviseResponse]
 	move      *connect.Client[v1.QuestionServiceMoveRequest, v1.QuestionServiceMoveResponse]
 	withdraw  *connect.Client[v1.QuestionServiceWithdrawRequest, v1.QuestionServiceWithdrawResponse]
-	later     *connect.Client[v1.QuestionServiceLaterRequest, v1.QuestionServiceLaterResponse]
 	sleep     *connect.Client[v1.QuestionServiceSleepRequest, v1.QuestionServiceSleepResponse]
 	launch    *connect.Client[v1.QuestionServiceLaunchRequest, v1.QuestionServiceLaunchResponse]
 }
@@ -487,11 +475,6 @@ func (c *questionServiceClient) Withdraw(ctx context.Context, req *connect.Reque
 	return c.withdraw.CallUnary(ctx, req)
 }
 
-// Later calls plan.v1.QuestionService.Later.
-func (c *questionServiceClient) Later(ctx context.Context, req *connect.Request[v1.QuestionServiceLaterRequest]) (*connect.Response[v1.QuestionServiceLaterResponse], error) {
-	return c.later.CallUnary(ctx, req)
-}
-
 // Sleep calls plan.v1.QuestionService.Sleep.
 func (c *questionServiceClient) Sleep(ctx context.Context, req *connect.Request[v1.QuestionServiceSleepRequest]) (*connect.Response[v1.QuestionServiceSleepResponse], error) {
 	return c.sleep.CallUnary(ctx, req)
@@ -523,9 +506,6 @@ type QuestionServiceHandler interface {
 	Move(context.Context, *connect.Request[v1.QuestionServiceMoveRequest]) (*connect.Response[v1.QuestionServiceMoveResponse], error)
 	// Withdraw an open question without an answer.
 	Withdraw(context.Context, *connect.Request[v1.QuestionServiceWithdrawRequest]) (*connect.Response[v1.QuestionServiceWithdrawResponse], error)
-	// Put an open question off for later: it goes below the open questions asked before now, in the window and the
-	// brief, and keeps that place. With clear, it goes back to its place, by when it was asked.
-	Later(context.Context, *connect.Request[v1.QuestionServiceLaterRequest]) (*connect.Response[v1.QuestionServiceLaterResponse], error)
 	// Put an open question to sleep until typed conditions hold: tasks over, requests merged, a time. It leaves the open
 	// questions until the scheduler finds them all holding; then it wakes, the lead checks it, and it shows at the top.
 	// With wake, it wakes now.
@@ -595,12 +575,6 @@ func NewQuestionServiceHandler(svc QuestionServiceHandler, opts ...connect.Handl
 		connect.WithSchema(questionServiceMethods.ByName("Withdraw")),
 		connect.WithHandlerOptions(opts...),
 	)
-	questionServiceLaterHandler := connect.NewUnaryHandler(
-		QuestionServiceLaterProcedure,
-		svc.Later,
-		connect.WithSchema(questionServiceMethods.ByName("Later")),
-		connect.WithHandlerOptions(opts...),
-	)
 	questionServiceSleepHandler := connect.NewUnaryHandler(
 		QuestionServiceSleepProcedure,
 		svc.Sleep,
@@ -631,8 +605,6 @@ func NewQuestionServiceHandler(svc QuestionServiceHandler, opts ...connect.Handl
 			questionServiceMoveHandler.ServeHTTP(w, r)
 		case QuestionServiceWithdrawProcedure:
 			questionServiceWithdrawHandler.ServeHTTP(w, r)
-		case QuestionServiceLaterProcedure:
-			questionServiceLaterHandler.ServeHTTP(w, r)
 		case QuestionServiceSleepProcedure:
 			questionServiceSleepHandler.ServeHTTP(w, r)
 		case QuestionServiceLaunchProcedure:
@@ -676,10 +648,6 @@ func (UnimplementedQuestionServiceHandler) Move(context.Context, *connect.Reques
 
 func (UnimplementedQuestionServiceHandler) Withdraw(context.Context, *connect.Request[v1.QuestionServiceWithdrawRequest]) (*connect.Response[v1.QuestionServiceWithdrawResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("plan.v1.QuestionService.Withdraw is not implemented"))
-}
-
-func (UnimplementedQuestionServiceHandler) Later(context.Context, *connect.Request[v1.QuestionServiceLaterRequest]) (*connect.Response[v1.QuestionServiceLaterResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("plan.v1.QuestionService.Later is not implemented"))
 }
 
 func (UnimplementedQuestionServiceHandler) Sleep(context.Context, *connect.Request[v1.QuestionServiceSleepRequest]) (*connect.Response[v1.QuestionServiceSleepResponse], error) {

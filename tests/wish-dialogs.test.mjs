@@ -269,7 +269,7 @@ test("a key typed in a new wish renders nothing of the page; the wish is made wi
   }
 });
 
-test("the sleep dialog offers the wish's tasks not over and the requests not merged, and sends what you pick, all of it", () => {
+test("the sleep dialog finds the wish's tasks not over and the requests not merged, its own task first", () => {
   const task = (id, code, status, extra = {}) => ({
     id,
     code,
@@ -310,29 +310,218 @@ test("the sleep dialog offers the wish's tasks not over and the requests not mer
     s.sleepRequests(tasks).map((t) => t.code),
     ["W7"],
   );
+  // The search finds them in their groups: tasks, azimas, requests; the question's own task first, untyped.
+  const items = s.sleepItems({ aboutTaskId: "t4", taskId: "" }, tasks);
   assert.deepEqual(
-    s.sleepUntil(["W1", "T4"], ["W7"], "2026-10-20T09:00", " 3d, merged:W9 ,"),
-    ["W1", "T4", "merged:W7", "2026-10-20T09:00", "3d", "merged:W9"],
+    items.map((i) => `${i.group}:${i.until}`),
+    ["tasks:W1", "azimas:T4", "requests:merged:W7"],
   );
-  assert.deepEqual(s.sleepUntil([], [], "", " "), []);
-  const html = s.renderToStaticMarkup(
-    h(s.SleepQuestionDialog, {
-      question: { id: "q1", code: "Q01", text: "Release now?" },
-      tasks,
-      currentWishId: "w1",
-      onClose: () => {},
-      onSleep: async () => {},
+  assert.deepEqual(
+    s.searchSleep(items, "", new Set()).map((i) => i.code),
+    ["T4", "W1", "W7"],
+  );
+  assert.equal(items[1].status, "this question's task");
+  assert.match(items[2].title, /^#7 · Task W7$/);
+  // Typed: in their groups, the code itself first, then a code that starts so, then the title; one taken is left
+  // out.
+  assert.deepEqual(
+    s.searchSleep(items, "w", new Set()).map((i) => i.code),
+    ["W1", "W7"],
+  );
+  assert.deepEqual(
+    s.searchSleep(items, "w7", new Set(["W1"])).map((i) => i.code),
+    ["W7"],
+  );
+  assert.deepEqual(
+    s
+      .searchSleep(items, "task", new Set(["W1", "merged:W7"]))
+      .map((i) => i.code),
+    ["T4"],
+  );
+});
+
+// A Friday, 4 December 2026, at 16:50, on the window's clock.
+const friday = new Date(2026, 11, 4, 16, 50);
+const local = (y, m, d, h, min = 0) => s.rfc3339(new Date(y, m, d, h, min));
+
+test("the sleep dialog's shortcuts are those of L137, the weekend not skipped, Tonight gone after 17:00", () => {
+  const at = (now) => s.sleepShortcuts(now).map((x) => `${x.id} ${x.until}`);
+  assert.deepEqual(at(friday), [
+    "1h 1h",
+    `tonight ${local(2026, 11, 4, 18)}`,
+    // Tomorrow on a Friday is Saturday.
+    `tomorrow ${local(2026, 11, 5, 9)}`,
+    `monday ${local(2026, 11, 7, 9)}`,
+    "3d 3d",
+  ]);
+  assert.deepEqual(
+    at(new Date(2026, 11, 7, 17, 5)).map((x) => x.split(" ")[0]),
+    ["1h", "tomorrow", "monday", "3d"],
+  );
+  // On a Monday, Monday is the next one.
+  assert.equal(
+    s.sleepShortcuts(new Date(2026, 11, 7, 8, 0))[3].until,
+    local(2026, 11, 14, 9),
+  );
+  assert.match(s.rfc3339(friday), /^2026-12-04T16:50:00[+-]\d\d:\d\d$/);
+  assert.equal(
+    s.whenText(new Date(2026, 11, 4, 18), friday, "en"),
+    "Today 06:00 PM",
+  );
+  assert.equal(
+    s.whenText(new Date(2026, 11, 5, 9), friday, "en"),
+    "Tomorrow 09:00 AM",
+  );
+  assert.equal(
+    s.whenText(new Date(2026, 11, 7, 9), friday, "en"),
+    "Mon, Dec 7 09:00 AM",
+  );
+});
+
+test("what you type in the sleep dialog's search reads as --until does: delays, days, hours, a request's address", () => {
+  const read = (text) => {
+    const r = s.readTyped(text, friday);
+    return (
+      r &&
+      (r.kind === "time"
+        ? `time ${r.until}`
+        : r.kind === "url"
+          ? `url ${r.url}`
+          : r.kind)
+    );
+  };
+  assert.equal(read("3d"), "time 3d");
+  assert.equal(read("1d12h"), "time 1d12h");
+  assert.equal(read(" 2h "), "time 2h");
+  assert.equal(read("0h"), "past");
+  assert.equal(read("2026-12-10"), `time ${local(2026, 11, 10, 0)}`);
+  assert.equal(read("2026-12-10 14:30"), `time ${local(2026, 11, 10, 14, 30)}`);
+  assert.equal(read("at:2026-12-10T09:00"), `time ${local(2026, 11, 10, 9)}`);
+  assert.equal(read("2026-12-10T09:00:00Z"), "time 2026-12-10T09:00:00Z");
+  assert.equal(read("2026-10-20"), "past");
+  // An hour alone is the next one to come: 14:30 is tomorrow's, 18:00 today's.
+  assert.equal(read("14:30"), `time ${local(2026, 11, 5, 14, 30)}`);
+  assert.equal(read("18:00"), `time ${local(2026, 11, 4, 18)}`);
+  const pr = "https://github.com/acme/lamp/pull/48";
+  assert.equal(read(pr), `url ${pr}`);
+  assert.equal(read(`merged:${pr}`), `url ${pr}`);
+  assert.equal(
+    read("https://gitlab.com/acme/lamp/-/merge_requests/3"),
+    "url https://gitlab.com/acme/lamp/-/merge_requests/3",
+  );
+  // Codes and words are a search, not a time.
+  assert.equal(read("W12"), undefined);
+  assert.equal(read("push"), undefined);
+  assert.equal(read("done:W12"), undefined);
+});
+
+test("the sleep dialog sends a shortcut in three clicks, and what the search picks with it, all of it", async () => {
+  const task = (id, code, status, extra = {}) => ({
+    id,
+    code,
+    title: `Fix the ${code} push`,
+    status,
+    role: s.TaskRole.UNSPECIFIED,
+    kind: s.TaskKind.WORK,
+    ...extra,
+  });
+  const tasks = [
+    task("t1", "W1", s.TaskStatus.RUNNING),
+    task("t2", "W2", s.TaskStatus.PENDING),
+    task("t7", "W7", s.TaskStatus.RUNNING, {
+      babysit: { url: "https://github.com/acme/lamp/pull/7" },
     }),
+  ];
+  const sent = [];
+  let closed = 0;
+  const dialog = live(s.SleepQuestionDialog, {
+    question: {
+      id: "q1",
+      code: "Q01",
+      text: "Release now?",
+      aboutTaskId: "t2",
+    },
+    tasks,
+    currentWishId: "w1",
+    now: friday,
+    onClose: () => closed++,
+    onSleep: async (wishId, id, until) => sent.push([wishId, id, until]),
+  });
+  const html = dialog.html();
+  assert.match(html, /Sleep Q01 until…/);
+  // No Later anywhere, the shortcuts with their exact time, Pick… folded.
+  assert.match(html, />In 1 h<small>Today 05:50 PM<\/small>/);
+  assert.match(html, />Tonight<small>Today 06:00 PM<\/small>/);
+  assert.match(html, />Tomorrow 9:00<small>Tomorrow 09:00 AM<\/small>/);
+  assert.match(html, />Monday 9:00<small>Mon, Dec 7 09:00 AM<\/small>/);
+  assert.match(html, />In 3 days<small>/);
+  assert.match(html, /aria-expanded="false"[^>]*>Pick…/);
+  // The list is open on the question's own task, first.
+  const rows = dialog.all("sleep-option");
+  assert.equal(rows[0].props["aria-selected"], true);
+  assert.match(
+    dialog.html(),
+    /W2<\/span><span class="sleep-option-title">Fix the W2 push<\/span><span class="sleep-option-status">this question&#x27;s task/,
   );
-  assert.match(html, /Put Q01 to sleep/);
-  assert.match(html, /<b>W1<\/b> Task W1/);
-  assert.match(html, /<b>T4<\/b> Task T4/);
-  assert.doesNotMatch(html, /<b>(?:W2|W3|T5|W6|W8)<\/b>/);
-  assert.match(html, /<b>W7<\/b> https:\/\/github.com\/acme\/lamp\/pull\/7/);
-  assert.match(html, /type="datetime-local"/);
   // Nothing picked: nothing to send.
   assert.match(
     html,
-    /<button type="submit" class="button accent" disabled="">/,
+    /<button type="submit" class="button accent"[^>]*disabled=""/,
   );
+
+  // Tomorrow 9:00: the line says when, and Sleep sends it.
+  dialog.all("sleep-shortcut")[2].props.onClick();
+  assert.match(dialog.html(), /Wakes when <b>Tomorrow 09:00 AM<\/b>\./);
+  await dialog.one("form").onSubmit({ preventDefault() {} });
+  await dialog.settle();
+  assert.deepEqual(sent, [["w1", "q1", [local(2026, 11, 5, 9)]]]);
+  assert.equal(closed, 1);
+
+  // "push" finds the tasks and the request; Enter picks the first, a click the request.
+  const field = () => dialog.one("sleep-search-field");
+  const key = (k, extra = {}) =>
+    field().onKeyDown({ key: k, preventDefault() {}, ...extra });
+  field().onText("push");
+  assert.match(dialog.html(), /Fix the W1 <mark>push<\/mark>/);
+  assert.match(dialog.html(), /Requests to merge/);
+  key("Enter");
+  assert.match(dialog.html(), /<span class="sleep-token">W1 is over/);
+  field().onText("pull/7");
+  dialog.all("sleep-option").at(-1).props.onClick();
+  assert.match(dialog.html(), /W7&#x27;s request is merged/);
+  // A delay typed is the time, in place of the shortcut; a text it does not know goes as it is.
+  field().onText("1d12h");
+  assert.match(dialog.html(), /In 1d12h · /);
+  key("Enter");
+  field().onText("done:W9");
+  assert.match(dialog.html(), /Until “done:W9”, as Djinn reads it/);
+  key("Enter");
+  assert.match(
+    dialog.html(),
+    /Wakes when <b>W1 is over<\/b> and <b>W7&#x27;s request is merged<\/b> and <b>“done:W9”<\/b> and <b>Sun, Dec 6 04:50 AM<\/b>\./,
+  );
+  // Ctrl+Enter puts it to sleep.
+  dialog
+    .one("form")
+    .onKeyDown({ key: "Enter", ctrlKey: true, preventDefault() {} });
+  await dialog.settle();
+  assert.deepEqual(sent[1], [
+    "w1",
+    "q1",
+    ["W1", "merged:W7", "done:W9", "1d12h"],
+  ]);
+
+  // A token taken off leaves; Escape closes the list before the dialog.
+  dialog.all("sleep-token")[0].props.children[1].props.onClick();
+  assert.doesNotMatch(dialog.html(), /W1 is over/);
+  const escape = {
+    key: "Escape",
+    defaultPrevented: false,
+    preventDefault() {
+      this.defaultPrevented = true;
+    },
+  };
+  field().onKeyDown(escape);
+  assert.equal(escape.defaultPrevented, true);
+  assert.equal(dialog.all("sleep-list").length, 0);
 });

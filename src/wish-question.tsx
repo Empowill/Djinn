@@ -21,10 +21,8 @@
 // is a decision: no mark asks to read or approve it again, and the decision log shows it. Djinn types each answer in
 // the lead's terminal; a wish without a lead session has no lead to tell, and the card says so. A grey line says
 // when it was asked, and revised. Small buttons sit in its top right corner: Versions (3), once revised, opens its
-// earlier versions below it, to read, the current one staying what the card shows first (W114); Later sends it to the
-// bottom of its list, where it stays (Djinn keeps when, Question.laterTime), and, pressed, gives it its place back;
-// Sleep puts it out of the list until conditions hold (Question.sleep), and Djinn wakes it to the top; Move takes it
-// to another wish.
+// earlier versions below it, to read, the current one staying what the card shows first (W114); Sleep puts it out
+// of the list until conditions hold (Question.sleep), and Djinn wakes it to the top; Move takes it to another wish.
 // An option that launches a task once picked (Question.plans, decision Q25) says so on one tinted line under its text:
 // Builds, Mockup or Investigates, its title, and the azima it belongs to. Always one line, cut short, it never moves
 // the card.
@@ -36,8 +34,6 @@ import {
   Check,
   ChevronDown,
   CircleOff,
-  ClockArrowDown,
-  ClockArrowUp,
   CornerDownRight,
   FileText,
   Hammer,
@@ -148,7 +144,6 @@ export const WishQuestion = memo(function WishQuestion({
   onEnlighten,
   onMove,
   onWithdraw,
-  onLater,
   onSleep,
 }: {
   question: Question;
@@ -180,8 +175,6 @@ export const WishQuestion = memo(function WishQuestion({
   onMove?: (question: Question) => void;
   // Withdraws an open question without an answer.
   onWithdraw?: (question: Question) => void;
-  // Puts an open question off for later, to the bottom of its list, or gives it its place back when it is.
-  onLater?: (question: Question) => void;
   // Puts an open question to sleep until conditions hold: out of the list until then.
   onSleep?: (question: Question) => void;
 }) {
@@ -717,23 +710,6 @@ export const WishQuestion = memo(function WishQuestion({
       <ArrowRightLeft size={14} aria-hidden="true" />
     </TooltipButton>
   );
-  // Later, beside it: pressed while the question is put off, its tooltip says what a click does.
-  const putOff = !!q.laterTime;
-  const later = onLater && (
-    <TooltipButton
-      label={t("question.later")}
-      tooltip={t(putOff ? "question.later_undo" : "question.later_detail")}
-      className={`question-corner-button question-later${putOff ? " is-pressed" : ""}`}
-      aria-pressed={putOff}
-      onClick={() => onLater(q)}
-    >
-      {putOff ? (
-        <ClockArrowUp size={14} aria-hidden="true" />
-      ) : (
-        <ClockArrowDown size={14} aria-hidden="true" />
-      )}
-    </TooltipButton>
-  );
   // Sleep, beside it: until tasks are over, requests merged or a time comes (SleepQuestionDialog).
   const sleep = onSleep && (
     <TooltipButton
@@ -761,10 +737,9 @@ export const WishQuestion = memo(function WishQuestion({
   const earlier = showVersions && versions.length > 0 && (
     <Versions versions={versions} />
   );
-  const corner = (later || sleep || move || versionsButton) && (
+  const corner = (sleep || move || versionsButton) && (
     <div className="question-corner">
       {versionsButton}
-      {later}
       {sleep}
       {move}
     </div>

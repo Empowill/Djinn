@@ -65,15 +65,9 @@ export function holdsUp(question: OpenQuestion): boolean {
   return urgency(question) < CAN_WAIT;
 }
 
-// placeOf is where a question stands among the others: when it was asked, or when you put it off for later if that
-// came after (Question.laterTime), as Djinn's page and brief place it (render.Place).
-export function placeOf(question: Question): number {
-  return Math.max(time(question.createTime), time(question.laterTime));
-}
-
 // byAsked orders questions as they were asked, the oldest first: a new one always comes below, and a revision, which
-// keeps its creation time, never moves one. One put off for later goes below those asked before, and stays there; one
-// that woke from its sleep comes first, the first woken first (render.ByPlace). The window lists them so (AGENTS.md,
+// keeps its creation time, never moves one. One that woke from its sleep comes first, the first woken first
+// (render.ByPlace). The window lists them so (AGENTS.md,
 // Interface); its urgency shows on each.
 export function byAsked(a: Item<Question>, b: Item<Question>): number {
   const wa = woken(a.item);
@@ -81,7 +75,7 @@ export function byAsked(a: Item<Question>, b: Item<Question>): number {
   if (wa !== wb) return wa ? -1 : 1;
   return (
     (wa ? time(a.item.sleep?.wakeTime) - time(b.item.sleep?.wakeTime) : 0) ||
-    placeOf(a.item) - placeOf(b.item) ||
+    time(a.item.createTime) - time(b.item.createTime) ||
     (a.item.id < b.item.id ? -1 : a.item.id > b.item.id ? 1 : 0)
   );
 }
