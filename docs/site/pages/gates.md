@@ -108,10 +108,13 @@ never to the most it ever used.
 A command never measured is given what the others of the same head cost in its project, the median of their usual
 runs (each one's median, so that a command no one runs any more, a peak measured wrong among its runs, lends no more
 than what it usually took): the head is the
-program and its subcommand, such as go test, npm run build or npx playwright test. A command of several commands, a
-format then a build joined by a semicolon, or one whose program only reads or edits, such as moving or editing a file in
-place, has no head: it neither lends its cost to another nor borrows one. With no such command measured, it has no cost
-yet, and goes as soon as its gate is free. A cost kept before the keys were made alike is still found.
+program and its subcommand, such as go test, npm run build or npx playwright test. A command whose program only reads
+or edits, such as moving or editing a file in place, has no head: it neither lends its cost to another nor borrows one.
+A command of several commands, a format then a build then the tests joined by semicolons, lends its cost to none
+either, but never measured as a whole it costs its heaviest part: that part's own measured cost, else what the others
+of its head cost, however long the chain. Tests chained after a format are thus held to what those tests take, not let
+through as if they cost nothing. With nothing of the kind measured, a command has no cost yet, and goes as soon as its
+gate is free. A cost kept before the keys were made alike is still found.
 
 ## Admitted commands
 
