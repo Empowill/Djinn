@@ -246,24 +246,109 @@ func byParts(all []*machinev1.CommandCost, command, dir string) Cost {
 	if len(parts) < 2 {
 		return Cost{}
 	}
+	idx := newCostIndex(all)
 	var out Cost
+	seen := map[string]bool{}
 	for _, p := range parts {
 		words := make([]string, len(p.words))
 		for i, w := range p.words {
 			words[i] = quote(w)
 		}
 		key := cut(strings.Join(words, " "))
+		if seen[strings.ToLower(key)] {
+			continue
+		}
+		seen[strings.ToLower(key)] = true
 		var c Cost
-		if found := find(all, key); found.GetRuns() > 0 {
+		if found := idx.find(key); found.GetRuns() > 0 {
 			c = Cost{Peak: Peak(found), CPU: time.Duration(max(found.GetCpuSeconds(), found.GetLastCpuSeconds()) * float64(time.Second))}
 		} else {
-			c, _ = byHead(all, key)
+			c = idx.byHead(key)
 		}
 		if c.Peak > out.Peak || c.Peak == out.Peak && c.CPU > out.CPU {
 			out = Cost{Peak: c.Peak, CPU: c.CPU, Head: cmp.Or(Head(key), key)}
 		}
 	}
 	return out
+}
+
+// costIndex is a project's costs read once by command, by key and by head, for byParts: each part of a chain is then
+// a lookup, not a parse of the whole table, which no cap bounds. A chain of 2 000 parts over a table of thousands of
+// commands cost minutes of CPU in djinn up otherwise (PR 53).
+type costIndex struct {
+	byCommand, byKey map[string]*machinev1.CommandCost
+	heads            map[string][]*machinev1.CommandCost
+	// inHead is the commands of each head, lowercased; costs is each head's cost, its commands all counted.
+	inHead map[string]map[string]bool
+	costs  map[string]Cost
+}
+
+// newCostIndex reads all once: each command's key and head are parsed once. The first of all wins a command or a
+// key, as in find; a head keeps the measured commands only, as byHead counts.
+func newCostIndex(all []*machinev1.CommandCost) costIndex {
+	idx := costIndex{
+		byCommand: map[string]*machinev1.CommandCost{}, byKey: map[string]*machinev1.CommandCost{},
+		heads: map[string][]*machinev1.CommandCost{}, inHead: map[string]map[string]bool{}, costs: map[string]Cost{},
+	}
+	for _, o := range all {
+		command := strings.ToLower(o.GetCommand())
+		if _, ok := idx.byCommand[command]; !ok {
+			idx.byCommand[command] = o
+		}
+		key := Key(o.GetCommand())
+		if _, ok := idx.byKey[strings.ToLower(key)]; !ok {
+			idx.byKey[strings.ToLower(key)] = o
+		}
+		if o.GetRuns() == 0 {
+			continue
+		}
+		if h := strings.ToLower(Head(key)); h != "" {
+			idx.heads[h] = append(idx.heads[h], o)
+			if idx.inHead[h] == nil {
+				idx.inHead[h] = map[string]bool{}
+			}
+			idx.inHead[h][command] = true
+		}
+	}
+	return idx
+}
+
+// find is find(all, key), by lookups.
+func (idx costIndex) find(key string) *machinev1.CommandCost {
+	if o, ok := idx.byCommand[strings.ToLower(key)]; ok {
+		return o
+	}
+	return idx.byKey[strings.ToLower(key)]
+}
+
+// byHead is byHead(all, key), by lookups: what the measured commands of key's head cost, key's own left out. A head
+// none of whose commands is key's costs the same to each of its parts: it is counted once.
+func (idx costIndex) byHead(key string) Cost {
+	head := Head(key)
+	if head == "" {
+		return Cost{}
+	}
+	h := strings.ToLower(head)
+	own := idx.inHead[h][strings.ToLower(key)]
+	if c, ok := idx.costs[h]; ok && !own {
+		return c
+	}
+	var peaks, cpus []float64
+	for _, o := range idx.heads[h] {
+		if strings.EqualFold(o.GetCommand(), key) {
+			continue
+		}
+		peaks = append(peaks, float64(medianPeak(o)))
+		cpus = append(cpus, max(o.GetCpuSeconds(), o.GetLastCpuSeconds()))
+	}
+	var c Cost
+	if len(peaks) > 0 {
+		c = Cost{Peak: uint64(percentile(peaks, 0.5)), CPU: time.Duration(percentile(cpus, 0.5) * float64(time.Second)), Head: head}
+	}
+	if !own {
+		idx.costs[h] = c
+	}
+	return c
 }
 
 // Peaks reads what each command was measured to cost, for the gates.

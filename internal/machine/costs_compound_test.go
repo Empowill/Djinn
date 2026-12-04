@@ -1,6 +1,7 @@
 package machine
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -53,5 +54,23 @@ func TestPeaks_CompoundBorrowsItsHeaviestPart(t *testing.T) {
 	peaks.Record(ctx, &machinev1.CommandServiceRecordRequest{Directory: r.dir, Command: compound, CpuSeconds: 700, PeakMemoryBytes: 8 << 30, HeldSeconds: 90})
 	if got := peaks.Cost(ctx, "", r.dir, compound); got.Peak != 8<<30 || got.Head != "" || got.Held == 0 {
 		t.Errorf("a chain measured itself costs %+v, not its own runs'", got)
+	}
+	// PR 53: a worker's chain of thousands of parts over a table of thousands of measured commands is one lookup per
+	// part, not a parse of the whole table: it cost minutes of CPU in djinn up, and every gate admission waited.
+	// Parsing the table per part, 2 000 parts over 3 000 costs took more than 100 s; by lookups, 0.2 s of CPU.
+	var all []*machinev1.CommandCost
+	for i := range 1000 {
+		all = append(all, &machinev1.CommandCost{Command: Key(fmt.Sprintf("go test ./internal/p%d", i), r.dir), Runs: 1, PeakMemoryBytes: 500 << 20, CpuSeconds: 10})
+	}
+	all = append(all, &machinev1.CommandCost{Command: Key(jest, r.dir), Runs: 1, PeakMemoryBytes: 9 << 30, CpuSeconds: 600})
+	var chain []string
+	for i := range 1000 {
+		chain = append(chain, fmt.Sprintf("go test ./x/q%d", i))
+	}
+	if got := byParts(all, strings.Join(append(chain, jest), " ; "), r.dir); got.Peak != 9<<30 || got.Head != "pnpm exec jest" {
+		t.Errorf("a chain of 1 000 parts ending in the jest costs %+v", got)
+	}
+	if got := byParts(all, strings.Join(chain, " ; "), r.dir); got.Peak != 500<<20 || got.Head != "go test" {
+		t.Errorf("a chain of 1 000 unmeasured go tests costs %+v, not the others of their head", got)
 	}
 }
