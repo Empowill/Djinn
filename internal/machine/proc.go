@@ -18,9 +18,11 @@ func ReadProc(fsys fs.FS) (Snapshot, error) {
 	if err != nil {
 		return s, err
 	}
-	if s.MemoryTotal, s.MemoryAvailable, err = parseMeminfo(mem); err != nil {
+	m, err := parseMeminfo(mem)
+	if err != nil {
 		return s, err
 	}
+	s.MemoryTotal, s.MemoryAvailable, s.SwapTotal, s.SwapFree = m.total, m.available, m.swapTotal, m.swapFree
 	if load, err := fs.ReadFile(fsys, "proc/loadavg"); err == nil {
 		if f := strings.Fields(string(load)); len(f) > 0 {
 			if s.Load1, err = strconv.ParseFloat(f[0], 64); err == nil {
@@ -37,9 +39,12 @@ func ReadProc(fsys fs.FS) (Snapshot, error) {
 	return s, nil
 }
 
-// parseMeminfo gives MemTotal and MemAvailable, in bytes. A kernel older than 3.14 has no MemAvailable: free memory
-// and the page cache stand in for it.
-func parseMeminfo(b []byte) (total, available uint64, err error) {
+// memInfo is what Djinn reads of /proc/meminfo, in bytes.
+type memInfo struct{ total, available, swapTotal, swapFree uint64 }
+
+// parseMeminfo gives MemTotal, MemAvailable, SwapTotal and SwapFree, in bytes. A kernel older than 3.14 has no
+// MemAvailable: free memory and the page cache stand in for it.
+func parseMeminfo(b []byte) (memInfo, error) {
 	fields := map[string]uint64{}
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	for sc.Scan() {
@@ -62,13 +67,13 @@ func parseMeminfo(b []byte) (total, available uint64, err error) {
 	}
 	total, ok := fields["MemTotal"]
 	if !ok {
-		return 0, 0, errors.New("meminfo: no MemTotal")
+		return memInfo{}, errors.New("meminfo: no MemTotal")
 	}
-	available, ok = fields["MemAvailable"]
+	available, ok := fields["MemAvailable"]
 	if !ok {
 		available = fields["MemFree"] + fields["Cached"]
 	}
-	return total, available, nil
+	return memInfo{total: total, available: available, swapTotal: fields["SwapTotal"], swapFree: fields["SwapFree"]}, nil
 }
 
 // readPressure reads a PSI file; nil when it does not exist, or when the kernel turned PSI off (reading fails with
