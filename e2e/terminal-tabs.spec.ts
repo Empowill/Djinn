@@ -87,3 +87,13 @@ test("a terminal opens at a project's root, another with Ctrl+Shift+T, and a tab
     )
     .not.toContain("project-");
 });
+
+test.afterAll(async () => {
+  const { terminals = [] } = await call(
+    "/terminal.v1.TerminalService/List",
+    {},
+  );
+  for (const t of terminals) {
+    await call("/terminal.v1.TerminalService/Close", { id: t.id });
+  }
+});
