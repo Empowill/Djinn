@@ -451,3 +451,39 @@ func TestDeclaredAlonePriorPasses(t *testing.T) {
 	giveFilm()
 	await(t, proofed, "proof.sh once film.sh ends")()
 }
+
+// TestDeclaredAloneKeepsTurnRanked (PR #52): the one that keeps the turn is the first alone in the gates' order, not
+// the first come, and who stands after it in that order waits behind it even when it came first. While W1's e2e holds
+// the heavy turn, W2's proof.sh asks the stack alone, then W3's recette asks to share it, then W4's check.sh, heavy, of
+// a wish ranked first, asks it alone: the recette, which came before check.sh but stands after it, keeps waiting,
+// where it once passed. check.sh runs once the heavy turn is free, then proof.sh, then the recette.
+func TestDeclaredAloneKeepsTurnRanked(t *testing.T) {
+	t.Parallel()
+	const e2e = "go tool task e2e"
+	f := &tasks{rank: map[string]int{"W1": 0, "W2": 1, "W3": 2, "W4": 0}}
+	g := New(calm(), peaks{e2e: 3 << 30, "bash proof.sh": 3 << 30, "bash check.sh": 3 << 30}, f)
+	g.tick = 10 * time.Millisecond
+	g.within = func(int, int) bool { return false }
+	dolmenStack(g)
+	giveE2E := await(t, func() <-chan func() { c, _ := admit(t, g, "W1", e2e, os.Getpid()); return c }(), "W1's heavy e2e")
+	proofed, proofWaits := run(t, g, "stack", "W2", "bash proof.sh")
+	await(t, proofWaits, "W2's proof.sh waits")
+	recette, recetteWaits := run(t, g, "stack", "W3", "task recette")
+	if why := await(t, recetteWaits, "W3's recette waits"); !strings.Contains(why, "behind W2: bash proof.sh") {
+		t.Fatalf("W3's recette waits because %q", why)
+	}
+	checked, checkWaits := run(t, g, "stack", "W4", "bash check.sh")
+	await(t, checkWaits, "W4's check.sh waits")
+	if why := await(t, recetteWaits, "W3's recette waits behind check.sh"); !strings.Contains(why, "behind W4: bash check.sh") {
+		t.Errorf("W3's recette waits because %q", why)
+	}
+	notGranted(t, recette, "the recette while proof.sh and check.sh wait to hold the stack alone")
+	giveE2E()
+	giveCheck := await(t, checked, "check.sh, ranked first, once the e2e ends")
+	notGranted(t, proofed, "proof.sh while check.sh holds the stack")
+	giveCheck()
+	giveProof := await(t, proofed, "proof.sh once check.sh ends")
+	notGranted(t, recette, "the recette while proof.sh holds the stack alone")
+	giveProof()
+	await(t, recette, "the recette once proof.sh ends")()
+}
