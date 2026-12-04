@@ -863,8 +863,9 @@ func (g *Gates) Outside() (n, merges int) {
 // come. A waiter for a merge or a push that cannot have its gate yet keeps it from the others; within a class, one the
 // memory holds goes before one it does not. A gate held shared waits in the same order: an admission (Request.Shared)
 // for the pressure and the memory only, a light command under a gate's name also for one that holds that name alone
-// and for a merge that waits for it. The first that waits to hold a declared gate alone keeps it from those that ask
-// it after, but the merges, the pushes and the requests of a task served first (Tasks.Prior). A heavy command, gate or
+// and for a merge that waits for it. The first in this order that waits to hold a declared gate alone keeps it from
+// those that stand after it or ask it after, but the merges, the pushes and the requests of a task served first
+// (Tasks.Prior). A heavy command, gate or
 // admission, also waits while another task's heavy command holds its own, and a merge or a push that waits so keeps the
 // turn from the heavy commands of the workers; one under a gate's name does not wait for the light commands that share
 // it. On macOS, the memory available holds no command
@@ -934,12 +935,15 @@ func (g *Gates) pass(ctx context.Context) {
 	// them), to find a task that would wait for itself (ownHold).
 	blocker, mergeHead := map[*waiter]*waiter{}, map[string]*waiter{}
 	var waits []waitNow
-	// The first, in this order, of those that wait to hold a declared gate alone, by name: who comes after it, alone or
-	// to share it, goes behind it, even while it waits for the heavy turn or the memory (W1327, Q753: W1269's film.sh,
-	// alone and light, passed a proof.sh that waited for the heavy turn). A request of a task served first passes it,
-	// unless it is of one too.
-	aloneNext := map[string]*waiter{}
-	for _, w := range queue {
+	// The first, in this order, of those that wait to hold a declared gate alone, by name: who stands after it in this
+	// order or came after it, alone or to share it, goes behind it, even while it waits for the heavy turn or the memory
+	// (W1327, Q753: W1269's film.sh, alone and light, passed a proof.sh that waited for the heavy turn). Its place, not
+	// its arrival alone: a request that came before it but stands after it does not pass it (PR #52); its arrival too:
+	// one ranked before it that came after it waits all the same, or requests to share would keep it waiting forever.
+	// A request of a task served first passes it, unless it is of one too.
+	aloneNext, at := map[string]*waiter{}, make(map[*waiter]int, len(queue))
+	for i, w := range queue {
+		at[w] = i
 		if w.exclusive && aloneNext[w.name] == nil {
 			aloneNext[w.name] = w
 		}
@@ -956,7 +960,7 @@ func (g *Gates) pass(ctx context.Context) {
 		if h == nil && w.exclusive {
 			sharer = g.sharer(w)
 		}
-		if a := aloneNext[w.name]; h == nil && a != nil && a.seq < w.seq && (!prior(w) || prior(a)) {
+		if a := aloneNext[w.name]; h == nil && a != nil && a != w && (at[a] < at[w] || a.seq < w.seq) && (!prior(w) || prior(a)) {
 			ahead = a
 		}
 		heavy := g.heavyHolder(w)
