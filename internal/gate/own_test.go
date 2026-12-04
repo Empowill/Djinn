@@ -45,8 +45,8 @@ func dolmenStack(g *Gates) {
 // W1093's film.sh, djinn gate run stack, came to share the gate behind W1101, which waits to hold it alone: it waited
 // for its own task's turbo, through W1101, and nothing passed for an hour. It is now refused at once, saying the hold,
 // its command and what to do; W1101 still waits for the turbo, and goes once it ends. Since W1082 a script no pattern
-// names holds a declared gate alone, and would pass W1101 while the turbo runs: film.sh says --beside here, to share
-// the gate behind W1101 as it did then.
+// names holds a declared gate alone; since W1327 it waits behind W1101 all the same: film.sh says --beside here, as it
+// did then.
 func TestOwnHoldQ684(t *testing.T) {
 	t.Parallel()
 	const turbo, proof = "pnpm exec turbo run dev --parallel --filter=console", "bash proof.sh"

@@ -393,3 +393,97 @@ func TestListSharers(t *testing.T) {
 	}
 	alone()
 }
+
+// l130 is the probe of L130 (W1269, Q753): W1's heavy e2e holds the heavy turn; W2's proof.sh, heavy, asks dolmen's
+// stack alone and waits for that turn; then W3's film.sh, light, asks the stack alone too. It returns the gates, W1's
+// give, W2's grant, and film.sh's grant and reasons; prior names the tasks Djinn serves first.
+func l130(t *testing.T, prior map[string]bool) (g *Gates, giveE2E func(), proofed, filmed <-chan func(), filmWaits <-chan string) {
+	t.Helper()
+	const e2e = "go tool task e2e"
+	f := &tasks{rank: map[string]int{"W1": 0, "W2": 0, "W3": 0, "W4": 0}, prior: prior}
+	g = New(calm(), peaks{e2e: 3 << 30, "bash proof.sh": 3 << 30}, f)
+	g.tick = 10 * time.Millisecond
+	g.within = func(int, int) bool { return false }
+	dolmenStack(g)
+	giveE2E = await(t, func() <-chan func() { c, _ := admit(t, g, "W1", e2e, os.Getpid()); return c }(), "W1's heavy e2e")
+	proofed, proofWaits := run(t, g, "stack", "W2", "bash proof.sh")
+	if why := times(await(t, proofWaits, "W2's proof.sh waits")); why != "stack (dolmen, .agents/djinn.yaml): heavy commands go one at a time: W1: "+e2e+" runs one, for Ns" {
+		t.Fatalf("W2's proof.sh waits because %q", why)
+	}
+	filmed, filmWaits = run(t, g, "stack", "W3", "bash film.sh")
+	return g, giveE2E, proofed, filmed, filmWaits
+}
+
+// TestDeclaredAloneKeepsTurn replays L130: film.sh, alone and light, came after proof.sh, which waits for the heavy
+// turn to hold the stack alone; it no longer passes it (Q753, A), and a beside command that comes after waits too.
+// proof.sh runs once the heavy turn is free, then film.sh, then the recette.
+func TestDeclaredAloneKeepsTurn(t *testing.T) {
+	t.Parallel()
+	g, giveE2E, proofed, filmed, filmWaits := l130(t, nil)
+	const want = "stack (dolmen, .agents/djinn.yaml): behind W2: bash proof.sh, which waits to hold it alone, after the " +
+		"heavy command of W1: go tool task e2e"
+	if why := await(t, filmWaits, "W3's film.sh waits"); why != want {
+		t.Fatalf("W3's film.sh waits because\n%q, want\n%q", why, want)
+	}
+	notGranted(t, filmed, "film.sh while proof.sh, alone, waits for the heavy turn")
+	recette, recetteWaits := run(t, g, "stack", "W4", "task recette")
+	if why := await(t, recetteWaits, "W4's recette waits"); !strings.Contains(why, "behind W2: bash proof.sh") {
+		t.Errorf("W4's recette waits because %q", why)
+	}
+	giveE2E()
+	giveProof := await(t, proofed, "proof.sh once the e2e ends")
+	notGranted(t, filmed, "film.sh while proof.sh holds the stack")
+	giveProof()
+	giveFilm := await(t, filmed, "film.sh once proof.sh ends")
+	notGranted(t, recette, "the recette while film.sh holds the stack alone")
+	giveFilm()
+	await(t, recette, "the recette once film.sh ends")()
+}
+
+// TestDeclaredAlonePriorPasses: the same, film.sh of a task Djinn serves first (urgent, a correction, an
+// investigation…) passes proof.sh, which waits for the heavy turn; proof.sh then waits for it, and runs once both end.
+func TestDeclaredAlonePriorPasses(t *testing.T) {
+	t.Parallel()
+	_, giveE2E, proofed, filmed, _ := l130(t, map[string]bool{"W3": true})
+	giveFilm := await(t, filmed, "the prior film.sh while proof.sh waits for the heavy turn")
+	giveE2E()
+	notGranted(t, proofed, "proof.sh while film.sh holds the stack")
+	giveFilm()
+	await(t, proofed, "proof.sh once film.sh ends")()
+}
+
+// TestDeclaredAloneKeepsTurnRanked (PR #52): the one that keeps the turn is the first alone in the gates' order, not
+// the first come, and who stands after it in that order waits behind it even when it came first. While W1's e2e holds
+// the heavy turn, W2's proof.sh asks the stack alone, then W3's recette asks to share it, then W4's check.sh, heavy, of
+// a wish ranked first, asks it alone: the recette, which came before check.sh but stands after it, keeps waiting,
+// where it once passed. check.sh runs once the heavy turn is free, then proof.sh, then the recette.
+func TestDeclaredAloneKeepsTurnRanked(t *testing.T) {
+	t.Parallel()
+	const e2e = "go tool task e2e"
+	f := &tasks{rank: map[string]int{"W1": 0, "W2": 1, "W3": 2, "W4": 0}}
+	g := New(calm(), peaks{e2e: 3 << 30, "bash proof.sh": 3 << 30, "bash check.sh": 3 << 30}, f)
+	g.tick = 10 * time.Millisecond
+	g.within = func(int, int) bool { return false }
+	dolmenStack(g)
+	giveE2E := await(t, func() <-chan func() { c, _ := admit(t, g, "W1", e2e, os.Getpid()); return c }(), "W1's heavy e2e")
+	proofed, proofWaits := run(t, g, "stack", "W2", "bash proof.sh")
+	await(t, proofWaits, "W2's proof.sh waits")
+	recette, recetteWaits := run(t, g, "stack", "W3", "task recette")
+	if why := await(t, recetteWaits, "W3's recette waits"); !strings.Contains(why, "behind W2: bash proof.sh") {
+		t.Fatalf("W3's recette waits because %q", why)
+	}
+	checked, checkWaits := run(t, g, "stack", "W4", "bash check.sh")
+	await(t, checkWaits, "W4's check.sh waits")
+	if why := await(t, recetteWaits, "W3's recette waits behind check.sh"); !strings.Contains(why, "behind W4: bash check.sh") {
+		t.Errorf("W3's recette waits because %q", why)
+	}
+	notGranted(t, recette, "the recette while proof.sh and check.sh wait to hold the stack alone")
+	giveE2E()
+	giveCheck := await(t, checked, "check.sh, ranked first, once the e2e ends")
+	notGranted(t, proofed, "proof.sh while check.sh holds the stack")
+	giveCheck()
+	giveProof := await(t, proofed, "proof.sh once check.sh ends")
+	notGranted(t, recette, "the recette while proof.sh holds the stack alone")
+	giveProof()
+	await(t, recette, "the recette once proof.sh ends")()
+}
