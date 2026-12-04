@@ -364,6 +364,11 @@ the code does not say by itself; remove one when a change makes it false.
 
 - **`Put` without `Journal` stores nothing.** `store.Tx` refuses a `Put` before `tx.Journal`: an ignored error there
   means nothing was written. *Where:* `internal/store`.
+- **A request message outlives its RPC.** A wish export carries its journal, each request packed in an `Any`: a JSON
+  export opens only when every packed type is still in the registry (`unable to resolve`), and re-exporting as JSON an
+  imported wish fails the same way. Binary hides it. *Do:* when an RPC goes, keep its request message without the
+  rpc (`QuestionServiceLaterRequest`, W1479). *Where:* `decode` in `internal/plan/exchange.go`,
+  `TestImportOldJSONExport`.
 - **A gate event written past `putEvents` is not counted.** A task's gate wait is the `GateWait` kept beside it,
   counted as `putEvents` writes each gate event (`plan.CountGate`); a task list never reads the events again (W283).
   *Sign:* a task's waiting gate stays short of its gate events, or a test's gate events written with `tx.Put` count

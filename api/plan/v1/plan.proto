@@ -3110,6 +3110,17 @@ message QuestionServiceWithdrawResponse {
   Question question = 1;
 }
 
+// The request of Later, gone with it (W1398): no method takes it any more, but the journal of a wish exported from
+// v0.3.0 to v0.5.0 holds it, and a JSON export opens only when each request it carries has its type.
+message QuestionServiceLaterRequest {
+  // The question put off: its code, like Q03, or its identifier.
+  QuestionRef question = 1;
+  // Wish of the question, when its code exists in several wishes.
+  string wish_id = 2;
+  // The date taken off instead: the question went back to its place.
+  bool clear = 3;
+}
+
 message QuestionServiceSleepRequest {
   // The question to put to sleep: its code, like Q03, or its identifier.
   QuestionRef question = 1 [(buf.validate.field).required = true];
