@@ -334,6 +334,9 @@ func TestAzimaPRStrayRecordReadAgain(t *testing.T) {
 		{"recorded closed at another repository's of the forge", &planv1.AzimaPr{
 			Url: "https://github.com/Empowill/other/pull/48", State: planv1.AzimaPrState_AZIMA_PR_STATE_CLOSED,
 		}, false},
+		{"recorded closed at another host's repository of the same path", &planv1.AzimaPr{
+			Url: "https://github.example.com/Empowill/Djinn/pull/48", State: planv1.AzimaPrState_AZIMA_PR_STATE_CLOSED,
+		}, false},
 		{"recorded open at the other forge's address", &planv1.AzimaPr{
 			Url: "https://gitlab.com/empowill/dolmen/-/merge_requests/48", State: planv1.AzimaPrState_AZIMA_PR_STATE_OPEN,
 		}, false},
@@ -465,6 +468,19 @@ func TestRequestRepoPaths(t *testing.T) {
 			t.Errorf("remoteRepoPath(%q) = %q, want %q", remote, got, want)
 		}
 	}
+	for remote, want := range map[string]string{
+		"https://github.com/Empowill/Djinn.git":            "github.com",
+		"https://user:token@GitHub.com:443/Empowill/Djinn": "github.com",
+		"git@gitlab.company.com:team/app.git":              "gitlab.company.com",
+		"ssh://git@gitlab.com:22/empowill/dolmen.git":      "gitlab.com",
+		"gitlab:empowill/dolmen":                           "gitlab",
+		"file:///srv/git/origin.git":                       "",
+		"/srv/git/origin.git":                              "",
+	} {
+		if got := remoteHost(remote); got != want {
+			t.Errorf("remoteHost(%q) = %q, want %q", remote, got, want)
+		}
+	}
 	for url, want := range map[string]string{
 		"https://github.com/Empowill/Djinn/pull/48":                     "Empowill/Djinn",
 		"https://gitlab.com/empowill/dolmen/-/merge_requests/48":        "empowill/dolmen",
@@ -474,5 +490,117 @@ func TestRequestRepoPaths(t *testing.T) {
 		if got := requestRepoPath(url); got != want {
 			t.Errorf("requestRepoPath(%q) = %q, want %q", url, got, want)
 		}
+	}
+}
+
+// TestAzimaPRMisjudgedStrayStillFollowed: a request recorded open at its own address, its project's remote naming the
+// repository otherwise (renamed since the project was added), is judged stray (W1360's first risk on PR #54). Its
+// branch finds none on the forge (glab lists only open ones; merged, its branch deleted), so it is read by its number
+// as before T109, and shows merged.
+func TestAzimaPRMisjudgedStrayStillFollowed(t *testing.T) {
+	testx.Portable(t)
+	t.Parallel()
+	in := integrating(t)
+	in.setAzimaStrategy(t)
+	in.remote(t)
+	forge := &fakeForge{views: map[string]string{}}
+	in.mu.Lock()
+	in.forge = forge
+	in.mu.Unlock()
+	const ours = "https://github.com/Empowill/Djinn/pull/48"
+	t1, b1 := openAzimaRequest(t, in, forge,
+		`{"number":48,"state":"OPEN","baseRefName":"main","mergeable":"MERGEABLE","url":"`+ours+`"}`)
+	err := in.db.Tx(t.Context(), func(tx *store.Tx) error {
+		p, err := store.Get[*planv1.Project](t.Context(), tx, in.projectID)
+		if err != nil {
+			return err
+		}
+		p.Remote = "git@github.com:Empowill/OldDjinn.git"
+		if err := tx.Journal("test", "remote", p); err != nil {
+			return err
+		}
+		return tx.Put(p)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	forge.mu.Lock()
+	delete(forge.views, b1)
+	forge.views["48"] = `{"number":48,"state":"MERGED","baseRefName":"main","mergeable":"UNKNOWN","url":"` + ours + `"}`
+	forge.mu.Unlock()
+
+	in.pass(t, 0)
+	in.pass(t, 0)
+
+	got := in.get(t, t1.GetId())
+	if pr := got.GetAzima().GetPr(); pr.GetState() != planv1.AzimaPrState_AZIMA_PR_STATE_MERGED || pr.GetUrl() != ours {
+		t.Errorf("T1's request = %v, want merged at %s", pr, ours)
+	}
+	if got.GetAzima().GetMerged() == nil {
+		t.Errorf("T1 not marked merged into main")
+	}
+}
+
+// TestAzimaPROpenedInAnotherProjectFollowed: an azima of the first project whose request was opened in the wish's
+// second project, its branch since deleted there, is read by its number in that project, its address that project's
+// own, and shows merged (W1360's second risk on PR #54); the first project's forge never reads it.
+func TestAzimaPROpenedInAnotherProjectFollowed(t *testing.T) {
+	testx.Portable(t)
+	t.Parallel()
+	in := integrating(t)
+	in.setAzimaStrategy(t)
+	in.remote(t)
+	forge := &fakeForge{views: map[string]string{}}
+	in.mu.Lock()
+	in.forge = forge
+	in.mu.Unlock()
+	const ours = "https://github.com/Empowill/Djinn/pull/48"
+	t1, b1 := openAzimaRequest(t, in, forge,
+		`{"number":48,"state":"OPEN","baseRefName":"main","mergeable":"MERGEABLE","url":"`+ours+`"}`)
+
+	other := gitRepo(t)
+	in.git(t, other, "remote", "add", "origin", "https://gitlab.com/empowill/dolmen.git")
+	p, err := in.env.project.Add(t.Context(), connect.NewRequest(&planv1.ProjectServiceAddRequest{Directory: other}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = in.db.Tx(t.Context(), func(tx *store.Tx) error {
+		w, err := store.Get[*planv1.Wish](t.Context(), tx, in.wishID)
+		if err != nil {
+			return err
+		}
+		w.ProjectIds = append(w.ProjectIds, p.Msg.GetProject().GetId())
+		if err := tx.Journal("test", "projects", w); err != nil {
+			return err
+		}
+		return tx.Put(w)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const theirsURL = "https://gitlab.com/empowill/dolmen/-/merge_requests/7"
+	stray := in.stored(t, t1.GetId())
+	stray.Azima.Pr = &planv1.AzimaPr{Url: theirsURL, State: planv1.AzimaPrState_AZIMA_PR_STATE_OPEN}
+	putTaskInDB(t, in.db, stray)
+	theirs := &fakeForge{views: map[string]string{
+		"7": `{"iid":7,"state":"merged","target_branch":"main","web_url":"` + theirsURL + `"}`,
+	}}
+	forge.mu.Lock()
+	delete(forge.views, b1)
+	forge.elsewhere = map[string]*fakeForge{other: theirs}
+	forge.mu.Unlock()
+
+	in.pass(t, 0)
+	in.pass(t, 0)
+
+	got := in.get(t, t1.GetId())
+	if pr := got.GetAzima().GetPr(); pr.GetState() != planv1.AzimaPrState_AZIMA_PR_STATE_MERGED || pr.GetUrl() != theirsURL {
+		t.Errorf("T1's request = %v, want merged at %s", pr, theirsURL)
+	}
+	if !slices.Contains(theirs.called(), "glab mr view 7 --output json") {
+		t.Errorf("the request was not read by its number in its project: %v", theirs.called())
+	}
+	if slices.ContainsFunc(forge.called(), func(c string) bool { return strings.HasPrefix(c, "gh pr view 7 ") }) {
+		t.Errorf("the first project's forge read it by number: %v", forge.called())
 	}
 }

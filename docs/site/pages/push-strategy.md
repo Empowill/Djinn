@@ -101,9 +101,11 @@ merge?* Merging is yours: Djinn only notes your answer, and marks the azima done
 Once open, the request is read on the forge again at each pass, by its number: a watcher that keeps running in the
 azima, or a branch the forge deleted at the merge, never leaves it shown open. It is read in its own repository only: in
 a wish of several projects, another project's request with the same number never stands for it. An open or closed
-request shown at another project's or another repository's address, recorded so before Djinn read requests in their own
+request shown at another project's address, another host's or another repository's, recorded so before Djinn read requests in their own
 project, is replaced at the next pass by the one the forge of the azima's project finds for its branch: the azima's
-events say which one Djinn read in its place. Closed without being merged, Djinn closes nothing: the Djinn reopens it,
+events say which one Djinn read in its place. When the forge finds none for the branch, the recorded request is still
+read by its number, in the project whose address it bears, and kept only if the forge answers at that very address: a
+repository renamed since it was added, or a request opened in another project of the wish, stays followed. Closed without being merged, Djinn closes nothing: the Djinn reopens it,
 has another one opened for the branch, or closes the azima if its work is dropped. Reopened, or another one opened, the
 card shows it open again. For an azima already closed, the card shows where its request stands, merged or closed, and
 the Djinn hears nothing of it: it closed the azima.

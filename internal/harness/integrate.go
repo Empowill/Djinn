@@ -2944,7 +2944,7 @@ func (h *Harness) azimaPRPass(
 		branch := azimaBranchName(azima)
 		pr, followed := h.strayAzimaPR(ctx, project, azima, branch)
 		if !followed {
-			pr, followed = h.followedAzimaPR(ctx, project, azima, branch)
+			pr, followed = h.followedAzimaPR(ctx, project, azima)
 		}
 		if followed && pr == nil {
 			continue // The forge did not answer, or the request is another project's: it stays as recorded.
@@ -3058,7 +3058,7 @@ func (h *Harness) azimaPRPass(
 // in each of them, and a number names a request only in its own repository (W1094: dolmen!46, merged long ago, read
 // in place of Djinn's PR #46 just opened, made T106 landed and done). followed is false when azima records none open:
 // its branch finds it, once its parts are done.
-func (h *Harness) followedAzimaPR(ctx context.Context, project *planv1.Project, azima *planv1.Task, branch string) (pr *forgePR, followed bool) {
+func (h *Harness) followedAzimaPR(ctx context.Context, project *planv1.Project, azima *planv1.Task) (pr *forgePR, followed bool) {
 	recorded := azima.GetAzima().GetPr()
 	if recorded.GetState() != planv1.AzimaPrState_AZIMA_PR_STATE_OPEN {
 		return nil, false
@@ -3068,9 +3068,10 @@ func (h *Harness) followedAzimaPR(ctx context.Context, project *planv1.Project, 
 		return nil, false
 	}
 	repo := project.GetDirectory()
-	if p := azima.GetProjectId(); p != "" && p != project.GetId() && commitOf(ctx, repo, "refs/heads/"+branch) == "" {
-		// Another project's azima, its branch not here: one recorded at an address of this project was read in the
-		// wrong one before W1094, and its own project reads its branch's in its place (strayAzimaPR, T109).
+	if p := azima.GetProjectId(); p != "" && p != project.GetId() && strayRequest(ctx, project, m[0]) {
+		// Another project's azima, its request not of this project: one recorded at another project's address was read
+		// in the wrong one before W1094, and its own project reads its branch's in its place (strayAzimaPR, T109). One
+		// opened here is read here, its branch gone or not (PR #54).
 		return nil, true
 	}
 	if requestForge(m[0]) != detectForge(ctx, repo, project) {
@@ -3087,8 +3088,8 @@ func (h *Harness) followedAzimaPR(ctx context.Context, project *planv1.Project, 
 // another project's: one Djinn recorded before W1094 read a number in the wrong project (T109 of wish Dew: Djinn's PR
 // #48, opened as a draft on 27/11/2026 at 14:17 UTC, recorded 40 s later as dolmen!48, closed in 2023, and shown
 // closed since, nothing reading a closed request again). The branch's own is read in its place, once: recorded, it is
-// followed as any other. followed is false when the record is not stray, or project is not the azima's; pr is nil, the
-// record kept, when the forge finds none for the branch. A merged one stays, its azima marked and maybe closed on it,
+// followed as any other. followed is false when the record is not stray, project is not the azima's, or the forge
+// finds none for the branch: followedAzimaPR reads the record then, by its number. A merged one stays, its azima marked and maybe closed on it,
 // the lead's to settle.
 func (h *Harness) strayAzimaPR(ctx context.Context, project *planv1.Project, azima *planv1.Task, branch string) (pr *forgePR, followed bool) {
 	recorded := azima.GetAzima().GetPr()
@@ -3108,7 +3109,10 @@ func (h *Harness) strayAzimaPR(ctx context.Context, project *planv1.Project, azi
 	}
 	pr = h.queryForgePR(ctx, repo, project, branch)
 	if pr == nil || requestForge(pr.URL) != detectForge(ctx, repo, project) {
-		return nil, true // None found for the branch: the record stays, never read in another project.
+		// None found for the branch: followedAzimaPR reads the record by its number, and keeps the answer only at its
+		// address. The stray judgment may be wrong (a repository renamed since its remote was read, PR #54), and the
+		// forge lists only open ones for a branch (glab): merged, it would stay open for good.
+		return nil, false
 	}
 	if sameRequest(pr.URL, m[0]) {
 		return nil, false // Its own after all, under a remote that names its repository otherwise (renamed, a mirror).
@@ -3139,7 +3143,7 @@ func (h *Harness) strayAzimaPR(ctx context.Context, project *planv1.Project, azi
 }
 
 // strayRequest tells whether the request at url cannot be one of project's: another forge's, or, the project's remote
-// known, another repository's. It asks no forge.
+// known, another host's or another repository's. It asks no forge.
 func strayRequest(ctx context.Context, project *planv1.Project, url string) bool {
 	repo := project.GetDirectory()
 	if requestForge(url) != detectForge(ctx, repo, project) {
@@ -3151,8 +3155,45 @@ func strayRequest(ctx context.Context, project *planv1.Project, url string) bool
 			remote = strings.TrimSpace(out)
 		}
 	}
+	if ours, theirs := remoteHost(remote), urlHost(url); strings.Contains(ours, ".") && theirs != "" && ours != theirs {
+		return true // Another host: a forge of its own, the same owner and name there aside (PR #54).
+	}
 	ours, theirs := remoteRepoPath(remote), requestRepoPath(url)
 	return ours != "" && theirs != "" && !strings.EqualFold(ours, theirs)
+}
+
+// remoteHost is the host a Git remote names, lower case, without user or port; "" for a folder or a remote not
+// understood. An SSH alias (gitlab:o/r) gives the alias, with no dot: strayRequest then compares paths only.
+func remoteHost(remote string) string {
+	r := strings.TrimSpace(remote)
+	if strings.HasPrefix(r, "file://") {
+		return ""
+	}
+	if strings.Contains(r, "://") {
+		return urlHost(r)
+	}
+	if colon, slash := strings.Index(r, ":"), strings.Index(r, "/"); colon > 1 && (slash < 0 || colon < slash) {
+		host := r[:colon]
+		if at := strings.LastIndex(host, "@"); at >= 0 {
+			host = host[at+1:]
+		}
+		return strings.ToLower(host)
+	}
+	return ""
+}
+
+// urlHost is the host of url, lower case, without user or port; "" when url names none.
+func urlHost(url string) string {
+	_, rest, ok := strings.Cut(url, "://")
+	if !ok {
+		return ""
+	}
+	host, _, _ := strings.Cut(rest, "/")
+	if at := strings.LastIndex(host, "@"); at >= 0 {
+		host = host[at+1:]
+	}
+	host, _, _ = strings.Cut(host, ":")
+	return strings.ToLower(host)
 }
 
 // requestRepoPath is the repository path of the request at url, its owner and name (empowill/dolmen): what comes after
