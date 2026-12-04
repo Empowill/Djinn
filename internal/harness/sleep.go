@@ -36,10 +36,11 @@ func (h *Harness) watchSleepers() {
 	})
 }
 
-// wakeQuestions wakes each asleep question whose conditions all hold now (plan.SleepAllHold), by tasks, every task
-// stored: it shows at the top of its wish's open questions, and its lead is told to check its facts. One of whose
-// conditions can never hold (plan.SleepNever) sleeps on, out of the developer's questions, and its lead is told why,
-// once, to withdraw it or wake it (neverQuestion). It reads the questions only while one may sleep. The caller holds
+// wakeQuestions wakes each asleep question whose conditions all hold now (plan.SleepAllHold), or one of which Djinn
+// will never know holds (plan.SleepUnknown: its task ended done with no request known), by tasks, every task stored: it
+// shows at the top of its wish's open questions, and its lead is told to check its facts, and why when unknown. One of
+// whose conditions can never hold (plan.SleepNever: its task cancelled, its request closed) sleeps on, out of the
+// developer's questions, and its lead is told why, once, to withdraw it or wake it (neverQuestion, Q736 C). It reads the questions only while one may sleep. The caller holds
 // h.sched.
 func (h *Harness) wakeQuestions(ctx context.Context, tasks []*planv1.Task) {
 	if !h.sleepers.Swap(false) {
@@ -66,7 +67,7 @@ func (h *Harness) wakeQuestions(ctx context.Context, tasks []*planv1.Task) {
 				byWish[t.GetWishId()] = append(byWish[t.GetWishId()], t)
 			}
 		}
-		never := plan.SleepNeverText(q, byWish[q.GetWishId()], now)
+		never := plan.SleepNeverText(q, byWish[q.GetWishId()])
 		if never != "" || q.GetSleep().GetNever() != "" {
 			if never != q.GetSleep().GetNever() {
 				if err := h.neverQuestion(ctx, q.GetId(), never); err != nil {
@@ -79,11 +80,12 @@ func (h *Harness) wakeQuestions(ctx context.Context, tasks []*planv1.Task) {
 				continue
 			}
 		}
-		if !plan.SleepAllHold(q, byWish[q.GetWishId()], now) {
+		unknown := plan.SleepUnknownText(q, byWish[q.GetWishId()], now)
+		if unknown == "" && !plan.SleepAllHold(q, byWish[q.GetWishId()], now) {
 			asleep = true
 			continue
 		}
-		if err := h.wakeQuestion(ctx, q.GetId(), now); err != nil {
+		if err := h.wakeQuestion(ctx, q.GetId(), now, unknown); err != nil {
 			asleep = true // The next pass tries again.
 			logx.L().Error("wake a question", "loop", "schedule", "wish", q.GetWishId(), "question", q.GetCode(), "err", err)
 		}
@@ -126,9 +128,10 @@ func (h *Harness) neverQuestion(ctx context.Context, id, never string) error {
 	return nil
 }
 
-// wakeQuestion wakes the question id, asleep, at now, then tells its lead. One that woke or closed meanwhile is left
-// as it is.
-func (h *Harness) wakeQuestion(ctx context.Context, id string, now time.Time) error {
+// wakeQuestion wakes the question id, asleep, at now, then tells its lead, with unknown, which of its conditions Djinn
+// will never know holds and why (plan.SleepUnknownText), when that is what woke it. One that woke or closed meanwhile
+// is left as it is.
+func (h *Harness) wakeQuestion(ctx context.Context, id string, now time.Time, unknown string) error {
 	var woken *planv1.Question
 	err := h.store.Tx(ctx, func(tx *store.Tx) error {
 		q, err := store.Get[*planv1.Question](ctx, tx, id)
@@ -145,8 +148,10 @@ func (h *Harness) wakeQuestion(ctx context.Context, id string, now time.Time) er
 	if err != nil || woken == nil {
 		return err
 	}
-	logx.L().Info("question woke", "wish", woken.GetWishId(), "question", woken.GetCode(), "until", plan.SleepTexts(woken))
-	err = h.toLead(ctx, planv1.LeadEventKind_LEAD_EVENT_KIND_WOKE, woken.GetWishId(), woken.GetCode(), plan.WokeLine(woken))
+	logx.L().Info("question woke", "wish", woken.GetWishId(), "question", woken.GetCode(),
+		"until", plan.SleepTexts(woken), "unknown", unknown)
+	line := plan.WokeLine(woken, unknown)
+	err = h.toLead(ctx, planv1.LeadEventKind_LEAD_EVENT_KIND_WOKE, woken.GetWishId(), woken.GetCode(), line)
 	if err != nil && !errors.Is(err, plan.ErrNoLead) {
 		logx.L().Warn("tell the lead a question woke", "wish", woken.GetWishId(), "question", woken.GetCode(), "err", err)
 	}

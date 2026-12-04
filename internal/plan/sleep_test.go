@@ -100,9 +100,11 @@ func TestSleepHolds(t *testing.T) {
 	}
 }
 
-// TestSleepNever: a request merged can never hold once the task named for it was cancelled, or ended done OpenedGrace
-// ago while Djinn knows no request it opened (W1048: Q118, Q139 slept for weeks); not while that task may still open
-// one, a watcher babysits what it opened, the request is known merged, or the request is an azima's or an address.
+// TestSleepNever: a request merged can never hold once the task named for it was cancelled, or its azima's pull request
+// was closed unmerged: the question sleeps on, the lead decides (Q736 C). Djinn will never know it holds once that task
+// ended done OpenedGrace (5 minutes, Q633 C) ago with no request it knows the task opened (W1048: Q118, Q139 slept for
+// weeks): the question wakes (Q736 C). Neither while that task may still open one, a watcher babysits what it opened,
+// the request is known merged, or the request is an open azima's or an address.
 func TestSleepNever(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 10, 17, 10, 0, 0, 0, time.UTC)
@@ -122,38 +124,52 @@ func TestSleepNever(t *testing.T) {
 	azima := task("T8", planv1.TaskStatus_TASK_STATUS_DONE, 24*time.Hour)
 	azima.Kind = planv1.TaskKind_TASK_KIND_AZIMA
 	running := task("W9", planv1.TaskStatus_TASK_STATUS_RUNNING, 0)
-	tasks := []*planv1.Task{cancelled, silent, recent, opener, watcher, landed, landedWatcher, azima, running}
+	fiveMinutes := task("W10", planv1.TaskStatus_TASK_STATUS_DONE, 5*time.Minute)
+	almost := task("W11", planv1.TaskStatus_TASK_STATUS_DONE, 5*time.Minute-time.Second)
+	closed := task("T12", planv1.TaskStatus_TASK_STATUS_RUNNING, 0)
+	closed.Kind = planv1.TaskKind_TASK_KIND_AZIMA
+	closed.Azima = &planv1.Azima{Pr: &planv1.AzimaPr{State: planv1.AzimaPrState_AZIMA_PR_STATE_CLOSED}}
+	tasks := []*planv1.Task{
+		cancelled, silent, recent, opener, watcher, landed, landedWatcher, azima, running, fiveMinutes, almost, closed,
+	}
 	merge := func(task *planv1.Task) *planv1.SleepCondition {
 		return &planv1.SleepCondition{Kind: planv1.SleepKind_SLEEP_KIND_MERGED, TaskId: task.GetId(), Code: task.GetCode()}
 	}
+	const noRequest = " ended done and Djinn knows no pull or merge request it opened"
 	for _, c := range []struct {
-		name string
-		c    *planv1.SleepCondition
-		want string
+		name          string
+		c             *planv1.SleepCondition
+		never, unknow string
 	}{
-		{"its task cancelled", merge(cancelled), "W1 was cancelled"},
-		{"its task done, no request found", merge(silent), "W2 ended done and Djinn knows no pull or merge request it opened"},
-		{"its task done a moment ago", merge(recent), ""},
-		{"its task done, a watcher on what it opened", merge(opener), ""},
-		{"its task cancelled, the request merged", merge(landed), ""},
-		{"an azima closed", merge(azima), ""},
-		{"its task running", merge(running), ""},
+		{"its task cancelled", merge(cancelled), "W1 was cancelled", ""},
+		{"its azima's request closed", merge(closed), "T12's pull request was closed without being merged", ""},
+		{"its task done, no request found", merge(silent), "", "W2" + noRequest},
+		{"its task done a moment ago", merge(recent), "", ""},
+		{"its task done, a watcher on what it opened", merge(opener), "", ""},
+		{"its task cancelled, the request merged", merge(landed), "", ""},
+		{"an azima closed", merge(azima), "", ""},
+		{"its task running", merge(running), "", ""},
+		{"its task done 5 minutes ago, no request found", merge(fiveMinutes), "", "W10" + noRequest},
+		{"its task done a second short of 5 minutes", merge(almost), "", ""},
 		{"a request by its address", &planv1.SleepCondition{
 			Kind: planv1.SleepKind_SLEEP_KIND_MERGED, Url: "https://github.com/acme/lamp/pull/9",
-		}, ""},
-		{"a task over", &planv1.SleepCondition{Kind: planv1.SleepKind_SLEEP_KIND_TASK, TaskId: cancelled.GetId()}, ""},
+		}, "", ""},
+		{"a task over", &planv1.SleepCondition{Kind: planv1.SleepKind_SLEEP_KIND_TASK, TaskId: cancelled.GetId()}, "", ""},
 	} {
-		if got := SleepNever(c.c, tasks, now); got != c.want {
-			t.Errorf("%s: never %q, want %q", c.name, got, c.want)
+		if got := SleepNever(c.c, tasks); got != c.never {
+			t.Errorf("%s: never %q, want %q", c.name, got, c.never)
+		}
+		if got := SleepUnknown(c.c, tasks, now); got != c.unknow {
+			t.Errorf("%s: unknown %q, want %q", c.name, got, c.unknow)
 		}
 	}
 	q := &planv1.Question{Code: "Q1", Sleep: &planv1.QuestionSleep{
 		Conditions: []*planv1.SleepCondition{merge(running), merge(cancelled)},
 	}}
-	if got, want := SleepNeverText(q, tasks, now), "W1's request merged can never hold, W1 was cancelled"; got != want {
+	if got, want := SleepNeverText(q, tasks), "W1's request merged can never hold, W1 was cancelled"; got != want {
 		t.Errorf("never %q, want %q", got, want)
 	}
-	never := SleepNeverText(q, tasks, now)
+	never := SleepNeverText(q, tasks)
 	if got, want := NeverLine(q, never), "Djinn: Q1 sleeps on what can never come: W1's request merged can never hold, "+
 		"W1 was cancelled. It stays out of the developer's questions until you decide: withdraw it if it no longer "+
 		"matters (`djinn question withdraw Q1 --note \"why\"`), or check its facts, revise it if they changed "+
@@ -161,9 +177,19 @@ func TestSleepNever(t *testing.T) {
 		t.Errorf("the lead hears:\n%s\nwant:\n%s", got, want)
 	}
 	q.Sleep.Never, q.Sleep.ByHand = never, true
-	if got := WokeLine(q); !strings.HasPrefix(got,
+	if got := WokeLine(q, ""); !strings.HasPrefix(got,
 		"Djinn: Q1 woke, woken by hand, though W1's request merged can never hold, W1 was cancelled. Check that") {
 		t.Errorf("the lead hears, once Q1 is woken by hand: %q", got)
+	}
+	q2 := &planv1.Question{Code: "Q2", Sleep: &planv1.QuestionSleep{
+		Conditions: []*planv1.SleepCondition{merge(running), merge(silent)},
+	}}
+	unknown := SleepUnknownText(q2, tasks, now)
+	if want := "Djinn will never know W2's request merged, W2" + noRequest; unknown != want {
+		t.Errorf("unknown %q, want %q", unknown, want)
+	}
+	if got := WokeLine(q2, unknown); !strings.HasPrefix(got, "Djinn: Q2 woke, "+unknown+". Check that") {
+		t.Errorf("the lead hears, once Q2 wakes on what Djinn will never know: %q", got)
 	}
 }
 

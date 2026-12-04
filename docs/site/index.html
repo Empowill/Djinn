@@ -306,8 +306,9 @@
                   revised question shows its current version only; <span class="chip ghost">Versions (3)</span>, in its
                   corner, opens the earlier ones below it, to read. <span class="chip ghost">Sleep</span> puts one away
                   until tasks are over, requests merged or a date comes; it then wakes first, checked by the Djinn. Once a
-                  request it waits for can never merge, the Djinn decides: it withdraws the question, or brings it back to
-                  you. A worker's blocking question holds its task, which waits for you: your answer sends it back to work, with
+                  request it waits for can never merge (its task cancelled, an azima's pull request closed), the Djinn decides: it
+                  withdraws the question, or brings it back to you. Once Djinn will never know (the task ended with no
+                  request known), it wakes, 5 minutes later. A worker's blocking question holds its task, which waits for you: your answer sends it back to work, with
                   your decision, once a slot is free. A question the Djinn asks before it can start some work holds that
                   work too, <code>--holds W12</code>: blocking until you answer, the work starts with your decision. An
                   answered question is a decision: who took it, and the tasks it

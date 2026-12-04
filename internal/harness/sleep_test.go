@@ -160,12 +160,12 @@ func TestQuestionsWakeWhenTheirConditionsHold(t *testing.T) {
 }
 
 // TestQuestionsAsleepOnWhatCanNeverCome: a question asleep until a task's request is merged does not wake once that
-// can never hold; it sleeps on, out of the developer's questions, and its lead hears once, at the scheduler's pass,
-// which condition and why, with both commands that settle it: the task was cancelled (Q118 on W162), or it ended done
-// and, plan.OpenedGrace later, Djinn knows no request it opened (Q139 on W233, its request opened outside Djinn). The
-// lead decides: withdrawn, or woken by hand, the question is left so. Before that grace, or while a watcher babysits
-// what it opened, it sleeps on untold; a task continued takes the mark off; a request merged wakes its question as
-// before (W1048, Q670).
+// can never hold, the task cancelled (Q118 on W162): it sleeps on, out of the developer's questions, and its lead hears
+// once, at the scheduler's pass, which condition and why, with both commands that settle it. The lead decides:
+// withdrawn, or woken by hand, the question is left so. A task ended done with no request Djinn knows it opened wakes
+// its question plan.OpenedGrace later, its lead told why (Q139 on W233, its request opened outside Djinn), Q736 C.
+// Before that grace, or while a watcher babysits what it opened, it sleeps on untold; a task continued takes the mark
+// off; a request merged wakes its question as before (W1048, Q670, Q736).
 func TestQuestionsAsleepOnWhatCanNeverCome(t *testing.T) {
 	ctx := t.Context()
 	db, err := store.Open(ctx, "", plan.Entities()...)
@@ -285,21 +285,21 @@ func TestQuestionsAsleepOnWhatCanNeverCome(t *testing.T) {
 	mu.Lock()
 	now = now.Add(plan.OpenedGrace)
 	mu.Unlock()
-	never139 := "NEVER Q139 Djinn: Q139 sleeps on what can never come: W233's request merged can never hold, W233 ended " +
-		"done and Djinn knows no pull or merge request it opened"
-	check(plan.OpenedGrace.String()+" after W233 ended with no request known", "", "Q118 Q139", never118, never139)
+	woke139 := "WOKE Q139 Djinn: Q139 woke, Djinn will never know W233's request merged, W233 ended done and Djinn " +
+		"knows no pull or merge request it opened"
+	check(plan.OpenedGrace.String()+" after W233 ended with no request known", "Q139", "Q118", never118, woke139)
 
 	merging.Babysit.DoneTime = timestamppb.New(now)
 	end(merging, planv1.TaskStatus_TASK_STATUS_DONE)
 	woke160 := "WOKE Q160 Djinn: Q160 woke, its conditions hold: W250's request merged"
-	check("W250's request merged", "Q160", "Q118 Q139", never118, never139, woke160)
+	check("W250's request merged", "Q139 Q160", "Q118", never118, woke139, woke160)
 
 	end(w170, planv1.TaskStatus_TASK_STATUS_CANCELLED)
 	never170 := "NEVER Q170 Djinn: Q170 sleeps on what can never come: W170's request merged can never hold, W170 was cancelled"
-	check("W170 cancelled", "Q160", "Q118 Q139 Q170", never118, never139, woke160, never170)
+	check("W170 cancelled", "Q139 Q160", "Q118 Q170", never118, woke139, woke160, never170)
 	w170.Status, w170.EndTime = planv1.TaskStatus_TASK_STATUS_PAUSED, nil
 	write(w170)
-	check("W170 continued", "Q160", "Q118 Q139", never118, never139, woke160, never170)
+	check("W170 continued", "Q139 Q160", "Q118", never118, woke139, woke160, never170)
 
 	// The lead decides: Q118 matters still, it wakes it for the developer; Q139 no longer does, it withdraws it.
 	woken := get(q118)
@@ -307,8 +307,8 @@ func TestQuestionsAsleepOnWhatCanNeverCome(t *testing.T) {
 	withdrawn := get(q139)
 	withdrawn.Withdrawal = &planv1.Withdrawal{Note: "released without W233's request", CreateTime: timestamppb.New(now)}
 	write(woken, withdrawn)
-	check("Q118 woken by the lead, Q139 withdrawn", "Q118 Q160", "Q118 Q139", never118, never139, woke160, never170)
-	if line := plan.WokeLine(get(q118)); !strings.HasPrefix(line,
+	check("Q118 woken by the lead, Q139 withdrawn", "Q118 Q160", "Q118", never118, woke139, woke160, never170)
+	if line := plan.WokeLine(get(q118), ""); !strings.HasPrefix(line,
 		"Djinn: Q118 woke, woken by hand, though W162's request merged can never hold, W162 was cancelled. ") {
 		t.Errorf("the lead hears, once Q118 is woken by hand: %q", line)
 	}

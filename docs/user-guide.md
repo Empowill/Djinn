@@ -520,8 +520,10 @@ and **Wake**, which wakes it now (`--wake`). Djinn checks the conditions at each
 hold, the question wakes: the Djinn is told to check that its facts still hold (costs, tasks, requests) and revises it
 if they changed, and it comes first in its wish's list, its grey line saying when it woke. A notification tells you.
 Once one can never hold, it does not wake by itself: it waited for a request a task would open, and that task was
-cancelled, or ended done an hour ago with no request Djinn knows it opened. The Djinn is told why, and decides while
-it sleeps on: it withdraws it (`djinn question withdraw`), or puts it to you (`djinn question sleep <question> --wake`).
+cancelled, or it was an azima whose pull request was closed without being merged. The Djinn is told why, and decides
+while it sleeps on: it withdraws it (`djinn question withdraw`), or puts it to you
+(`djinn question sleep <question> --wake`). Once Djinn will never know whether one holds, the task ended done 5 minutes
+ago with no request Djinn knows it opened, it wakes, and the Djinn is told why.
 
 **From anywhere.** In the window, a question asked in an active wish also shows as a system notification: a click
 shows the wish, a button answers it (one per option, or **Yes**). The browser shows none; on macOS, notifications need
