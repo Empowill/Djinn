@@ -92,12 +92,15 @@ func TestBrakeThresholds(t *testing.T) {
 		{"a PSI full of 6", snap(50, 6), false, false},
 		{"no PSI", snap(50, -1), false, true},
 	} {
-		if short := b.short(tc.s) != ""; short != tc.short {
-			t.Errorf("%s: short = %v, want %v (%q)", tc.name, short, tc.short, b.short(tc.s))
-		}
-		if calm := b.calm(tc.s); calm != tc.calm {
-			t.Errorf("%s: calm = %v, want %v", tc.name, calm, tc.calm)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if short := b.short(tc.s) != ""; short != tc.short {
+				t.Errorf("short = %v, want %v (%q)", short, tc.short, b.short(tc.s))
+			}
+			if calm := b.calm(tc.s); calm != tc.calm {
+				t.Errorf("calm = %v, want %v", calm, tc.calm)
+			}
+		})
 	}
 	if got := b.short(snap(8, 0)); got != "8% of memory available (2.6 GiB)" {
 		t.Errorf("short says %q", got)
@@ -588,12 +591,15 @@ func TestBrakeSwapFull(t *testing.T) {
 		{"11 %, half the swap free", at(11, swap/2), false, true},
 		{"4 %, half the swap free", at(4, swap/2), true, false},
 	} {
-		if short := b.short(tc.s) != ""; short != tc.short {
-			t.Errorf("%s: short = %v, want %v (%q)", tc.name, short, tc.short, b.short(tc.s))
-		}
-		if calm := b.calm(tc.s); calm != tc.calm {
-			t.Errorf("%s: calm = %v, want %v", tc.name, calm, tc.calm)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if short := b.short(tc.s) != ""; short != tc.short {
+				t.Errorf("short = %v, want %v (%q)", short, tc.short, b.short(tc.s))
+			}
+			if calm := b.calm(tc.s); calm != tc.calm {
+				t.Errorf("calm = %v, want %v", calm, tc.calm)
+			}
+		})
 	}
 	if got := b.short(at(7, full)); got != "7% of memory available (2.1 GiB), the swap full" {
 		t.Errorf("short says %q", got)

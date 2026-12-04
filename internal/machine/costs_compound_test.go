@@ -1,6 +1,7 @@
 package machine
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -30,8 +31,8 @@ func TestPeaks_CompoundBorrowsItsHeaviestPart(t *testing.T) {
 		t.Fatalf("the jest alone costs %+v", got)
 	}
 	compound := "git diff --name-only | xargs pnpm exec prettier --write >/dev/null ; pnpm exec tsc --noEmit ; " + jest
-	if got := peaks.Cost(ctx, "", r.dir, compound); got.Peak != 9<<30 || got.CPU.Seconds() != 600 || got.Head != "pnpm exec jest" || got.Held != 0 {
-		t.Errorf("a never measured command chaining the measured jest costs %+v, not the jest's, borrowed", got)
+	if got := peaks.Cost(ctx, "", r.dir, compound); got.Peak != 9<<30 || got.CPU.Seconds() != 900 || got.Head != "pnpm exec jest" || got.Held != 0 {
+		t.Errorf("a never measured command chaining the measured jest costs %+v, not the jest's peak and the tsc's CPU, borrowed", got)
 	}
 	// W617's own chain was longer than a key: the jest past its first KeyLength characters still counts.
 	long := strings.Repeat("pnpm exec eslint --max-warnings 0 src/business/assistant/components && ", 4) + "cd " + r.dir + " && " + jest
@@ -49,9 +50,55 @@ func TestPeaks_CompoundBorrowsItsHeaviestPart(t *testing.T) {
 	if got := peaks.Cost(ctx, "", r.dir, "mv a b && cargo build --release"); got != (Cost{}) {
 		t.Errorf("a chain of parts never measured costs %+v", got)
 	}
+	// PR 53: a first part longer than a key leaves a key of one command; its measured sibling lent its small cost and
+	// hid the jest after it.
+	peaks.Record(ctx, &machinev1.CommandServiceRecordRequest{Directory: r.dir, Command: "pnpm exec eslint src", CpuSeconds: 20, PeakMemoryBytes: 300 << 20})
+	longFirst := "pnpm exec eslint --max-warnings 0 " + strings.Repeat("src/business/assistant/components/a.tsx ", 8) + "&& " + jest
+	if strings.Contains(Key(longFirst, r.dir), "&&") {
+		t.Fatalf("the test's first part fits in a key: %q", Key(longFirst, r.dir))
+	}
+	if got := peaks.Cost(ctx, "", r.dir, longFirst); got.Peak != 9<<30 || got.Head != "pnpm exec jest" {
+		t.Errorf("a chain whose first part fills its key costs %+v, not its jest's", got)
+	}
+	// PR 53: the sides of a pipe run at once, their peaks add up; the steps of a chain do not.
+	for _, run := range []*machinev1.CommandServiceRecordRequest{
+		{Directory: r.dir, Command: "python3 gen.py", CpuSeconds: 50, PeakMemoryBytes: 3 << 30},
+		{Directory: r.dir, Command: "python3 import.py", CpuSeconds: 40, PeakMemoryBytes: 4 << 30},
+		{Directory: r.dir, Command: "cargo build --release", CpuSeconds: 120, PeakMemoryBytes: 200 << 20},
+	} {
+		peaks.Record(ctx, run)
+	}
+	if got := peaks.Cost(ctx, "", r.dir, "python3 gen.py | python3 import.py"); got.Peak != 7<<30 || got.CPU.Seconds() != 90 {
+		t.Errorf("a pipe of 3 and 4 GiB costs %+v, not their sum", got)
+	}
+	if got := peaks.Cost(ctx, "", r.dir, "python3 gen.py & python3 import.py"); got.Peak != 7<<30 {
+		t.Errorf("a command in the background beside another costs %+v, not their sum", got)
+	}
+	// PR 53: the heaviest step in CPU still counts beside the heaviest in memory.
+	if got := peaks.Cost(ctx, "", r.dir, "cargo build --release && go test ./internal/gate"); got.Peak != 700<<20 || got.CPU.Seconds() != 120 || got.Head != "go test" {
+		t.Errorf("a chain of a CPU-heavy step and a memory-heavy one costs %+v, not both highs", got)
+	}
 	// A chain measured as a whole keeps its own cost.
 	peaks.Record(ctx, &machinev1.CommandServiceRecordRequest{Directory: r.dir, Command: compound, CpuSeconds: 700, PeakMemoryBytes: 8 << 30, HeldSeconds: 90})
 	if got := peaks.Cost(ctx, "", r.dir, compound); got.Peak != 8<<30 || got.Head != "" || got.Held == 0 {
 		t.Errorf("a chain measured itself costs %+v, not its own runs'", got)
+	}
+	// PR 53: a worker's chain of thousands of parts over a table of thousands of measured commands is one lookup per
+	// part, not a parse of the whole table: it cost minutes of CPU in djinn up, and every gate admission waited.
+	// Parsing the table per part, 2 000 parts over 3 000 costs took more than 100 s; by lookups, 0.2 s of CPU.
+	var all []*machinev1.CommandCost
+	for i := range 1000 {
+		all = append(all, &machinev1.CommandCost{Command: Key(fmt.Sprintf("go test ./internal/p%d", i), r.dir), Runs: 1, PeakMemoryBytes: 500 << 20, CpuSeconds: 10})
+	}
+	all = append(all, &machinev1.CommandCost{Command: Key(jest, r.dir), Runs: 1, PeakMemoryBytes: 9 << 30, CpuSeconds: 600})
+	var chain []string
+	for i := range 1000 {
+		chain = append(chain, fmt.Sprintf("go test ./x/q%d", i))
+	}
+	if got := byParts(all, strings.Join(append(chain, jest), " ; "), r.dir); got.Peak != 9<<30 || got.Head != "pnpm exec jest" {
+		t.Errorf("a chain of 1 000 parts ending in the jest costs %+v", got)
+	}
+	if got := byParts(all, strings.Join(chain, " ; "), r.dir); got.Peak != 500<<20 || got.Head != "go test" {
+		t.Errorf("a chain of 1 000 unmeasured go tests costs %+v, not the others of their head", got)
 	}
 }

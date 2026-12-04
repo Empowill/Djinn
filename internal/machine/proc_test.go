@@ -79,17 +79,21 @@ func TestSwapFull(t *testing.T) {
 	t.Parallel()
 	const swap = 16 << 30
 	for _, tc := range []struct {
+		name        string
 		total, free uint64
 		want        bool
 	}{
-		{swap, 0, true},
-		{swap, swap / 100 * 9, true},
-		{swap, swap / 100 * 11, false},
-		{swap, swap / 2, false},
-		{0, 0, false},
+		{"none free", swap, 0, true},
+		{"9 % free", swap, swap / 100 * 9, true},
+		{"11 % free", swap, swap / 100 * 11, false},
+		{"half free", swap, swap / 2, false},
+		{"no swap", 0, 0, false},
 	} {
-		if got := (Snapshot{SwapTotal: tc.total, SwapFree: tc.free}).SwapFull(); got != tc.want {
-			t.Errorf("%d free of %d: SwapFull = %v, want %v", tc.free, tc.total, got, tc.want)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := (Snapshot{SwapTotal: tc.total, SwapFree: tc.free}).SwapFull(); got != tc.want {
+				t.Errorf("%d free of %d: SwapFull = %v, want %v", tc.free, tc.total, got, tc.want)
+			}
+		})
 	}
 }

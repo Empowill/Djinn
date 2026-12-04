@@ -47,7 +47,7 @@ func KeyArgs(args []string, dirs ...string) string {
 // others of its head in its project (Peaks.Cost). "" when the key has no word, holds more than one command (gofmt -l .
 // ; go build: its peak is the heavier one's, which no other command of its first word has), or starts with a light
 // program (Light: sed -i, mv, cat): such a key lends its cost to none (W139). A key of several commands borrows its
-// heaviest part's cost instead (Peaks.Cost, W1271); a light one borrows none.
+// parts' cost instead (byParts, W1271); a light one borrows none.
 func Head(key string) string {
 	parts := keyParts(key, nil, 0)
 	if len(parts) != 1 {

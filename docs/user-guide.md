@@ -817,9 +817,10 @@ among them, needs no admission; a substitution in a here-document whose delimite
 its head in its project (`go test`, `go tool task lint`, `npm run build`, `npx playwright test`), else none. A key of
 a light program (`sed -i`, `cat`, `mv`) has no head: it neither lends its cost nor borrows one (W139). A key of several
 commands (`gofmt -l . ; go build`, `mv a b && pnpm build`) has no head either and lends its cost to none, but never
-measured as a whole it borrows its heaviest part's cost: the part's own, else its head's, the parts read from the
+measured as a whole it borrows its parts' cost: each part's own, else its head's, the parts read from the
 command, not its key, which a long chain cuts (W1271: a chain ending in a jest measured at 9 GiB was admitted at no
-cost). A cost
+cost), never its key's head. Steps after `;` or `&&` count the highest peak and the highest CPU time among them; the
+sides of a pipe, and a command a `&` leaves in the background, add up (PR 53). A cost
 kept under a command from before the keys were normalized is found too, and takes its key once counted again.
 
 A gate or an admission is never taken back from a holder that lives: it goes back when its holder gives it, its
