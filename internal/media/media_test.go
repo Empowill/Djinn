@@ -21,52 +21,107 @@ func pngOf(t *testing.T, w, h int) []byte {
 }
 
 // TestKeep: a file is written under its time and safe name with its sha256, type, size and pixels; the same content
-// again writes nothing and names the file there; the image made smaller for agents goes beside its original, and one
-// that is no PNG is left out.
+// again writes nothing and names the file there, even an original named like an image made smaller for agents; that
+// image goes beside its original, is never taken for one, and one that is no PNG is left out.
 func TestKeep(t *testing.T) {
 	t.Parallel()
-	dir := filepath.Join(t.TempDir(), "files")
 	shot, small := pngOf(t, 3000, 2000), pngOf(t, 1568, 1045)
-	m, err := Keep(dir, "2026-12-04-101010", Input{Name: "Screen shot.png", Data: shot, Agent: small})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if m.Path != filepath.Join(dir, "2026-12-04-101010-Screen-shot.png") || m.Type != "image/png" ||
-		m.Dims != "3000\u00d72000" || len(m.Sha) != 64 || m.Kept {
-		t.Errorf("kept %+v", m)
-	}
-	if m.Agent != filepath.Join(dir, "2026-12-04-101010-Screen-shot-agent.png") || m.AgentDims != "1568\u00d71045" {
-		t.Errorf("agent %q %q", m.Agent, m.AgentDims)
-	}
-	if data, _ := os.ReadFile(m.Agent); !bytes.Equal(data, small) {
-		t.Errorf("agent image: %d bytes", len(data))
-	}
-
-	again, err := Keep(dir, "2026-12-04-111111", Input{Name: "other.png", Data: shot, Agent: small})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !again.Kept || again.Path != m.Path || again.Agent != m.Agent || again.Sha != m.Sha {
-		t.Errorf("the same content again: %+v, want the file kept at %s", again, m.Path)
-	}
-	if entries, _ := os.ReadDir(dir); len(entries) != 2 {
-		t.Errorf("%d files in the folder, want the original and its image for agents", len(entries))
-	}
-
-	log, err := Keep(dir, "2026-12-04-101010", Input{Name: "x.log", Type: "text/plain; charset=utf-8", Data: []byte("a\n"),
-		Agent: []byte("no png")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if log.Type != "text/plain" || log.Agent != "" || log.Dims != "" || log.Size != "2 B" {
-		t.Errorf("a log: %+v", log)
-	}
-	webp, err := Keep(dir, "2026-12-04-101010", Input{Name: "a.webp", Data: []byte("RIFF....WEBP"), Width: 640, Height: 480})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if webp.Dims != "640\u00d7480" {
-		t.Errorf("the pixels the window read of an image Go does not decode: %q", webp.Dims)
+	const stamp = "2026-12-04-101010"
+	for _, tc := range []struct {
+		name string
+		// before are kept in the folder first, under stamp; in after them, under a later time.
+		before []Input
+		in     Input
+		check  func(t *testing.T, dir string, before []Media, m Media)
+	}{
+		{
+			name: "an image larger than agents read, and its copy for them",
+			in:   Input{Name: "Screen shot.png", Data: shot, Agent: small},
+			check: func(t *testing.T, dir string, _ []Media, m Media) {
+				if m.Path != filepath.Join(dir, "2026-12-04-111111-Screen-shot.png") || m.Type != "image/png" ||
+					m.Dims != "3000\u00d72000" || len(m.Sha) != 64 || m.Kept {
+					t.Errorf("kept %+v", m)
+				}
+				if m.Agent != filepath.Join(dir, "2026-12-04-111111-Screen-shot-agent.png") || m.AgentDims != "1568\u00d71045" {
+					t.Errorf("agent %q %q", m.Agent, m.AgentDims)
+				}
+				if data, _ := os.ReadFile(m.Agent); !bytes.Equal(data, small) {
+					t.Errorf("agent image: %d bytes", len(data))
+				}
+			},
+		},
+		{
+			name:   "the same content again names the file there",
+			before: []Input{{Name: "Screen shot.png", Data: shot, Agent: small}},
+			in:     Input{Name: "other.png", Data: shot, Agent: small},
+			check: func(t *testing.T, dir string, before []Media, m Media) {
+				if !m.Kept || m.Path != before[0].Path || m.Agent != before[0].Agent || m.Sha != before[0].Sha {
+					t.Errorf("the same content again: %+v, want the file kept at %s", m, before[0].Path)
+				}
+				if entries, _ := os.ReadDir(dir); len(entries) != 2 {
+					t.Errorf("%d files in the folder, want the original and its image for agents", len(entries))
+				}
+			},
+		},
+		{
+			name:   "an original named like an image for agents is found again",
+			before: []Input{{Name: "shot-agent.png", Data: small}},
+			in:     Input{Name: "again.png", Data: small},
+			check: func(t *testing.T, dir string, before []Media, m Media) {
+				if !m.Kept || m.Path != before[0].Path {
+					t.Errorf("the same content again: %+v, want the file kept at %s", m, before[0].Path)
+				}
+				if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+					t.Errorf("%d files in the folder, want the one original", len(entries))
+				}
+			},
+		},
+		{
+			name:   "the content of an image for agents is no original",
+			before: []Input{{Name: "Screen shot.png", Data: shot, Agent: small}},
+			in:     Input{Name: "small.png", Data: small},
+			check: func(t *testing.T, dir string, before []Media, m Media) {
+				if m.Kept || m.Path == before[0].Agent {
+					t.Errorf("the image for agents taken for an original: %+v", m)
+				}
+			},
+		},
+		{
+			name: "a log, with an image for agents that is no PNG",
+			in:   Input{Name: "x.log", Type: "text/plain; charset=utf-8", Data: []byte("a\n"), Agent: []byte("no png")},
+			check: func(t *testing.T, _ string, _ []Media, m Media) {
+				if m.Type != "text/plain" || m.Agent != "" || m.Dims != "" || m.Size != "2 B" {
+					t.Errorf("a log: %+v", m)
+				}
+			},
+		},
+		{
+			name: "an image Go does not decode takes the pixels the window read",
+			in:   Input{Name: "a.webp", Data: []byte("RIFF....WEBP"), Width: 640, Height: 480},
+			check: func(t *testing.T, _ string, _ []Media, m Media) {
+				if m.Dims != "640\u00d7480" {
+					t.Errorf("the pixels: %q", m.Dims)
+				}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := filepath.Join(t.TempDir(), "files")
+			var before []Media
+			for _, in := range tc.before {
+				m, err := Keep(dir, stamp, in)
+				if err != nil {
+					t.Fatal(err)
+				}
+				before = append(before, m)
+			}
+			m, err := Keep(dir, "2026-12-04-111111", tc.in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.check(t, dir, before, m)
+		})
 	}
 }
 

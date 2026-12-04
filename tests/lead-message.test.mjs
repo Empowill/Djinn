@@ -522,3 +522,182 @@ test("files dropped on the pill or chosen with the paper clip become chips, once
       if (handle?.constructor?.name === "MessagePort") handle.unref();
   }
 });
+
+// openPill renders the pill of a wish, opens it and gives its box, what reaches the lead, and how to read the page.
+async function openPill(wishId) {
+  const container = setupMockDom();
+  const below = (el, out = []) => {
+    for (const child of el.childNodes) {
+      out.push(child);
+      below(child, out);
+    }
+    return out;
+  };
+  const props = (el) =>
+    el[Object.keys(el).find((k) => k.startsWith("__reactProps$"))];
+  const byLabel = (label) =>
+    below(container).find((el) => el.attributes?.["aria-label"] === label);
+  const byClass = (name) =>
+    below(container).filter((el) =>
+      (el.attributes?.class ?? "").split(" ").includes(name),
+    );
+  const text = (el) =>
+    [el, ...below(el)]
+      .map((c) =>
+        typeof c.nodeValue === "string"
+          ? c.nodeValue
+          : typeof c.textContent === "string"
+            ? c.textContent
+            : "",
+      )
+      .join("");
+  const alerts = () =>
+    below(container)
+      .filter((el) => el.attributes?.role === "alert")
+      .map(text);
+  const settle = async () => {
+    for (let i = 0; i < 6; i++)
+      await s.act(() => new Promise((r) => setTimeout(r, 0)));
+  };
+  const told = [];
+  const transport = s.createRouterTransport(({ service }) => {
+    service(s.LeadService, {
+      tell: (req) => {
+        told.push({
+          text: req.text,
+          files: req.files.map((f) => [
+            f.name,
+            new TextDecoder().decode(f.data),
+          ]),
+        });
+        return { waiting: false };
+      },
+    });
+  });
+  const root = s.createRoot(container);
+  await s.act(async () =>
+    root.render(
+      h(
+        s.DjinnProvider,
+        { djinn: s.createDjinn(transport, 10) },
+        h(s.LeadMessage, { wishId, stopped: false, onResume: async () => {} }),
+      ),
+    ),
+  );
+  await s.act(async () => props(byLabel("Write to the Djinn")).onClick());
+  const box = below(container).find((el) => el.nodeName === "TEXTAREA");
+  return {
+    box,
+    props,
+    byClass,
+    alerts,
+    settle,
+    told,
+    async close() {
+      s.act(() => root.unmount());
+      await new Promise((r) => setTimeout(r, 30));
+      for (const handle of process._getActiveHandles())
+        if (handle?.constructor?.name === "MessagePort") handle.unref();
+    },
+  };
+}
+
+// PR #59: a screenshot still read from the clipboard when Enter is pressed goes with the text, not lost once it joins.
+test("a file still being prepared goes with the text sent at once", async () => {
+  const pill = await openPill("w3");
+  const { box, props, settle, told } = pill;
+  try {
+    await s.act(() => {
+      box.value = "Look";
+      props(box).onChange({ target: box });
+    });
+    // WebKitGTK's screenshot paste: the clipboard answers once Enter is pressed.
+    let answer;
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        read: () =>
+          new Promise((resolve) => {
+            answer = () =>
+              resolve([
+                {
+                  types: ["image/png"],
+                  getType: async (type) => new Blob(["png"], { type }),
+                },
+              ]);
+          }),
+      },
+    });
+    try {
+      await s.act(async () =>
+        props(box).onPaste({
+          clipboardData: { files: [], items: [], types: [] },
+          preventDefault() {},
+        }),
+      );
+      await s.act(async () =>
+        props(box).onKeyDown({
+          key: "Enter",
+          shiftKey: false,
+          nativeEvent: { isComposing: false },
+          preventDefault() {},
+        }),
+      );
+      await settle();
+      assert.deepEqual(told, [], "the send waits for the screenshot");
+      answer();
+      await settle();
+    } finally {
+      delete navigator.clipboard;
+    }
+    assert.deepEqual(told, [{ text: "Look", files: [["image.png", "png"]] }]);
+    assert.equal(pill.byClass("lead-file").length, 0, "sent, no chip is left");
+  } finally {
+    await pill.close();
+  }
+});
+
+// PR #59: a paste of more files than the places left prepares them one at a time and reads none of those it leaves
+// out, so a large drop decodes no image it refuses.
+test("files past the limit are never read, and those joined are prepared one at a time", async () => {
+  const pill = await openPill("w4");
+  const { box, props, settle } = pill;
+  try {
+    let reads = 0;
+    let reading = 0;
+    let most = 0;
+    const files = Array.from({ length: 12 }, (_, i) => {
+      const file = new File([`log ${i + 1}`], `log${i + 1}.txt`, {
+        type: "text/plain",
+      });
+      const read = file.arrayBuffer.bind(file);
+      file.arrayBuffer = async () => {
+        reads++;
+        most = Math.max(most, ++reading);
+        await new Promise((r) => setTimeout(r, 0));
+        reading--;
+        return read();
+      };
+      return file;
+    });
+    await s.act(async () =>
+      props(box).onPaste({ clipboardData: { files }, preventDefault() {} }),
+    );
+    for (let i = 0; i < 6; i++) await settle();
+    assert.equal(pill.byClass("lead-file").length, 10, "ten chips");
+    assert.equal(reads, 10, "the two left out are never read");
+    assert.equal(most, 1, "one file prepared at a time");
+    assert.ok(
+      pill
+        .alerts()
+        .some((a) =>
+          a.includes(
+            "Up to 10 files per message, left out: log11.txt, log12.txt.",
+          ),
+        ),
+      "the files left out are said",
+    );
+  } finally {
+    await pill.close();
+  }
+});

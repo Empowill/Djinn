@@ -43,6 +43,9 @@ const drafts = new WeakMap<
 export function createDraft() {
   let state = empty;
   const listeners = new Set<() => void>();
+  // The files being prepared to join the draft, one after the other, and how many such runs are not done.
+  let queued: Promise<void> = Promise.resolve();
+  let preparing = 0;
   return {
     get: () => state,
     subscribe(listener: () => void) {
@@ -66,11 +69,29 @@ export function createDraft() {
       if (shown) this.set({ text, error: "", notice: "" });
       else state = { ...state, text };
     },
+    // after runs work, files to prepare and join, once the work queued before it is done: one image decoded at a
+    // time, and a send waits for them all (settled).
+    after(work: () => Promise<void>): Promise<void> {
+      preparing++;
+      const run = queued.then(work).finally(() => {
+        preparing--;
+      });
+      queued = run.catch(() => {});
+      return run;
+    },
+    // settled waits for the work queued (after), that queued meanwhile too.
+    async settled() {
+      for (let last: Promise<void> | undefined; last !== queued;) {
+        last = queued;
+        await last;
+      }
+    },
     // begin locks the draft and gives the text to send, trimmed; nothing while a send runs, or for a blank text
-    // with no file.
+    // with no file, joined or being prepared.
     begin() {
       const text = state.text.trim();
-      if (state.busy || (!text && state.files.length === 0)) return;
+      if (state.busy || (!text && state.files.length === 0 && preparing === 0))
+        return;
       this.set({ busy: true, error: "", notice: "" });
       return text;
     },

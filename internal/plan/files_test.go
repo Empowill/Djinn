@@ -16,6 +16,7 @@ import (
 
 	planv1 "github.com/empowill/djinn/gen/go/plan/v1"
 	"github.com/empowill/djinn/gen/go/plan/v1/planv1connect"
+	"github.com/empowill/djinn/internal/media"
 	"github.com/empowill/djinn/internal/store"
 )
 
@@ -105,22 +106,28 @@ func TestLeadTellFiles(t *testing.T) {
 		t.Errorf("a file alone: said %q", last)
 	}
 
-	before, _ := os.ReadDir(folder)
-	big := connect.NewRequest(&planv1.LeadServiceTellRequest{Text: "too big", WishId: id, Files: []*planv1.LeadFile{
-		{Name: "big.bin", Data: make([]byte, MaxTellFileBytes+1)},
-	}})
-	if _, err := c.lead.Tell(ctx, big); code(err) != connect.CodeInvalidArgument {
-		t.Errorf("a file of 20 MB and a byte: %v, want invalid", err)
-	}
-	many := connect.NewRequest(&planv1.LeadServiceTellRequest{Text: "many", WishId: id})
+	var many []*planv1.LeadFile
 	for range MaxTellFiles + 1 {
-		many.Msg.Files = append(many.Msg.Files, &planv1.LeadFile{Name: "x", Data: []byte("x")})
+		many = append(many, &planv1.LeadFile{Name: "x", Data: []byte("x")})
 	}
-	if _, err := c.lead.Tell(ctx, many); code(err) != connect.CodeInvalidArgument {
-		t.Errorf("11 files: %v, want invalid", err)
-	}
-	if after, _ := os.ReadDir(folder); len(after) != len(before) {
-		t.Errorf("a refused message kept files: %d, then %d", len(before), len(after))
+	// Not parallel: each case counts the files of the one wish's folder.
+	for _, tc := range []struct {
+		name  string
+		files []*planv1.LeadFile
+	}{
+		{"a file of 20 MB and a byte", []*planv1.LeadFile{{Name: "big.bin", Data: make([]byte, MaxTellFileBytes+1)}}},
+		{"11 files", many},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before, _ := os.ReadDir(folder)
+			req := connect.NewRequest(&planv1.LeadServiceTellRequest{Text: tc.name, WishId: id, Files: tc.files})
+			if _, err := c.lead.Tell(ctx, req); code(err) != connect.CodeInvalidArgument {
+				t.Errorf("%v, want invalid", err)
+			}
+			if after, _ := os.ReadDir(folder); len(after) != len(before) {
+				t.Errorf("a refused message kept files: %d, then %d", len(before), len(after))
+			}
+		})
 	}
 }
 
@@ -254,6 +261,66 @@ func TestLeadTellFilesOnce(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
 		t.Errorf("the wish's files stay after it: %v", err)
+	}
+}
+
+// TestFileContext: a path handed to the lead counts in a worker's prompt wherever it stands, found whole even when
+// Djinn's data folder holds a space (macOS's Application Support): in backticks, a Markdown link or emphasis, at the
+// end of a sentence; a path inside a longer one, or of a file the wish does not keep, names none.
+func TestFileContext(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	home := filepath.Join(t.TempDir(), "Application Support", "Djinn")
+	c := serve(t, WithHome(home))
+	DriveLead(c.store, func() {})
+	t.Cleanup(func() { leadDrives.Delete(c.store) })
+	id := c.wish(t)
+	if _, err := c.lead.Tell(ctx, connect.NewRequest(&planv1.LeadServiceTellRequest{
+		Text: "Look", WishId: id, Files: []*planv1.LeadFile{{Name: "shot.png", Data: []byte("\x89PNG\r\n\x1a\n")}},
+	})); err != nil {
+		t.Fatal(err)
+	}
+	blocks, err := fileBlocks(ctx, c.store, home, id)
+	if err != nil || len(blocks) != 1 {
+		t.Fatalf("file blocks %v, %v", blocks, err)
+	}
+	path := media.Parse(blocks[0].GetContent()).Path
+	if _, err := c.lead.Describe(ctx, connect.NewRequest(&planv1.LeadServiceDescribeRequest{
+		Path: path, Text: "The board, its third column empty",
+	})); err != nil {
+		t.Fatal(err)
+	}
+	line := "\nFiles: " + path + " (image/png, 8 B) — The board, its third column empty\n"
+	// Not parallel: the cases read the one server above.
+	for _, tc := range []struct {
+		name, prompt string
+		names        bool
+	}{
+		{"a plain path ending a sentence", "Fix what " + path + " shows.", true},
+		{"in backticks", "Fix what `" + path + "` shows.", true},
+		{"a Markdown link", "Fix [the screenshot](" + path + ").", true},
+		{"a Markdown link in angle brackets", "Fix [the screenshot](<" + path + ">).", true},
+		{"in emphasis", "Fix **" + path + "**.", true},
+		{"after a Files: line, twice", "Files: " + path + " (image/png, 8 B)\nAgain: " + path, true},
+		{"inside a longer path", "See /elsewhere" + path, false},
+		{"a file the wish does not keep", "See " + filepath.Join(filepath.Dir(path), "none.png"), false},
+		{"no path", "Fix it.", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := FileContext(ctx, c.store, home, tc.prompt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !tc.names {
+				if got != "" {
+					t.Errorf("FileContext of %q:\n%s", tc.prompt, got)
+				}
+				return
+			}
+			if !strings.HasPrefix(got, filesContextHead) || strings.Count(got, "Files: ") != 1 || !strings.Contains(got, line) {
+				t.Errorf("FileContext of %q:\n%s\nwant the line%s", tc.prompt, got, line)
+			}
+		})
 	}
 }
 

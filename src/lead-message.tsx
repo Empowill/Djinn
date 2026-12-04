@@ -279,22 +279,36 @@ export async function prepareFile(file: File): Promise<PreparedFile> {
 let fileIds = 0;
 const nextFileId = () => `f${++fileIds}`;
 
-// keepFiles prepares the files added (prepareFile; one too large is left out unread), joins them to the draft and
-// says what it left out.
-async function keepFiles(
+// keepFiles prepares the files added, one at a time after those added before (the draft's after), joins them to the
+// draft and says what it left out. One too large, or past the places left, is left out unread: a drop of many images
+// decodes no more than it joins. added may still be read (the clipboard): a send waits for it all the same.
+function keepFiles(
   draft: {
     get: () => InstructionDraft;
     set: (patch: Partial<InstructionDraft>) => void;
+    after: (work: () => Promise<void>) => Promise<void>;
   },
-  added: readonly File[],
+  added: readonly File[] | Promise<readonly File[]>,
 ) {
-  const prepared = await Promise.all(
-    added.map((file) =>
-      file.size > maxFileBytes ? { file } : prepareFile(file),
-    ),
-  );
-  const { files, refused } = addFiles(draft.get().files, prepared, nextFileId);
-  draft.set({ files, error: refused, notice: "" });
+  return draft.after(async () => {
+    const files = await added;
+    if (files.length === 0) return;
+    const prepared: PreparedFile[] = [];
+    for (const file of files) {
+      const full =
+        addFiles(draft.get().files, prepared, () => "").files.length >=
+        maxFiles;
+      prepared.push(
+        full || file.size > maxFileBytes ? { file } : await prepareFile(file),
+      );
+    }
+    const { files: kept, refused } = addFiles(
+      draft.get().files,
+      prepared,
+      nextFileId,
+    );
+    draft.set({ files: kept, error: refused, notice: "" });
+  });
 }
 
 export function LeadMessage({
@@ -475,8 +489,11 @@ export function LeadMessage({
     // Synchronous lock, so Enter followed at once by a click sends the text once.
     const text = draft.begin();
     if (text === undefined) return;
-    const pasted = draft.get().files;
     try {
+      // A file still being prepared, a screenshot pasted just before Enter, goes with the text.
+      await draft.settled();
+      const pasted = draft.get().files;
+      if (!text && pasted.length === 0) return;
       const files = await Promise.all(
         pasted.map(async ({ file, agent, width, height }) => ({
           name: file.name,
@@ -536,9 +553,10 @@ export function LeadMessage({
       !navigator.clipboard?.read
     )
       return;
-    void clipboardFiles().then((read) => {
-      if (read.length > 0 && mounted.current) void keepFiles(draft, read);
-    });
+    void keepFiles(
+      draft,
+      clipboardFiles().then((read) => (mounted.current ? read : [])),
+    );
   };
   // Files dragged over the pill open it, and a veil over the box says what a drop joins; a drag of anything else
   // (text, a link) is left to the box.
