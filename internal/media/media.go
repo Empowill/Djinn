@@ -236,14 +236,19 @@ func OneLine(text string) string {
 }
 
 // find is the file of dir, other than an image made smaller for agents, whose content has the sha256 sum and is size
-// bytes long; "" when there is none.
+// bytes long; "" when there is none. Such an image is <name>-agent.png beside its original <name>.<ext>: a file the
+// developer gave, named so with no original beside it, is an original.
 func find(dir string, sum [sha256.Size]byte, size int64) (string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return "", err
 	}
+	copies := map[string]bool{}
 	for _, e := range entries {
-		if !e.Type().IsRegular() || strings.HasSuffix(e.Name(), agentSuffix) {
+		copies[agentPath(e.Name())] = true
+	}
+	for _, e := range entries {
+		if !e.Type().IsRegular() || copies[e.Name()] {
 			continue
 		}
 		info, err := e.Info()

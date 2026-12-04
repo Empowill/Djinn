@@ -188,12 +188,35 @@ func LeadWords(prompt string) string {
 	return prompt
 }
 
-// promptWord is a word of a prompt: a path of a file handed to the lead is one, its name made safe (media.SafeName).
-var promptWord = regexp.MustCompile(`\S+`)
+// filePaths are the paths in a prompt of files kept in a wish's folder of Djinn's data folder home, each found whole:
+// home may hold spaces (macOS's Application Support), a kept file's name never does (media.SafeName), so a path ends
+// at the first character no name holds: a space, a quote, a backtick, a bracket, an asterisk. A path inside a longer
+// one is not one.
+func filePaths(home, prompt string) []string {
+	sep := regexp.QuoteMeta(string(filepath.Separator))
+	re := regexp.MustCompile(regexp.QuoteMeta(filepath.Clean(home)) + sep + `wishes` + sep + `[0-9a-fA-F-]{36}` + sep +
+		`files` + sep + `[A-Za-z0-9._-]+`)
+	var paths []string
+	for _, at := range re.FindAllStringIndex(prompt, -1) {
+		if at[0] > 0 && pathByte(prompt[at[0]-1]) {
+			continue
+		}
+		// A name never ends with a dot (media.SafeName): one there ends the sentence.
+		paths = append(paths, strings.TrimRight(prompt[at[0]:at[1]], "."))
+	}
+	return paths
+}
+
+// pathByte says whether c may stand in a path before home: an ASCII letter or digit, a separator, a dot, a dash or
+// an underscore.
+func pathByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte(`/\._-`, c) >= 0
+}
 
 // FileContext is what a worker's first prompt holds of the files handed to the lead that prompt names, kept in a
 // wish's folder of Djinn's data folder home: a line "Files: <path>" for each, with its type, size, pixels and the
-// description the lead wrote, which an agent that cannot open an image acts on. "" when the prompt names none.
+// description the lead wrote, which an agent that cannot open an image acts on. "" when the prompt names none. A path
+// counts wherever it stands: in quotes, backticks, a Markdown link or emphasis (filePaths).
 func FileContext(ctx context.Context, r store.Reader, home, prompt string) (string, error) {
 	if home == "" {
 		return "", nil
@@ -201,9 +224,8 @@ func FileContext(ctx context.Context, r store.Reader, home, prompt string) (stri
 	var lines []string
 	blocksOf := map[string][]*planv1.Block{}
 	var seen []string
-	for _, word := range promptWord.FindAllString(prompt, -1) {
-		word = strings.TrimRight(strings.Trim(word, "`'\"()<>[]"), ".,;:")
-		wishID := fileWish(home, word)
+	for _, path := range filePaths(home, prompt) {
+		wishID := fileWish(home, path)
 		if wishID == "" {
 			continue
 		}
@@ -215,7 +237,7 @@ func FileContext(ctx context.Context, r store.Reader, home, prompt string) (stri
 			}
 			blocksOf[wishID] = blocks
 		}
-		b := blockOf(blocks, word)
+		b := blockOf(blocks, path)
 		if b == nil || slices.Contains(seen, b.GetId()) {
 			continue
 		}
