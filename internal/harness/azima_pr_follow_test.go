@@ -230,17 +230,16 @@ func TestAzimaPRFollowedInItsOwnProject(t *testing.T) {
 
 	const ours = "https://github.com/Empowill/Djinn/pull/46"
 	for _, c := range []struct {
-		name, remote, view, asked string
+		name, remote, view string
 	}{
 		{
 			"another forge", "https://gitlab.com/empowill/dolmen.git",
 			`{"iid":46,"state":"merged","target_branch":"main","web_url":"https://gitlab.com/empowill/dolmen/-/merge_requests/46"}`,
-			"",
 		},
 		{
 			"another repository of the forge", "https://github.com/Empowill/other.git",
+			// T1's branch is not there: never asked since T109, asked and its answer refused before (W1094).
 			`{"number":46,"state":"MERGED","baseRefName":"main","mergeable":"UNKNOWN","url":"https://github.com/Empowill/other/pull/46"}`,
-			"gh pr view 46 --json number,state,baseRefName,mergeable,url",
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -303,12 +302,177 @@ func TestAzimaPRFollowedInItsOwnProject(t *testing.T) {
 			}); len(landed) != 0 {
 				t.Errorf("lead lines about T1 = %q, want none", landed)
 			}
-			if calls := theirs.called(); c.asked == "" && len(calls) != 0 || c.asked != "" && !slices.Contains(calls, c.asked) {
-				t.Errorf("the other project's forge was asked %q, want %q", calls, c.asked)
+			if calls := theirs.called(); len(calls) != 0 {
+				t.Errorf("the other project's forge was asked %q, want never", calls)
 			}
 			if !slices.Contains(forge.called(), "gh pr view 46 --json number,state,baseRefName,mergeable,url") {
 				t.Errorf("T1's request was not read by its number in its project: %v", forge.called())
 			}
 		})
+	}
+}
+
+// TestAzimaPRStrayRecordReadAgain replays T109 of wish Dew (27/11/2026): in a wish of two projects, Djinn's PR #48 on
+// GitHub, opened as a draft for the azima, open, and dolmen!48 on GitLab, closed in 2023. A request recorded open is
+// never read in the other project (W1094); one recorded from the other project before W1094, closed at its address,
+// is read again in the azima's own project, by its branch, while a watcher part of it runs for good: the azima's own PR
+// #48 is recorded in its place, and the other project's forge is never asked.
+func TestAzimaPRStrayRecordReadAgain(t *testing.T) {
+	testx.Portable(t)
+	t.Parallel()
+
+	const ours = "https://github.com/Empowill/Djinn/pull/48"
+	for _, c := range []struct {
+		name     string
+		recorded *planv1.AzimaPr // nil: as Djinn records it, open at ours
+		closed   bool            // ours closed without merging since
+	}{
+		{"recorded open", nil, false},
+		{"recorded closed at the other forge's address", &planv1.AzimaPr{
+			Url: "https://gitlab.com/empowill/dolmen/-/merge_requests/48", State: planv1.AzimaPrState_AZIMA_PR_STATE_CLOSED,
+		}, false},
+		{"recorded closed at another repository's of the forge", &planv1.AzimaPr{
+			Url: "https://github.com/Empowill/other/pull/48", State: planv1.AzimaPrState_AZIMA_PR_STATE_CLOSED,
+		}, false},
+		{"recorded open at the other forge's address", &planv1.AzimaPr{
+			Url: "https://gitlab.com/empowill/dolmen/-/merge_requests/48", State: planv1.AzimaPrState_AZIMA_PR_STATE_OPEN,
+		}, false},
+		{"recorded closed at the other forge's address, ours closed too", &planv1.AzimaPr{
+			Url: "https://gitlab.com/empowill/dolmen/-/merge_requests/48", State: planv1.AzimaPrState_AZIMA_PR_STATE_CLOSED,
+		}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			in := integrating(t)
+			in.setAzimaStrategy(t)
+			in.remote(t)
+			queue := &leadQueue{}
+			in.h.NotifyLead(queue.notify)
+			forge := &fakeForge{views: map[string]string{}}
+			in.mu.Lock()
+			in.forge = forge
+			in.mu.Unlock()
+			err := in.db.Tx(t.Context(), func(tx *store.Tx) error {
+				p, err := store.Get[*planv1.Project](t.Context(), tx, in.projectID)
+				if err != nil {
+					return err
+				}
+				p.Remote = "git@github.com:Empowill/Djinn.git"
+				if err := tx.Journal("test", "remote", p); err != nil {
+					return err
+				}
+				return tx.Put(p)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			open := `{"number":48,"state":"OPEN","baseRefName":"main","mergeable":"MERGEABLE","url":"` + ours + `"}`
+			t1, b1 := openAzimaRequest(t, in, forge, open)
+			putTask(t, in.db, &planv1.Task{
+				Id: store.NewID(), WishId: in.wishID, ProjectId: in.projectID, Code: "W2", Title: "Babysit PR #48",
+				Kind: planv1.TaskKind_TASK_KIND_WATCHER, Provider: planv1.Provider_PROVIDER_WATCH, Restart: true,
+				Status: planv1.TaskStatus_TASK_STATUS_RUNNING, PartOf: t1.GetId(), StartTime: timestamppb.New(in.clock()),
+			}, "sh .agents/skills/babysit-pr/watch.sh 48")
+			if c.recorded != nil {
+				stray := in.stored(t, t1.GetId())
+				stray.Azima.Pr = c.recorded
+				putTaskInDB(t, in.db, stray)
+			}
+
+			// The wish's second project, on GitLab, whose merge request 48 was closed long ago.
+			other := gitRepo(t)
+			in.git(t, other, "remote", "add", "origin", "https://gitlab.com/empowill/dolmen.git")
+			p, err := in.env.project.Add(t.Context(), connect.NewRequest(&planv1.ProjectServiceAddRequest{Directory: other}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = in.db.Tx(t.Context(), func(tx *store.Tx) error {
+				w, err := store.Get[*planv1.Wish](t.Context(), tx, in.wishID)
+				if err != nil {
+					return err
+				}
+				w.ProjectIds = append(w.ProjectIds, p.Msg.GetProject().GetId())
+				if err := tx.Journal("test", "projects", w); err != nil {
+					return err
+				}
+				return tx.Put(w)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			theirs := &fakeForge{views: map[string]string{
+				"48": `{"iid":48,"state":"closed","target_branch":"main","web_url":"https://gitlab.com/empowill/dolmen/-/merge_requests/48"}`,
+			}}
+			forge.mu.Lock()
+			forge.views["48"] = open
+			if c.closed {
+				open = `{"number":48,"state":"CLOSED","baseRefName":"main","mergeable":"UNKNOWN","url":"` + ours + `"}`
+				forge.views["48"], forge.views[b1] = open, open
+			}
+			forge.elsewhere = map[string]*fakeForge{other: theirs}
+			forge.mu.Unlock()
+			before := len(leadLines(queue, "T1"))
+
+			in.pass(t, 0)
+			in.pass(t, 0)
+
+			got := in.get(t, t1.GetId())
+			want := planv1.AzimaPrState_AZIMA_PR_STATE_OPEN
+			if c.closed {
+				want = planv1.AzimaPrState_AZIMA_PR_STATE_CLOSED
+			}
+			if pr := got.GetAzima().GetPr(); pr.GetState() != want || pr.GetUrl() != ours {
+				t.Errorf("T1's request = %v, want %v at %s", pr, want, ours)
+			}
+			if got.GetStatus() == planv1.TaskStatus_TASK_STATUS_DONE || got.GetAzima().GetMerged() != nil {
+				t.Errorf("T1 = %v, merged %v; want it open, not merged", got.GetStatus(), got.GetAzima().GetMerged())
+			}
+			if closed := slices.DeleteFunc(leadLines(queue, "T1")[before:], func(l string) bool {
+				return !strings.HasPrefix(l, "landed ") && !strings.Contains(l, "closed without merging")
+			}); c.closed && !slices.Equal(closed, []string{"move T1: PR #48 closed without merging, the azima stays open"}) ||
+				!c.closed && len(closed) != 0 {
+				t.Errorf("lead lines about T1 = %q, want ours closed once if closed, else none", closed)
+			}
+			if calls := theirs.called(); len(calls) != 0 {
+				t.Errorf("the other project's forge was asked %q, want never", calls)
+			}
+			read := slices.ContainsFunc(in.events(t, t1), func(e *planv1.TaskEvent) bool {
+				return strings.HasPrefix(e.GetText(), "PR #48 is the request of djinn/T1-one-alpha: "+ours)
+			})
+			if want := c.recorded != nil && !c.closed; read != want {
+				t.Errorf("T1 says its own request was read in place of the recorded one: %v, want %v", read, want)
+			}
+		})
+	}
+}
+
+// TestRequestRepoPaths: a request and a Git remote name their repository alike, whatever the remote's form, so that a
+// request of another repository of the same forge is told stray without asking it (T109).
+func TestRequestRepoPaths(t *testing.T) {
+	t.Parallel()
+	for remote, want := range map[string]string{
+		"https://github.com/Empowill/Djinn.git":          "Empowill/Djinn",
+		"git@github.com:Empowill/Djinn.git":              "Empowill/Djinn",
+		"ssh://git@gitlab.com:22/empowill/dolmen.git":    "empowill/dolmen",
+		"gitlab:empowill/dolmen":                         "empowill/dolmen",
+		"https://gitlab.example.com/group/sub/proj.git/": "group/sub/proj",
+		"/srv/git/origin.git":                            "",
+		`C:\repos\origin.git`:                            "",
+		"file:///srv/git/origin.git":                     "",
+		"":                                               "",
+	} {
+		if got := remoteRepoPath(remote); got != want {
+			t.Errorf("remoteRepoPath(%q) = %q, want %q", remote, got, want)
+		}
+	}
+	for url, want := range map[string]string{
+		"https://github.com/Empowill/Djinn/pull/48":                     "Empowill/Djinn",
+		"https://gitlab.com/empowill/dolmen/-/merge_requests/48":        "empowill/dolmen",
+		"https://gitlab.example.com/group/sub/proj/-/merge_requests/3/": "group/sub/proj",
+		"https://github.com/Empowill/Djinn/issues/48":                   "",
+	} {
+		if got := requestRepoPath(url); got != want {
+			t.Errorf("requestRepoPath(%q) = %q, want %q", url, got, want)
+		}
 	}
 }
