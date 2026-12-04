@@ -57,16 +57,15 @@ func (w *Wishes) keepFiles(ctx context.Context, wishID string, files []*planv1.L
 	}
 	if wishID != "" {
 		err := Status(w.Store.Tx(ctx, func(tx *store.Tx) error {
-			blocks, err := fileBlocks(ctx, tx, wishID)
+			blocks, err := fileBlocks(ctx, tx, home, wishID)
 			if err != nil {
 				return err
 			}
 			for i, m := range kept {
 				if b := blockOf(blocks, m.Path); b != nil && m.Kept {
-					// The block says more than the folder: the description the lead wrote.
-					if was := media.Parse(b.GetContent()); was.Path != "" {
-						kept[i] = was
-					}
+					// The block says one thing more than the folder: the description the lead wrote. The rest, the
+					// paths first, is what the folder holds now.
+					kept[i].Description = media.Parse(b.GetContent()).Description
 					continue
 				}
 				req := &planv1.BlockServicePutRequest{
@@ -93,13 +92,21 @@ func (w *Wishes) keepFiles(ctx context.Context, wishID string, files []*planv1.L
 	return strings.Join(lines, "\n"), nil
 }
 
-// fileBlocks are the blocks of kind "file" of the wish wishID.
-func fileBlocks(ctx context.Context, r store.Reader, wishID string) ([]*planv1.Block, error) {
+// fileBlocks are the blocks of kind "file" of the wish wishID that Djinn wrote, of files in its folder of Djinn's data
+// folder home. A block a worker put, or changed, carries its task (WorkerGuard sets it), and is not one: the lead
+// opens the paths these blocks name as files the developer gave, and workers read them in their first prompt.
+func fileBlocks(ctx context.Context, r store.Reader, home, wishID string) ([]*planv1.Block, error) {
 	blocks, err := store.List[*planv1.Block](ctx, r, store.Where{"wish_id": wishID})
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(blocks, func(b *planv1.Block) bool { return b.GetKind() != fileKind }), nil
+	return slices.DeleteFunc(blocks, func(b *planv1.Block) bool {
+		if b.GetKind() != fileKind || b.GetTaskId() != "" {
+			return true
+		}
+		m := media.Parse(b.GetContent())
+		return fileWish(home, m.Path) != wishID || (m.Agent != "" && fileWish(home, m.Agent) != wishID)
+	}), nil
 }
 
 // blockOf is the block among blocks of the file at path, or of the image made smaller for it; nil when none names it.
@@ -148,7 +155,7 @@ func (s *LeadService) Describe(
 	}
 	var block *planv1.Block
 	err := write(ctx, s.Wishes.Store, req.Spec(), req.Msg, func(tx *store.Tx) error {
-		blocks, err := fileBlocks(ctx, tx, wishID)
+		blocks, err := fileBlocks(ctx, tx, s.Wishes.home(), wishID)
 		if err != nil {
 			return err
 		}
@@ -203,7 +210,7 @@ func FileContext(ctx context.Context, r store.Reader, home, prompt string) (stri
 		blocks, ok := blocksOf[wishID]
 		if !ok {
 			var err error
-			if blocks, err = fileBlocks(ctx, r, wishID); err != nil {
+			if blocks, err = fileBlocks(ctx, r, home, wishID); err != nil {
 				return "", err
 			}
 			blocksOf[wishID] = blocks
