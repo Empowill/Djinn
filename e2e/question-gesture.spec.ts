@@ -41,7 +41,12 @@ async function watch(page: Page, text: string) {
       const card = [...document.querySelectorAll(".question-card")].find((c) =>
         c.textContent?.includes(text),
       );
-      if (!card) return;
+      if (!card) {
+        if (seen.pressed?.length && seen.released === undefined) {
+          seen.released = performance.now();
+        }
+        return;
+      }
       const gesture = card.classList.contains("gesture-rub")
         ? "rub"
         : card.classList.contains("gesture-enlighten")
@@ -70,7 +75,13 @@ async function watch(page: Page, text: string) {
 }
 
 const seen = (page: Page) =>
-  page.evaluate(() => (window as unknown as { seen: Seen }).seen);
+  page.evaluate(() => {
+    const s = (window as unknown as { seen: Seen }).seen;
+    if (s && s.pressed?.length && s.released === undefined) {
+      s.released = performance.now();
+    }
+    return s;
+  });
 
 test("a gesture presses its button and the card answers back; reduced motion flashes still", async ({
   page,
