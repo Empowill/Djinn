@@ -236,41 +236,68 @@ func byHead(all []*machinev1.CommandCost, key string) (Cost, int) {
 	}, len(peaks)
 }
 
-// byParts is what a command of several commands (a ; b, a && b, a | b) costs when it was never measured as a whole:
-// its heaviest part's, the part's own measured cost, else what the others of its head cost (byHead), the part's head,
-// else its key, in Head. The parts come from command itself, not its key, which a long chain cuts before its last
-// parts. Zero when command is one command, or none of its parts has a cost: the gates admitted a chain ending in a jest
-// measured at 9 GiB at no cost (W1271, Q756 A).
+// byParts is what a command of several commands (a ; b, a && b, a | b) costs when it was never measured as a whole.
+// Each part costs its own measured cost, else what the others of its head cost (byHead). The parts of a pipe, or
+// those a & puts in the background, run at once: their peaks and CPU times add up; the steps of a ; or a && run one
+// after the other: the chain costs its heaviest step, the highest peak and the highest CPU time, each kept on its own
+// so that a step heavy in CPU only still counts. Head names the step of the highest peak (else CPU time), its part's
+// head, else its key, in Head. The parts come from command itself, not its key, which a long chain cuts before its
+// last parts. Zero when command is one command, or none of its parts has a cost: the gates admitted a chain ending in
+// a jest measured at 9 GiB at no cost (W1271, Q756 A).
 func byParts(all []*machinev1.CommandCost, command, dir string) Cost {
 	parts := keyParts(command, []string{dir}, 0)
 	if len(parts) < 2 {
 		return Cost{}
 	}
 	idx := newCostIndex(all)
-	var out Cost
-	seen := map[string]bool{}
-	for _, p := range parts {
+	known := map[string]Cost{}
+	var out, step Cost
+	var stepPeak uint64
+	stepHead := ""
+	end := func() {
+		if step.Peak > out.Peak || step.Peak == out.Peak && out.Peak == 0 && step.CPU > out.CPU {
+			out.Peak, out.Head = step.Peak, stepHead
+		}
+		out.CPU = max(out.CPU, step.CPU)
+		step, stepPeak, stepHead = Cost{}, 0, ""
+	}
+	for i, p := range parts {
+		if i > 0 && !together(p.op) {
+			end()
+		}
 		words := make([]string, len(p.words))
 		for i, w := range p.words {
 			words[i] = quote(w)
 		}
 		key := cut(strings.Join(words, " "))
-		if seen[strings.ToLower(key)] {
+		c, ok := known[strings.ToLower(key)]
+		if !ok {
+			if found := idx.find(key); found.GetRuns() > 0 {
+				c = Cost{Peak: Peak(found), CPU: time.Duration(max(found.GetCpuSeconds(), found.GetLastCpuSeconds()) * float64(time.Second))}
+			} else {
+				c = idx.byHead(key)
+			}
+			known[strings.ToLower(key)] = c
+		}
+		if c == (Cost{}) {
 			continue
 		}
-		seen[strings.ToLower(key)] = true
-		var c Cost
-		if found := idx.find(key); found.GetRuns() > 0 {
-			c = Cost{Peak: Peak(found), CPU: time.Duration(max(found.GetCpuSeconds(), found.GetLastCpuSeconds()) * float64(time.Second))}
-		} else {
-			c = idx.byHead(key)
+		if stepHead == "" || c.Peak > stepPeak || c.Peak == stepPeak && stepPeak == 0 && c.CPU > step.CPU {
+			stepPeak, stepHead = c.Peak, cmp.Or(Head(key), key)
 		}
-		if c.Peak > out.Peak || c.Peak == out.Peak && c.CPU > out.CPU {
-			out = Cost{Peak: c.Peak, CPU: c.CPU, Head: cmp.Or(Head(key), key)}
-		}
+		step.Peak += c.Peak
+		step.CPU += c.CPU
+	}
+	end()
+	if out.Peak == 0 && out.CPU == 0 {
+		return Cost{}
 	}
 	return out
 }
+
+// together says whether a part after the operator op runs at the same time as the one before it: a pipe hands it on,
+// a & left the one before in the background.
+func together(op string) bool { return op == "|" || op == "&" }
 
 // costIndex is a project's costs read once by command, by key and by head, for byParts: each part of a chain is then
 // a lookup, not a parse of the whole table, which no cap bounds. A chain of 2 000 parts over a table of thousands of
@@ -360,7 +387,7 @@ func NewPeaks(db *store.Store) *Peaks { return &Peaks{db: db} }
 // Cost is what a command was measured to cost: its peak memory, in bytes (Peak), and its CPU time, user and system,
 // the higher of its mean and its last run's; how long it usually holds its gate, the 95th percentile of its last runs.
 // A command never measured is given the cost of the others of its head in its project (Head), their median; a command
-// of several commands, its heaviest part's (byParts): Head then names what it borrows from, and Held is zero.
+// of several commands, what its parts cost (byParts): Head then names what it borrows from, and Held is zero.
 type Cost struct {
 	Peak uint64
 	CPU  time.Duration
@@ -369,7 +396,7 @@ type Cost struct {
 }
 
 // Cost is what the command was measured to cost in its project: the task's, else the one holding dir, found by its key
-// (Key); never measured, what the others of its head cost, or for a command of several commands what its heaviest part
+// (Key); never measured, what the others of its head cost, or for a command of several commands what its parts
 // costs. It is zero when none of them was measured, or outside any project.
 func (p *Peaks) Cost(ctx context.Context, taskID, dir, command string) Cost {
 	c := &costs{db: p.db}
@@ -384,10 +411,13 @@ func (p *Peaks) Cost(ctx context.Context, taskID, dir, command string) Cost {
 	key := Key(command, dir)
 	found := find(all, key)
 	if found.GetRuns() == 0 {
-		if guess, _ := byHead(all, key); guess != (Cost{}) {
-			return guess
+		// A chain borrows from its parts, never from the head of its key: a first part longer than a key leaves a key
+		// of one command, whose head would lend its own small cost and hide a heavy part after it.
+		if len(keyParts(command, []string{dir}, 0)) > 1 {
+			return byParts(all, command, dir)
 		}
-		return byParts(all, command, dir)
+		guess, _ := byHead(all, key)
+		return guess
 	}
 	cpu := max(found.GetCpuSeconds(), found.GetLastCpuSeconds())
 	return Cost{
