@@ -153,9 +153,7 @@ export function addFiles(
       }),
     );
   if (already.length > 0)
-    refused.push(
-      t("lead_message.file_already", { names: already.join(", ") }),
-    );
+    refused.push(t("lead_message.file_already", { names: already.join(", ") }));
   return { files, refused: refused.join(" ") };
 }
 

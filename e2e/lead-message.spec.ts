@@ -237,6 +237,7 @@ test("an image dropped on the pill is joined once, as a PNG with a copy for the 
     (w: { state: string }) => w.state === "WISH_STATE_ACTIVE",
   ))
     djinn("wish", "pause", w.id);
+  useTerminalLead();
   const folder = leadFolder("drop-");
   const title = "Drop a screenshot";
   const wishId = JSON.parse(djinn("wish", "make", title, "--json")).wish
@@ -263,7 +264,8 @@ test("an image dropped on the pill is joined once, as a PNG with a copy for the 
       view.setInt32(22, h, true);
       view.setUint16(26, 1, true);
       view.setUint16(28, 24, true);
-      for (let i = 54; i < size; i += 3) bytes.set([200, 120, (i / 7) & 255], i);
+      for (let i = 54; i < size; i += 3)
+        bytes.set([200, 120, (i / 7) & 255], i);
       const data = new DataTransfer();
       data.items.add(new File([bytes], "scan.bmp", { type: "image/bmp" }));
       return data;
@@ -280,9 +282,7 @@ test("an image dropped on the pill is joined once, as a PNG with a copy for the 
     const chip = panel.locator(".lead-file");
     await expect(chip).toHaveCount(1);
     await expect(chip.locator(".lead-file-name")).toHaveText("scan.png");
-    await expect(chip.locator(".lead-file-size")).toContainText(
-      "2000×1000",
-    );
+    await expect(chip.locator(".lead-file-size")).toContainText("2000×1000");
     await expect(chip.locator("img.lead-file-thumb")).toHaveCount(1);
     await expect(panel.locator(".lead-files-count")).toHaveText(
       "1 / 10 · up to 20 MB each",
@@ -299,16 +299,36 @@ test("an image dropped on the pill is joined once, as a PNG with a copy for the 
     await expect(chip).toHaveCount(1);
     await page.screenshot({ path: "test-results/e2e/lead-message-files.png" });
 
-    // The lead does not run yet: start it, then send the image alone.
-    await panel.getByRole("button", { name: "Send to the Djinn" }).click();
-    await expect(panel.getByRole("alert")).toContainText("djinn lead resume");
-    await panel.getByRole("button", { name: "Start the Djinn" }).click();
-    await expect(
-      rows(page, `fake-claude --resume ${dropSession} in ${folder}`),
-    ).toHaveCount(1, { timeout: 10_000 });
-    await panel.getByRole("button", { name: "Send to the Djinn" }).click();
+    // The image alone goes to the Djinn. The specs that run beside this one share settings.json, and may leave the
+    // lead driven: then the message is an event at once; otherwise the lead, not running, refuses it until started.
+    const send = panel.getByRole("button", { name: "Send to the Djinn" });
+    await send.click();
+    const refused = panel
+      .getByRole("alert")
+      .filter({ hasText: "djinn lead resume" });
+    await expect
+      .poll(async () =>
+        (await chip.count()) === 0
+          ? "sent"
+          : (await refused.count()) > 0
+            ? "refused"
+            : "",
+      )
+      .not.toBe("");
+    if ((await chip.count()) > 0) {
+      await panel.getByRole("button", { name: "Start the Djinn" }).click();
+      await expect(
+        rows(page, `fake-claude --resume ${dropSession} in ${folder}`),
+      ).toHaveCount(1, { timeout: 10_000 });
+      await send.click();
+    }
     await expect(chip).toHaveCount(0);
-    const files = path.join(process.env.DJINN_E2E_HOME!, "wishes", wishId, "files");
+    const files = path.join(
+      process.env.DJINN_E2E_HOME!,
+      "wishes",
+      wishId,
+      "files",
+    );
     const kept = fs.readdirSync(files).sort();
     expect(kept).toHaveLength(2);
     expect(kept[0]).toMatch(/-scan-agent\.png$/);

@@ -455,7 +455,10 @@ test("files dropped on the pill or chosen with the paper clip become chips, once
     );
     assert.ok(byLabel("To the Djinn"), "the folded pill opens under the drag");
     assert.equal(byClass("lead-drop").length, 1, "a veil over the box");
-    assert.match(text(byClass("lead-drop")[0]), /Drop to attach1 image · 1 file/);
+    assert.match(
+      text(byClass("lead-drop")[0]),
+      /Drop to attach1 image · 1 file/,
+    );
     await s.act(async () =>
       props(pill).onDrop({
         dataTransfer: drag,
@@ -492,10 +495,17 @@ test("files dropped on the pill or chosen with the paper clip become chips, once
       ),
       "the paper clip",
     );
-    const chosen = { files: [new File(["a log"], "copy.txt"), new File(["new"], "new.txt")], value: "x" };
+    const chosen = {
+      files: [new File(["a log"], "copy.txt"), new File(["new"], "new.txt")],
+      value: "x",
+    };
     await s.act(async () => props(input).onChange({ target: chosen }));
     await settle();
-    assert.equal(chosen.value, "", "the picker is emptied, for the same file again");
+    assert.equal(
+      chosen.value,
+      "",
+      "the picker is emptied, for the same file again",
+    );
     assert.equal(byClass("lead-file").length, 3, "the new file joins");
     assert.ok(
       below(container).some(
