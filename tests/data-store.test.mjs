@@ -6,6 +6,7 @@ import { bundle } from "./bundle.mjs";
 
 const {
   createStore,
+  sendAnswer,
   createClients,
   createRouterTransport,
   Change,
@@ -29,6 +30,7 @@ const {
 } = await bundle(
   "store",
   `export { createStore } from "@/src/data/store.ts";
+export { sendAnswer } from "@/src/data/answer.ts";
 export { createClients } from "@/src/data/client.ts";
 export { createRouterTransport } from "@connectrpc/connect";
 export { azimaGroups, loose, movingTasks, azimasDone, workCount, workDoneCount } from "@/src/data/flight.ts";
@@ -117,6 +119,7 @@ function server(data) {
           nextPageToken: data.questionsNextToken ?? "",
         };
       },
+      answer: (req) => (count("answer"), data.answerQuestion(req)),
     });
     service(BlockService, {
       list: (req) => {
@@ -2112,4 +2115,128 @@ test("changed() resolves as soon as the read it started completes, without waiti
   assert.equal(store.getState().details[wishId]?.questions.length, 2);
   assert.equal(store.getState().details[wishId]?.questions[1].code, "Q02");
   stop();
+});
+
+// W1357: an answer from the window shows at once, before djinn has it, and comes back when djinn refuses it.
+const askedThree = ["Q01", "Q02", "Q03"].map((code, i) => ({
+  id: `01a11800-0000-0000-0000-00000000000${i}`,
+  wishId,
+  code,
+  text: `Which ${code}?`,
+}));
+// called waits until djinn has the answer call, which it holds.
+async function called(reads) {
+  while (reads.answer !== 1) await new Promise((r) => setTimeout(r, 5));
+}
+const q02 = (s) => s.details[wishId]?.questions.find((q) => q.code === "Q02");
+
+// answering starts a store on a wish with three open questions, read, and an answer call djinn holds until settled.
+async function answering() {
+  const data = sample();
+  data.questions = askedThree.map((q) => ({ ...q }));
+  let settle;
+  data.answerQuestion = (req) =>
+    new Promise((resolve, reject) => {
+      settle = (ok) => {
+        if (!ok) return reject(new Error("djinn refused the answer"));
+        const q = data.questions.find((x) => x.id === req.question.ref.value);
+        q.answer = { choice: req.choice, note: req.note, actor: req.by };
+        resolve({ question: { ...q } });
+      };
+    });
+  const { clients, reads, watch } = server(data);
+  const store = createStore(clients, 10);
+  const stop = store.start();
+  watch.push({ wishId: "", changes: everything });
+  await until(store, (s) => s.loaded);
+  store.open(wishId, [Change.QUESTION]);
+  await until(store, (s) => !!q02(s));
+  const sending = sendAnswer(store, wishId, askedThree[1].id, 3, "Linen");
+  return {
+    data,
+    store,
+    stop,
+    watch,
+    reads,
+    sending,
+    settle: (ok) => settle(ok),
+  };
+}
+
+test("an answer shows at once, before djinn has it, then djinn's copy takes its place", async () => {
+  const { store, stop, sending, settle, reads } = await answering();
+  // Before the call answers: answered already, with the developer's choice and note.
+  const ahead = q02(store.getState());
+  assert.equal(ahead.answer?.note, "Linen");
+  assert.equal(ahead.answer?.choice, 3);
+  assert.ok(ahead.answer?.createTime, "the answer shown ahead has no time");
+  await called(reads);
+  settle(true);
+  await sending;
+  stop();
+  const stored = q02(store.getState());
+  assert.equal(stored.answer?.note, "Linen");
+  assert.equal(stored.answer?.createTime, undefined, "djinn's copy never came");
+});
+
+test("an answer djinn refuses brings the question back as it was, in its place", async () => {
+  const { store, stop, sending, settle, reads } = await answering();
+  assert.ok(q02(store.getState()).answer);
+  await called(reads);
+  settle(false);
+  await assert.rejects(sending);
+  stop();
+  const questions = store.getState().details[wishId].questions;
+  assert.deepEqual(
+    questions.map((q) => q.code),
+    ["Q01", "Q02", "Q03"],
+  );
+  assert.equal(questions[1].answer, undefined);
+});
+
+test("a read or a watch message that left before the answer does not bring the question back", async () => {
+  const { data, store, stop, watch, sending, settle, reads } =
+    await answering();
+  await called(reads);
+  // A poll reads the questions while the answer is on its way: djinn has it open still.
+  const before = reads.questions;
+  await store.changed(wishId, [Change.QUESTION]);
+  assert.ok(reads.questions > before, "the questions were never read again");
+  assert.ok(q02(store.getState()).answer, "a read brought the question back");
+  // So does a watch message that crossed the answer.
+  watch.push({
+    wishId,
+    changes: [Change.QUESTION],
+    changed: carried({ questions: [{ ...data.questions[1] }] }),
+  });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.ok(
+    q02(store.getState()).answer,
+    "the watch brought the question back",
+  );
+  settle(true);
+  await sending;
+  stop();
+  assert.equal(q02(store.getState()).answer?.note, "Linen");
+});
+
+test("a refusal after djinn's own copy came keeps djinn's copy", async () => {
+  const { data, store, stop, watch, sending, settle, reads } =
+    await answering();
+  await called(reads);
+  // The watch brings the question answered by djinn (the lead answered it meanwhile, say), then the call fails.
+  watch.push({
+    wishId,
+    changes: [Change.QUESTION],
+    changed: carried({
+      questions: [
+        { ...data.questions[1], answer: { choice: 1, note: "Cotton" } },
+      ],
+    }),
+  });
+  await until(store, (s) => q02(s)?.answer?.note === "Cotton");
+  settle(false);
+  await assert.rejects(sending);
+  stop();
+  assert.equal(q02(store.getState()).answer?.note, "Cotton");
 });
