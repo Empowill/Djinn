@@ -193,7 +193,8 @@ func (d *LeadDriver) restore(ctx context.Context, drive *plan.LeadDrive) {
 }
 
 // batch runs one batch of events, a second time in a new session when the first fails, and tells whether it ended
-// its turn. Failed twice, it is reported; stopped by a usage limit, it is reported at once, with the limit.
+// its turn. Failed twice, it is reported; stopped by a usage limit, it is reported at once, with the limit; stopped
+// on a sign-in signed out with none other free, it returns when the first sign-in a limit holds frees, if one does.
 func (d *LeadDriver) batch(ctx context.Context, drive *plan.LeadDrive, events []*planv1.LeadEvent) (bool, *planv1.LeadLimit) {
 	var err error
 	var stopped []string // the sign-ins a limit stopped this batch on, the lead following the order
@@ -232,6 +233,11 @@ func (d *LeadDriver) batch(ctx context.Context, drive *plan.LeadDrive, events []
 			drive.Fail(fmt.Sprintf("The Djinn's batch of %d event(s) stopped: %s is signed out (%v). Sign it in "+
 				"again; Djinn checks it every %d minutes, and its events start again then. Or move the lead.",
 				len(events), plan.SeatText(seat, plan.ReadAccounts(d.Home)), err, int(signInRecheck.Minutes())))
+			if first := d.accounts.freesAt(seat.GetProvider()); follows && first.After(d.now()) {
+				// No other sign-in takes over now, but one a limit holds frees then: the events wait for it, as a
+				// limit's do (PR #56). A sign-in signed in again before wakes the lead (recheck).
+				return false, &planv1.LeadLimit{Until: timestamppb.New(first)}
+			}
 			return false, nil
 		}
 		if limit != nil {

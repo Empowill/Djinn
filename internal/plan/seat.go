@@ -1129,8 +1129,16 @@ func providerWord(p planv1.Provider) string {
 func (s *LeadService) Accounts(
 	ctx context.Context, req *connect.Request[planv1.LeadServiceAccountsRequest],
 ) (*connect.Response[planv1.LeadServiceAccountsResponse], error) {
-	if req.Msg.GetRecheck() && s.Recheck != nil {
-		s.Recheck(ctx)
+	if req.Msg.GetRecheck() {
+		// Accounts is open to the workers, as a method that only reads (WorkerGuard); a check again starts the agent's
+		// status command for each sign-in set aside, and puts back those signed in: the developer's alone (PR #56).
+		if CallerFromContext(ctx) != nil {
+			return nil, connect.NewError(connect.CodePermissionDenied, errors.New(
+				"a worker cannot ask Djinn to check the sign-ins again: Djinn checks them every 5 minutes"))
+		}
+		if s.Recheck != nil {
+			s.Recheck(ctx)
+		}
 	}
 	home := s.Wishes.home()
 	accounts, seat := ReadAccounts(home), ReadLeadSeat(home)

@@ -106,13 +106,15 @@ More on the rules, the quota probe and the sessions that follow a task: [the Dji
 - **The work goes on elsewhere.** An account set aside is held like a limit with no reset: no worker and no batch of the
   Djinn starts there, not even past the limits. The task it stopped moves at once to another sign-in free, spending no
   retry, and the Djinn's batch goes on on the next sign-in in the order. With none free, they wait, without trying
-  again. A Djinn pinned on that account waits too, and says why beside Lead.
+  again, until an account comes back or the first limit holding another one resets. A Djinn pinned on that account
+  waits too, and says why beside Lead.
 - **The window tells you.** A red line in the attention bar names the account, with the command that signs it in again,
   a Copy button and Check again; the account's line in the Agents panel reads To sign in again since the hour it
   failed, with the hour of the last check. The line shows even when another account took over.
 - **It comes back by itself.** Run the command in a terminal. Djinn checks the account again every 5 minutes, without a
   model turn, and puts it back in the rotation once it is signed in: the line goes, and the tasks and the Djinn's
-  events that waited start again. Check again, in the bar or in the panel, checks it at once.
+  events that waited start again. Check again, in the bar or in the panel, checks it at once; asked several times
+  at once, it checks once. A worker cannot ask for it.
 - From the command line: djinn lead accounts says signed out since, the last check and the command.
 
 ## Common errors

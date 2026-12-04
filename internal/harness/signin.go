@@ -159,8 +159,23 @@ func (h *Harness) recheckSignIns(ctx context.Context) { h.recheck(ctx, false) }
 // window, LeadService.Accounts with recheck).
 func (h *Harness) RecheckSignIns(ctx context.Context) { h.recheck(ctx, true) }
 
-// recheck checks again the sign-ins set aside as signed out: those due, or all when forced.
+// recheck checks again the sign-ins set aside as signed out: those due, or all when forced. One check runs at a time
+// (PR #56): the probe skips its turn while one runs; a forced check waits for it, and is answered by any check that
+// started after it was asked, so that callers at once start one agent's status command per sign-in, not one each.
 func (h *Harness) recheck(ctx context.Context, force bool) {
+	asked := h.rechecks.Load()
+	if !force {
+		if !h.recheckMu.TryLock() {
+			return
+		}
+	} else {
+		h.recheckMu.Lock()
+	}
+	defer h.recheckMu.Unlock()
+	if force && h.rechecks.Load() != asked {
+		return // A check started after this one was asked, and ended: its answer is fresh.
+	}
+	h.rechecks.Add(1)
 	now := h.now()
 	h.accountMu.Lock()
 	var due []accountKey
@@ -177,7 +192,7 @@ func (h *Harness) recheck(ctx context.Context, force bool) {
 	back := false
 	for _, k := range due {
 		if ctx.Err() != nil {
-			return
+			break // Stopping: the sign-ins put back already are still told (PR #56).
 		}
 		in, known := h.checkSignIn(ctx, k.provider, k.name)
 		h.accountMu.Lock()

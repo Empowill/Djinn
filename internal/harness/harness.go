@@ -179,6 +179,9 @@ type Harness struct {
 	// signInsChanged tells the window that a sign-in was set aside or came back (WatchSignIns), under accountMu.
 	signInsChanged func()
 	authCheck      AuthCheck // asks whether a sign-in is signed in; the agent's status command when nil
+	// recheckMu lets one check again of the sign-ins signed out run at a time; rechecks counts those started (signin.go).
+	recheckMu sync.Mutex
+	rechecks  atomic.Uint64
 
 	// Each sign-in's usage limits, as the probe and the workers tell them (quota.go): guarded by accountMu.
 	quota quotas
