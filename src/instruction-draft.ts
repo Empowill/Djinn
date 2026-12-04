@@ -9,17 +9,23 @@ export interface InstructionDraft {
   error: string;
   // What became of the last text: gone to the lead, or waiting in its terminal for the developer's own line.
   notice: "" | "sent" | "waiting";
-  // Files pasted into the box (Ctrl+V), sent with the text (LeadService.Tell files), in the order pasted.
+  // Files pasted into the box (Ctrl+V), dropped on it or chosen, sent with the text (LeadService.Tell files), in the
+  // order they came.
   files: readonly PastedFile[];
 }
 
-// A file pasted into the box: the file, and for an image a small thumbnail (a data URL) and its size in pixels, once
-// drawn.
+// A file joined to the message: the file (an image the agents do not read made a PNG), the sha256 of its content, and
+// for an image a small thumbnail (a data URL), its size in pixels, and the same image made smaller for the agents
+// when it is larger than they read.
 export interface PastedFile {
   id: string;
   file: File;
+  sha?: string;
   thumb?: string;
   dims?: string;
+  width?: number;
+  height?: number;
+  agent?: Uint8Array;
 }
 
 const empty: InstructionDraft = {

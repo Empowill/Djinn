@@ -2103,5 +2103,14 @@
   "freeing.summary_cleared.other": "{count} azimas cleared",
   "freeing.summary_kept.one": "{count} kept",
   "freeing.summary_kept.other": "{count} kept",
-  "freeing.nothing_freed": "nothing freed"
+  "freeing.nothing_freed": "nothing freed",
+  "lead_message.attach": "Attach files",
+  "lead_message.attach_hint": "Screenshots, logs: up to {max} files of {size} MB, or drop them on the box",
+  "lead_message.drop": "Drop to attach",
+  "lead_message.drop_files.one": "{count} file",
+  "lead_message.drop_files.other": "{count} files",
+  "lead_message.drop_images.one": "{count} image",
+  "lead_message.drop_images.other": "{count} images",
+  "lead_message.file_already": "Already attached: {names} (same content).",
+  "lead_message.files_count": "{count} / {max} · up to {size} MB each"
 }

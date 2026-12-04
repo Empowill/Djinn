@@ -344,3 +344,181 @@ test("files pasted into the box become chips and go with the message", async () 
       if (handle?.constructor?.name === "MessagePort") handle.unref();
   }
 });
+
+// L143: the media driver. An image larger than the agents read gets a copy of 1568 pixels on its longer side; an image
+// converted takes the name .png; a content already joined is said, not joined twice; a drag tells its images and files.
+test("the media driver's rules: the agents' size, a PNG's name, a content joined once, a drag's kinds", () => {
+  assert.deepEqual(s.agentSize(3136, 1000), { width: 1568, height: 500 });
+  assert.deepEqual(s.agentSize(1000, 4000), { width: 392, height: 1568 });
+  assert.equal(s.agentSize(1568, 900), undefined);
+  assert.equal(s.pngName("scan.tiff"), "scan.png");
+  assert.equal(s.pngName("image"), "image.png");
+  let n = 0;
+  const id = () => `t${++n}`;
+  const a = new File(["a"], "a.png", { type: "image/png" });
+  const b = new File(["a"], "b.png", { type: "image/png" });
+  const { files, refused } = s.addFiles(
+    [{ id: "k", file: a, sha: "s1" }],
+    [
+      { file: b, sha: "s1" },
+      { file: new File(["c"], "c.txt"), sha: "s2" },
+    ],
+    id,
+  );
+  assert.deepEqual(
+    files.map((f) => f.file.name),
+    ["a.png", "c.txt"],
+  );
+  assert.equal(refused, "Already attached: b.png (same content).");
+  assert.deepEqual(
+    s.draggedKinds({
+      items: [
+        { kind: "file", type: "image/png" },
+        { kind: "file", type: "image/jpeg" },
+        { kind: "file", type: "text/plain" },
+        { kind: "string", type: "text/uri-list" },
+      ],
+    }),
+    { images: 2, files: 1 },
+  );
+});
+
+// L143: files dragged over the folded pill open it, a veil says what a drop joins, the drop joins them; the paper clip
+// joins the files chosen; the same content again is said; the row of chips counts them against the limits.
+test("files dropped on the pill or chosen with the paper clip become chips, once per content", async () => {
+  const container = setupMockDom();
+  const below = (el, out = []) => {
+    for (const child of el.childNodes) {
+      out.push(child);
+      below(child, out);
+    }
+    return out;
+  };
+  const props = (el) =>
+    el[Object.keys(el).find((k) => k.startsWith("__reactProps$"))];
+  const byLabel = (label) =>
+    below(container).find((el) => el.attributes?.["aria-label"] === label);
+  const byClass = (name) =>
+    below(container).filter((el) =>
+      (el.attributes?.class ?? "").split(" ").includes(name),
+    );
+  // React writes a lone string child as textContent, which the mock DOM keeps as is.
+  const text = (el) =>
+    [el, ...below(el)]
+      .map((c) =>
+        typeof c.nodeValue === "string"
+          ? c.nodeValue
+          : typeof c.textContent === "string"
+            ? c.textContent
+            : "",
+      )
+      .join("");
+  const settle = async () => {
+    for (let i = 0; i < 6; i++)
+      await s.act(() => new Promise((r) => setTimeout(r, 0)));
+  };
+  const transport = s.createRouterTransport(({ service }) => {
+    service(s.LeadService, { tell: () => ({ waiting: false }) });
+  });
+  const djinn = s.createDjinn(transport, 10);
+  const root = s.createRoot(container);
+  try {
+    await s.act(async () =>
+      root.render(
+        h(
+          s.DjinnProvider,
+          { djinn },
+          h(s.LeadMessage, {
+            wishId: "w3",
+            stopped: false,
+            onResume: async () => {},
+          }),
+        ),
+      ),
+    );
+    const pill = byClass("lead-message")[0];
+    const log = new File(["a log"], "notes.txt", { type: "text/plain" });
+    const drag = {
+      types: ["Files"],
+      items: [
+        { kind: "file", type: "image/png" },
+        { kind: "file", type: "text/plain" },
+      ],
+      files: [log, new File(["same log"], "other.txt", { type: "text/plain" })],
+    };
+    let prevented = 0;
+    await s.act(async () =>
+      props(pill).onDragEnter({
+        dataTransfer: drag,
+        preventDefault: () => prevented++,
+      }),
+    );
+    assert.ok(byLabel("To the Djinn"), "the folded pill opens under the drag");
+    assert.equal(byClass("lead-drop").length, 1, "a veil over the box");
+    assert.match(
+      text(byClass("lead-drop")[0]),
+      /Drop to attach1 image · 1 file/,
+    );
+    await s.act(async () =>
+      props(pill).onDrop({
+        dataTransfer: drag,
+        preventDefault: () => prevented++,
+      }),
+    );
+    await settle();
+    assert.equal(prevented, 2, "the drag and the drop are the box's");
+    assert.equal(byClass("lead-drop").length, 0, "the veil goes at the drop");
+    assert.equal(byClass("lead-file").length, 2, "a chip per file dropped");
+    assert.equal(
+      text(byClass("lead-files-count")[0]),
+      "2 / 10 · up to 20 MB each",
+    );
+    // A drag of text alone is not the box's.
+    await s.act(async () =>
+      props(pill).onDragOver({
+        dataTransfer: { types: ["text/plain"], items: [] },
+        preventDefault: () => prevented++,
+      }),
+    );
+    assert.equal(prevented, 2);
+
+    // The paper clip opens the picker; the files chosen join, the same content again is said.
+    const input = below(container).find(
+      (el) => el.nodeName === "INPUT" && props(el)?.type === "file",
+    );
+    assert.ok(input, "a file picker");
+    assert.ok(
+      below(container).some(
+        (el) =>
+          el.nodeName === "BUTTON" &&
+          el.attributes?.["aria-label"] === "Attach files",
+      ),
+      "the paper clip",
+    );
+    const chosen = {
+      files: [new File(["a log"], "copy.txt"), new File(["new"], "new.txt")],
+      value: "x",
+    };
+    await s.act(async () => props(input).onChange({ target: chosen }));
+    await settle();
+    assert.equal(
+      chosen.value,
+      "",
+      "the picker is emptied, for the same file again",
+    );
+    assert.equal(byClass("lead-file").length, 3, "the new file joins");
+    assert.ok(
+      below(container).some(
+        (el) =>
+          el.attributes?.role === "alert" &&
+          text(el).includes("Already attached: copy.txt (same content)."),
+      ),
+      "the same content is said, not joined",
+    );
+  } finally {
+    s.act(() => root.unmount());
+    await new Promise((r) => setTimeout(r, 30));
+    for (const handle of process._getActiveHandles())
+      if (handle?.constructor?.name === "MessagePort") handle.unref();
+  }
+});
