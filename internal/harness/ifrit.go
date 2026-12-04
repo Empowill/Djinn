@@ -100,7 +100,7 @@ func (h *Harness) ifritTurn(r *run, state planv1.IfritState) {
 	listened := r.listened
 	h.mu.Unlock()
 	if state == planv1.IfritState_IFRIT_STATE_WORKING {
-		r.failure, r.limit = "", nil // What a turn before said is not what this one says.
+		r.failure, r.limit, r.signedOut = "", nil, false // What a turn before said is not what this one says.
 	}
 	setIfrit(r.task, state, listened)
 	if state == planv1.IfritState_IFRIT_STATE_LISTENING {

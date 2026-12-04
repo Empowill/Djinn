@@ -10,6 +10,8 @@ import {
 } from "@bufbuild/protobuf";
 import type { Gate, Machine } from "../../gen/ts/machine/v1/machine_pb";
 import {
+  type AccountUsage,
+  AccountUsageSchema,
   type Block,
   BlockSchema,
   Change,
@@ -117,6 +119,9 @@ export interface State {
   leadExit?: LeadExit;
   // Why the last start of the lead failed, until one succeeds; empty when none did.
   leadStartError?: string;
+  // The sign-ins Djinn set aside as signed out, with the command that signs each in again: a line each in the
+  // attention bar, until it signs in (LeadService.Get, signed_out).
+  signedOut: AccountUsage[];
   // While Djinn drives the lead: where it runs (seat), the accounts of this machine, the usage limit it hit, if any
   // (limit), the running or failed batch (batch), and the journal of past batches (journal); unset when the lead runs
   // in its terminal.
@@ -434,6 +439,7 @@ export function createStore(
     events: {},
     prompts: {},
     gates: [],
+    signedOut: [],
   };
   const listeners = new Set<() => void>();
   const set = (patch: Partial<State>) => {
@@ -1109,7 +1115,14 @@ export function createStore(
               batch,
               journal,
               pinned,
+              signedOut,
             } = leadRes;
+            const sameSignedOut =
+              state.signedOut.length === signedOut.length &&
+              state.signedOut.every((u, i) =>
+                equals(AccountUsageSchema, u, signedOut[i]),
+              );
+            if (!sameSignedOut) patch.signedOut = signedOut;
             const sameLead =
               (!state.lead && !lead) ||
               (state.lead && lead

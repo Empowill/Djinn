@@ -156,20 +156,24 @@ export function useAgents(): Agents {
   const [error, setError] = useState("");
   const asked = useRef(0);
   const read = useRef(0);
-  const readUsage = useCallback(() => {
-    if (!clients) return;
-    const n = ++read.current;
-    clients.lead
-      .accounts({})
-      .then((res) => {
-        if (n !== read.current) return;
-        setUsage(res.usage);
-        setShownOrder(res.order);
-        setLead({ seat: res.seat, pinned: res.pinned });
-        setShownMode(res.mode);
-      })
-      .catch(() => undefined); // The gauges keep the last reading; the next one comes within USAGE_EVERY.
-  }, [clients]);
+  // recheck asks Djinn to check again at once the sign-ins it set aside as signed out (Check again).
+  const readUsage = useCallback(
+    (recheck = false) => {
+      if (!clients) return;
+      const n = ++read.current;
+      clients.lead
+        .accounts({ recheck })
+        .then((res) => {
+          if (n !== read.current) return;
+          setUsage(res.usage);
+          setShownOrder(res.order);
+          setLead({ seat: res.seat, pinned: res.pinned });
+          setShownMode(res.mode);
+        })
+        .catch(() => undefined); // The gauges keep the last reading; the next one comes within USAGE_EVERY.
+    },
+    [clients],
+  );
   const check = useCallback(() => {
     if (!clients) return;
     const n = ++asked.current;
@@ -180,7 +184,7 @@ export function useAgents(): Agents {
       .then((res) => n === asked.current && setEnv(res))
       .catch((err) => n === asked.current && setError(message(err)))
       .finally(() => n === asked.current && setChecking(false));
-    readUsage();
+    readUsage(true);
   }, [clients, readUsage]);
   const cancelPending = useCallback(() => {
     asked.current++; // Unmounted: what comes back is dropped.
@@ -190,7 +194,7 @@ export function useAgents(): Agents {
     check();
     return cancelPending;
   }, [cancelPending, check]);
-  useEffect(() => keepLive(readUsage, USAGE_EVERY), [readUsage]);
+  useEffect(() => keepLive(() => readUsage(), USAGE_EVERY), [readUsage]);
   const setPaused = useCallback(
     (agentId: string, account: string, paused: boolean) => {
       setEnv((env) => env && withPaused(env, agentId, account, paused));
@@ -923,26 +927,40 @@ function SignInUsage({
 }) {
   if (!paused && !usage && !withAccounts) return null;
   const limited = usage?.limitedUntil && timestampDate(usage.limitedUntil);
+  const signedOut = usage?.signedOutTime && timestampDate(usage.signedOutTime);
+  const checked = usage?.checkedTime && timestampDate(usage.checkedTime);
   const state = paused
     ? { dot: "neutral", label: t("agents.paused"), state: "paused" }
-    : limited
+    : signedOut
       ? {
           dot: "blocked",
-          label: t("agents.state_limited", { time: when(limited) }),
-          state: "limited",
+          label:
+            t("agents.state_signed_out", { time: clockOf(signedOut) }) +
+            (checked
+              ? ` · ${t("agents.signed_out_checked", { time: clockOf(checked) })}`
+              : ""),
+          state: "signed-out",
         }
-      : signedIn
-        ? { dot: "green", label: t("agents.state_active"), state: "active" }
-        : undefined;
+      : limited
+        ? {
+            dot: "blocked",
+            label: t("agents.state_limited", { time: when(limited) }),
+            state: "limited",
+          }
+        : signedIn
+          ? { dot: "green", label: t("agents.state_active"), state: "active" }
+          : undefined;
   const week = usage?.sevenDay;
   const fiveHour = usage?.fiveHour;
   const read = usage?.readTime && timestampDate(usage.readTime);
   // What the order does with it: a paused or limited sign-in is skipped, the next free one of its agent taken instead.
   const skipped = paused
     ? t("agents.skipped_paused")
-    : limited
-      ? t("agents.skipped_until", { time: clockOf(limited) })
-      : "";
+    : signedOut
+      ? t("agents.skipped_signed_out")
+      : limited
+        ? t("agents.skipped_until", { time: clockOf(limited) })
+        : "";
   return (
     <div
       className="sign-in-usage"

@@ -1127,8 +1127,11 @@ func providerWord(p planv1.Provider) string {
 
 // Accounts implements LeadService.Accounts.
 func (s *LeadService) Accounts(
-	_ context.Context, _ *connect.Request[planv1.LeadServiceAccountsRequest],
+	ctx context.Context, req *connect.Request[planv1.LeadServiceAccountsRequest],
 ) (*connect.Response[planv1.LeadServiceAccountsResponse], error) {
+	if req.Msg.GetRecheck() && s.Recheck != nil {
+		s.Recheck(ctx)
+	}
 	home := s.Wishes.home()
 	accounts, seat := ReadAccounts(home), ReadLeadSeat(home)
 	var b strings.Builder
@@ -1247,6 +1250,17 @@ func UsageText(u *planv1.AccountUsage) string {
 	}
 	if u.GetPaused() {
 		notes = append(notes, "paused")
+	}
+	if u.GetSignedOutTime() != nil {
+		out := "signed out since " + u.GetSignedOutTime().AsTime().Local().Format("15:04") +
+			": no session starts there; Djinn checks it every 5 minutes"
+		if u.GetCheckedTime() != nil {
+			out += ", last at " + u.GetCheckedTime().AsTime().Local().Format("15:04")
+		}
+		if u.GetLoginCommand() != "" {
+			out += "; sign it in again: " + u.GetLoginCommand()
+		}
+		notes = append(notes, out)
 	}
 	if u.GetLimitedUntil() != nil {
 		notes = append(notes, "limited until "+u.GetLimitedUntil().AsTime().Local().Format("Mon 2 Jan 15:04"))
