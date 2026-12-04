@@ -604,3 +604,65 @@ func TestAzimaPROpenedInAnotherProjectFollowed(t *testing.T) {
 		t.Errorf("the first project's forge read it by number: %v", forge.called())
 	}
 }
+
+// TestAzimaPROpenedInRenamedProjectFollowed: as TestAzimaPROpenedInAnotherProjectFollowed, the second project's remote
+// naming its repository by an old name (renamed since it was added): no project's address names the request, so the
+// second project still reads it by its number, keeps the answer at its very address, and it shows merged (Greptile
+// thread r4803323624 on PR #54).
+func TestAzimaPROpenedInRenamedProjectFollowed(t *testing.T) {
+	testx.Portable(t)
+	t.Parallel()
+	in := integrating(t)
+	in.setAzimaStrategy(t)
+	in.remote(t)
+	forge := &fakeForge{views: map[string]string{}}
+	in.mu.Lock()
+	in.forge = forge
+	in.mu.Unlock()
+	const ours = "https://github.com/Empowill/Djinn/pull/48"
+	t1, b1 := openAzimaRequest(t, in, forge,
+		`{"number":48,"state":"OPEN","baseRefName":"main","mergeable":"MERGEABLE","url":"`+ours+`"}`)
+
+	other := gitRepo(t)
+	in.git(t, other, "remote", "add", "origin", "https://gitlab.com/empowill/dolmen-old.git")
+	p, err := in.env.project.Add(t.Context(), connect.NewRequest(&planv1.ProjectServiceAddRequest{Directory: other}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = in.db.Tx(t.Context(), func(tx *store.Tx) error {
+		w, err := store.Get[*planv1.Wish](t.Context(), tx, in.wishID)
+		if err != nil {
+			return err
+		}
+		w.ProjectIds = append(w.ProjectIds, p.Msg.GetProject().GetId())
+		if err := tx.Journal("test", "projects", w); err != nil {
+			return err
+		}
+		return tx.Put(w)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const theirsURL = "https://gitlab.com/empowill/dolmen/-/merge_requests/7"
+	stray := in.stored(t, t1.GetId())
+	stray.Azima.Pr = &planv1.AzimaPr{Url: theirsURL, State: planv1.AzimaPrState_AZIMA_PR_STATE_OPEN}
+	putTaskInDB(t, in.db, stray)
+	theirs := &fakeForge{views: map[string]string{
+		"7": `{"iid":7,"state":"merged","target_branch":"main","web_url":"` + theirsURL + `"}`,
+	}}
+	forge.mu.Lock()
+	delete(forge.views, b1)
+	forge.elsewhere = map[string]*fakeForge{other: theirs}
+	forge.mu.Unlock()
+
+	in.pass(t, 0)
+	in.pass(t, 0)
+
+	got := in.get(t, t1.GetId())
+	if pr := got.GetAzima().GetPr(); pr.GetState() != planv1.AzimaPrState_AZIMA_PR_STATE_MERGED || pr.GetUrl() != theirsURL {
+		t.Errorf("T1's request = %v, want merged at %s", pr, theirsURL)
+	}
+	if !slices.Contains(theirs.called(), "glab mr view 7 --output json") {
+		t.Errorf("the request was not read by its number in the renamed project: %v", theirs.called())
+	}
+}

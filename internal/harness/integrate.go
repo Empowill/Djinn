@@ -3068,10 +3068,11 @@ func (h *Harness) followedAzimaPR(ctx context.Context, project *planv1.Project, 
 		return nil, false
 	}
 	repo := project.GetDirectory()
-	if p := azima.GetProjectId(); p != "" && p != project.GetId() && strayRequest(ctx, project, m[0]) {
-		// Another project's azima, its request not of this project: one recorded at another project's address was read
-		// in the wrong one before W1094, and its own project reads its branch's in its place (strayAzimaPR, T109). One
-		// opened here is read here, its branch gone or not (PR #54).
+	if p := azima.GetProjectId(); p != "" && p != project.GetId() && strayRequest(ctx, project, m[0]) && h.ownRequest(ctx, p, m[0]) {
+		// Another project's azima, its request at its own project's address: that project reads it (one recorded there
+		// was read in the wrong project before W1094). One opened here is read here, its branch gone or not; one no
+		// project's address names (a repository renamed since its remote was read) is asked here too, by its number,
+		// and kept only at its very address below (PR #54).
 		return nil, true
 	}
 	if requestForge(m[0]) != detectForge(ctx, repo, project) {
@@ -3140,6 +3141,13 @@ func (h *Harness) strayAzimaPR(ctx context.Context, project *planv1.Project, azi
 	}
 	h.notify()
 	return pr, true
+}
+
+// ownRequest tells whether the request at url is at the address of the project whose id is projectID, its remote
+// read: that project follows it. false when the project is not found, so that a project not sure of it still asks.
+func (h *Harness) ownRequest(ctx context.Context, projectID, url string) bool {
+	own, err := store.Get[*planv1.Project](ctx, h.store, projectID)
+	return err == nil && !strayRequest(ctx, own, url)
 }
 
 // strayRequest tells whether the request at url cannot be one of project's: another forge's, or, the project's remote
