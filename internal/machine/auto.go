@@ -388,7 +388,9 @@ func (c *AutoController) explain(now time.Time) *djinnv1.LoadAutoReason {
 	} else {
 		r.OutsidePercent = math.Round(o.CPU)
 	}
-	r.WindowSeconds = seconds(stayed)
+	// A window of 0 says nothing is measured yet (LoadAutoReason): the beat a side is reached, or a step starts the
+	// wait again, says 1 s, the load measured all along (W1344).
+	r.WindowSeconds = max(seconds(stayed), 1)
 	return r
 }
 

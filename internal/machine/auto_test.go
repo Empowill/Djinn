@@ -128,6 +128,12 @@ func TestAutoController_Tick(t *testing.T) {
 			r.want(djinnv1.LoadNotch_LOAD_NOTCH_MAX)
 			r.run(20*time.Second, 95, 30)
 			r.want(djinnv1.LoadNotch_LOAD_NOTCH_HIGH)
+			// The beat of a step starts the wait again, the load measured all along: its reason says so, never "not
+			// measured yet", which a window of 0 says (W1344: CI's e2e read "not measured yet: holds High").
+			if reason := r.auto.Reason(); reason.GetStep() != djinnv1.LoadAutoStep_LOAD_AUTO_STEP_LOWER ||
+				reason.GetNotch() != djinnv1.LoadNotch_LOAD_NOTCH_MEDIUM || reason.GetWindowSeconds() == 0 {
+				t.Errorf("reason %v, want measured, down to Medium", reason)
+			}
 			r.run(3*time.Minute, 95, 30)
 			r.want(djinnv1.LoadNotch_LOAD_NOTCH_MEDIUM)
 			r.run(3*time.Minute, 95, 30)
