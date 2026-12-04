@@ -175,8 +175,8 @@ func (o AccountOption) weekEnd(now time.Time) time.Time {
 // already, but a limit learnt from a message does not hold a task back alone, W409); -1 when paused.
 func (o AccountOption) overflowRank(now time.Time) int {
 	switch known, yes := o.extra(now); {
-	case o.Paused:
-		return -1
+	case o.Paused, !o.SignedOut.IsZero():
+		return -1 // No session starts on a sign-in signed out, not even past its limits.
 	case !o.Free(now):
 		return 3
 	case known && yes:
@@ -304,6 +304,7 @@ func (h *Harness) watchQuotas() {
 		tick := time.NewTicker(quotaLook)
 		defer tick.Stop()
 		for {
+			h.recheckSignIns(h.ctx)
 			h.probeQuotas(h.ctx)
 			select {
 			case <-h.ctx.Done():
@@ -405,7 +406,7 @@ func (h *Harness) Usage() []*planv1.AccountUsage {
 		for _, o := range options {
 			k := accountKey{provider, o.Name}
 			failed, tried := h.quota.failed[k]
-			if o.Quota == nil && !tried && !overflowing[k] && !o.Unlimited &&
+			if o.Quota == nil && !tried && !overflowing[k] && !o.Unlimited && o.SignedOut.IsZero() &&
 				o.SignIn.Unlimited == planv1.UnlimitedSetting_UNLIMITED_SETTING_UNSPECIFIED {
 				continue // Nothing to say: no reading, and neither unlimited nor a word of the developer's.
 			}
@@ -415,6 +416,7 @@ func (h *Harness) Usage() []*planv1.AccountUsage {
 			if !o.LimitedUntil.IsZero() && o.LimitedUntil.After(now) {
 				u.LimitedUntil = timestamppb.New(o.LimitedUntil)
 			}
+			signedOutUsage(u, o)
 			if q := o.Quota; q != nil {
 				u.FiveHour, u.SevenDay = usageWindow(q.FiveHour, now), usageWindow(q.SevenDay, now)
 				u.ReadTime, u.Source = timestamppb.New(q.Read), q.Source
