@@ -11008,6 +11008,7 @@ export type LeadServiceAccountsRequest = Message<"plan.v1.LeadServiceAccountsReq
   /**
    * Check again at once, before answering, whether each sign-in set aside as signed out signed in again
    * (AccountUsage.signed_out_time): what the window's Check again asks. Djinn checks them every 5 minutes anyway.
+   * One check runs at a time, shared by those asked at once; a worker's is refused.
    *
    * @generated from field: bool recheck = 1;
    */
