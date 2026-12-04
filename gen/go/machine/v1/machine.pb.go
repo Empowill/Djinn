@@ -2639,6 +2639,133 @@ func (x *GateServiceAdmitRequest) GetMatch() string {
 	return ""
 }
 
+type GateServiceShareRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Name of the gate, as djinn gate run was given it: stack for the gate stack its project declares; case is ignored.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Task that holds the gate; a worker's own by default.
+	TaskId string `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	// The calling process: the hold is the one whose process is it or one of its ancestors (djinn gate share gives its
+	// own).
+	Pid           int32 `protobuf:"varint,3,opt,name=pid,proto3" json:"pid,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GateServiceShareRequest) Reset() {
+	*x = GateServiceShareRequest{}
+	mi := &file_machine_v1_machine_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GateServiceShareRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GateServiceShareRequest) ProtoMessage() {}
+
+func (x *GateServiceShareRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_machine_v1_machine_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GateServiceShareRequest.ProtoReflect.Descriptor instead.
+func (*GateServiceShareRequest) Descriptor() ([]byte, []int) {
+	return file_machine_v1_machine_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *GateServiceShareRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *GateServiceShareRequest) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *GateServiceShareRequest) GetPid() int32 {
+	if x != nil {
+		return x.Pid
+	}
+	return 0
+}
+
+type GateServiceShareResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The gate shared, by its full name: stack@dolmen.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Who holds it, with what it runs.
+	Holder string `protobuf:"bytes,2,opt,name=holder,proto3" json:"holder,omitempty"`
+	// Whether it was held shared already, by an earlier djinn gate share: nothing changed.
+	Already       bool `protobuf:"varint,3,opt,name=already,proto3" json:"already,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GateServiceShareResponse) Reset() {
+	*x = GateServiceShareResponse{}
+	mi := &file_machine_v1_machine_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GateServiceShareResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GateServiceShareResponse) ProtoMessage() {}
+
+func (x *GateServiceShareResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_machine_v1_machine_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GateServiceShareResponse.ProtoReflect.Descriptor instead.
+func (*GateServiceShareResponse) Descriptor() ([]byte, []int) {
+	return file_machine_v1_machine_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *GateServiceShareResponse) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *GateServiceShareResponse) GetHolder() string {
+	if x != nil {
+		return x.Holder
+	}
+	return ""
+}
+
+func (x *GateServiceShareResponse) GetAlready() bool {
+	if x != nil {
+		return x.Already
+	}
+	return false
+}
+
 type GateServiceAdmitResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Where the command stands: waiting, or held once admitted.
@@ -2652,7 +2779,7 @@ type GateServiceAdmitResponse struct {
 
 func (x *GateServiceAdmitResponse) Reset() {
 	*x = GateServiceAdmitResponse{}
-	mi := &file_machine_v1_machine_proto_msgTypes[23]
+	mi := &file_machine_v1_machine_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2664,7 +2791,7 @@ func (x *GateServiceAdmitResponse) String() string {
 func (*GateServiceAdmitResponse) ProtoMessage() {}
 
 func (x *GateServiceAdmitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_machine_v1_machine_proto_msgTypes[23]
+	mi := &file_machine_v1_machine_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2677,7 +2804,7 @@ func (x *GateServiceAdmitResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GateServiceAdmitResponse.ProtoReflect.Descriptor instead.
 func (*GateServiceAdmitResponse) Descriptor() ([]byte, []int) {
-	return file_machine_v1_machine_proto_rawDescGZIP(), []int{23}
+	return file_machine_v1_machine_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *GateServiceAdmitResponse) GetState() GateState {
@@ -2731,7 +2858,7 @@ type Gate struct {
 
 func (x *Gate) Reset() {
 	*x = Gate{}
-	mi := &file_machine_v1_machine_proto_msgTypes[24]
+	mi := &file_machine_v1_machine_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2743,7 +2870,7 @@ func (x *Gate) String() string {
 func (*Gate) ProtoMessage() {}
 
 func (x *Gate) ProtoReflect() protoreflect.Message {
-	mi := &file_machine_v1_machine_proto_msgTypes[24]
+	mi := &file_machine_v1_machine_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2756,7 +2883,7 @@ func (x *Gate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Gate.ProtoReflect.Descriptor instead.
 func (*Gate) Descriptor() ([]byte, []int) {
-	return file_machine_v1_machine_proto_rawDescGZIP(), []int{24}
+	return file_machine_v1_machine_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *Gate) GetName() string {
@@ -2852,7 +2979,7 @@ type GateSharer struct {
 
 func (x *GateSharer) Reset() {
 	*x = GateSharer{}
-	mi := &file_machine_v1_machine_proto_msgTypes[25]
+	mi := &file_machine_v1_machine_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2864,7 +2991,7 @@ func (x *GateSharer) String() string {
 func (*GateSharer) ProtoMessage() {}
 
 func (x *GateSharer) ProtoReflect() protoreflect.Message {
-	mi := &file_machine_v1_machine_proto_msgTypes[25]
+	mi := &file_machine_v1_machine_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2877,7 +3004,7 @@ func (x *GateSharer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GateSharer.ProtoReflect.Descriptor instead.
 func (*GateSharer) Descriptor() ([]byte, []int) {
-	return file_machine_v1_machine_proto_rawDescGZIP(), []int{25}
+	return file_machine_v1_machine_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *GateSharer) GetWho() string {
@@ -2917,7 +3044,7 @@ type GateWaiter struct {
 
 func (x *GateWaiter) Reset() {
 	*x = GateWaiter{}
-	mi := &file_machine_v1_machine_proto_msgTypes[26]
+	mi := &file_machine_v1_machine_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2929,7 +3056,7 @@ func (x *GateWaiter) String() string {
 func (*GateWaiter) ProtoMessage() {}
 
 func (x *GateWaiter) ProtoReflect() protoreflect.Message {
-	mi := &file_machine_v1_machine_proto_msgTypes[26]
+	mi := &file_machine_v1_machine_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2942,7 +3069,7 @@ func (x *GateWaiter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GateWaiter.ProtoReflect.Descriptor instead.
 func (*GateWaiter) Descriptor() ([]byte, []int) {
-	return file_machine_v1_machine_proto_rawDescGZIP(), []int{26}
+	return file_machine_v1_machine_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *GateWaiter) GetWho() string {
@@ -2995,7 +3122,7 @@ type GateServiceHoldRequest struct {
 
 func (x *GateServiceHoldRequest) Reset() {
 	*x = GateServiceHoldRequest{}
-	mi := &file_machine_v1_machine_proto_msgTypes[27]
+	mi := &file_machine_v1_machine_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3007,7 +3134,7 @@ func (x *GateServiceHoldRequest) String() string {
 func (*GateServiceHoldRequest) ProtoMessage() {}
 
 func (x *GateServiceHoldRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_machine_v1_machine_proto_msgTypes[27]
+	mi := &file_machine_v1_machine_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3020,7 +3147,7 @@ func (x *GateServiceHoldRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GateServiceHoldRequest.ProtoReflect.Descriptor instead.
 func (*GateServiceHoldRequest) Descriptor() ([]byte, []int) {
-	return file_machine_v1_machine_proto_rawDescGZIP(), []int{27}
+	return file_machine_v1_machine_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *GateServiceHoldRequest) GetName() string {
@@ -3084,7 +3211,7 @@ type GateServiceHoldResponse struct {
 
 func (x *GateServiceHoldResponse) Reset() {
 	*x = GateServiceHoldResponse{}
-	mi := &file_machine_v1_machine_proto_msgTypes[28]
+	mi := &file_machine_v1_machine_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3096,7 +3223,7 @@ func (x *GateServiceHoldResponse) String() string {
 func (*GateServiceHoldResponse) ProtoMessage() {}
 
 func (x *GateServiceHoldResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_machine_v1_machine_proto_msgTypes[28]
+	mi := &file_machine_v1_machine_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3109,7 +3236,7 @@ func (x *GateServiceHoldResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GateServiceHoldResponse.ProtoReflect.Descriptor instead.
 func (*GateServiceHoldResponse) Descriptor() ([]byte, []int) {
-	return file_machine_v1_machine_proto_rawDescGZIP(), []int{28}
+	return file_machine_v1_machine_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *GateServiceHoldResponse) GetState() GateState {
@@ -3134,7 +3261,7 @@ type GateServiceListRequest struct {
 
 func (x *GateServiceListRequest) Reset() {
 	*x = GateServiceListRequest{}
-	mi := &file_machine_v1_machine_proto_msgTypes[29]
+	mi := &file_machine_v1_machine_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3146,7 +3273,7 @@ func (x *GateServiceListRequest) String() string {
 func (*GateServiceListRequest) ProtoMessage() {}
 
 func (x *GateServiceListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_machine_v1_machine_proto_msgTypes[29]
+	mi := &file_machine_v1_machine_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3159,7 +3286,7 @@ func (x *GateServiceListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GateServiceListRequest.ProtoReflect.Descriptor instead.
 func (*GateServiceListRequest) Descriptor() ([]byte, []int) {
-	return file_machine_v1_machine_proto_rawDescGZIP(), []int{29}
+	return file_machine_v1_machine_proto_rawDescGZIP(), []int{31}
 }
 
 type GateServiceListResponse struct {
@@ -3172,7 +3299,7 @@ type GateServiceListResponse struct {
 
 func (x *GateServiceListResponse) Reset() {
 	*x = GateServiceListResponse{}
-	mi := &file_machine_v1_machine_proto_msgTypes[30]
+	mi := &file_machine_v1_machine_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3184,7 +3311,7 @@ func (x *GateServiceListResponse) String() string {
 func (*GateServiceListResponse) ProtoMessage() {}
 
 func (x *GateServiceListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_machine_v1_machine_proto_msgTypes[30]
+	mi := &file_machine_v1_machine_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3197,7 +3324,7 @@ func (x *GateServiceListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GateServiceListResponse.ProtoReflect.Descriptor instead.
 func (*GateServiceListResponse) Descriptor() ([]byte, []int) {
-	return file_machine_v1_machine_proto_rawDescGZIP(), []int{30}
+	return file_machine_v1_machine_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *GateServiceListResponse) GetGates() []*Gate {
@@ -3224,7 +3351,7 @@ type GateServiceHistoryRequest struct {
 
 func (x *GateServiceHistoryRequest) Reset() {
 	*x = GateServiceHistoryRequest{}
-	mi := &file_machine_v1_machine_proto_msgTypes[31]
+	mi := &file_machine_v1_machine_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3236,7 +3363,7 @@ func (x *GateServiceHistoryRequest) String() string {
 func (*GateServiceHistoryRequest) ProtoMessage() {}
 
 func (x *GateServiceHistoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_machine_v1_machine_proto_msgTypes[31]
+	mi := &file_machine_v1_machine_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3249,7 +3376,7 @@ func (x *GateServiceHistoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GateServiceHistoryRequest.ProtoReflect.Descriptor instead.
 func (*GateServiceHistoryRequest) Descriptor() ([]byte, []int) {
-	return file_machine_v1_machine_proto_rawDescGZIP(), []int{31}
+	return file_machine_v1_machine_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *GateServiceHistoryRequest) GetMinutes() int32 {
@@ -3290,7 +3417,7 @@ type GateServiceHistoryResponse struct {
 
 func (x *GateServiceHistoryResponse) Reset() {
 	*x = GateServiceHistoryResponse{}
-	mi := &file_machine_v1_machine_proto_msgTypes[32]
+	mi := &file_machine_v1_machine_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3302,7 +3429,7 @@ func (x *GateServiceHistoryResponse) String() string {
 func (*GateServiceHistoryResponse) ProtoMessage() {}
 
 func (x *GateServiceHistoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_machine_v1_machine_proto_msgTypes[32]
+	mi := &file_machine_v1_machine_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3315,7 +3442,7 @@ func (x *GateServiceHistoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GateServiceHistoryResponse.ProtoReflect.Descriptor instead.
 func (*GateServiceHistoryResponse) Descriptor() ([]byte, []int) {
-	return file_machine_v1_machine_proto_rawDescGZIP(), []int{32}
+	return file_machine_v1_machine_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *GateServiceHistoryResponse) GetStartTime() *timestamppb.Timestamp {
@@ -3365,7 +3492,7 @@ type WorkerRun struct {
 
 func (x *WorkerRun) Reset() {
 	*x = WorkerRun{}
-	mi := &file_machine_v1_machine_proto_msgTypes[33]
+	mi := &file_machine_v1_machine_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3377,7 +3504,7 @@ func (x *WorkerRun) String() string {
 func (*WorkerRun) ProtoMessage() {}
 
 func (x *WorkerRun) ProtoReflect() protoreflect.Message {
-	mi := &file_machine_v1_machine_proto_msgTypes[33]
+	mi := &file_machine_v1_machine_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3390,7 +3517,7 @@ func (x *WorkerRun) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerRun.ProtoReflect.Descriptor instead.
 func (*WorkerRun) Descriptor() ([]byte, []int) {
-	return file_machine_v1_machine_proto_rawDescGZIP(), []int{33}
+	return file_machine_v1_machine_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *WorkerRun) GetTaskId() string {
@@ -3486,7 +3613,7 @@ type CommandCost struct {
 
 func (x *CommandCost) Reset() {
 	*x = CommandCost{}
-	mi := &file_machine_v1_machine_proto_msgTypes[34]
+	mi := &file_machine_v1_machine_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3498,7 +3625,7 @@ func (x *CommandCost) String() string {
 func (*CommandCost) ProtoMessage() {}
 
 func (x *CommandCost) ProtoReflect() protoreflect.Message {
-	mi := &file_machine_v1_machine_proto_msgTypes[34]
+	mi := &file_machine_v1_machine_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3511,7 +3638,7 @@ func (x *CommandCost) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandCost.ProtoReflect.Descriptor instead.
 func (*CommandCost) Descriptor() ([]byte, []int) {
-	return file_machine_v1_machine_proto_rawDescGZIP(), []int{34}
+	return file_machine_v1_machine_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *CommandCost) GetId() string {
@@ -3701,7 +3828,7 @@ type CommandServiceListRequest struct {
 
 func (x *CommandServiceListRequest) Reset() {
 	*x = CommandServiceListRequest{}
-	mi := &file_machine_v1_machine_proto_msgTypes[35]
+	mi := &file_machine_v1_machine_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3713,7 +3840,7 @@ func (x *CommandServiceListRequest) String() string {
 func (*CommandServiceListRequest) ProtoMessage() {}
 
 func (x *CommandServiceListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_machine_v1_machine_proto_msgTypes[35]
+	mi := &file_machine_v1_machine_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3726,7 +3853,7 @@ func (x *CommandServiceListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandServiceListRequest.ProtoReflect.Descriptor instead.
 func (*CommandServiceListRequest) Descriptor() ([]byte, []int) {
-	return file_machine_v1_machine_proto_rawDescGZIP(), []int{35}
+	return file_machine_v1_machine_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *CommandServiceListRequest) GetProject() string {
@@ -3801,7 +3928,7 @@ type CommandServiceListResponse struct {
 
 func (x *CommandServiceListResponse) Reset() {
 	*x = CommandServiceListResponse{}
-	mi := &file_machine_v1_machine_proto_msgTypes[36]
+	mi := &file_machine_v1_machine_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3813,7 +3940,7 @@ func (x *CommandServiceListResponse) String() string {
 func (*CommandServiceListResponse) ProtoMessage() {}
 
 func (x *CommandServiceListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_machine_v1_machine_proto_msgTypes[36]
+	mi := &file_machine_v1_machine_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3826,7 +3953,7 @@ func (x *CommandServiceListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandServiceListResponse.ProtoReflect.Descriptor instead.
 func (*CommandServiceListResponse) Descriptor() ([]byte, []int) {
-	return file_machine_v1_machine_proto_rawDescGZIP(), []int{36}
+	return file_machine_v1_machine_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *CommandServiceListResponse) GetCosts() []*CommandCost {
@@ -3885,7 +4012,7 @@ type GatesSummary struct {
 
 func (x *GatesSummary) Reset() {
 	*x = GatesSummary{}
-	mi := &file_machine_v1_machine_proto_msgTypes[37]
+	mi := &file_machine_v1_machine_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3897,7 +4024,7 @@ func (x *GatesSummary) String() string {
 func (*GatesSummary) ProtoMessage() {}
 
 func (x *GatesSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_machine_v1_machine_proto_msgTypes[37]
+	mi := &file_machine_v1_machine_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3910,7 +4037,7 @@ func (x *GatesSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GatesSummary.ProtoReflect.Descriptor instead.
 func (*GatesSummary) Descriptor() ([]byte, []int) {
-	return file_machine_v1_machine_proto_rawDescGZIP(), []int{37}
+	return file_machine_v1_machine_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *GatesSummary) GetAsked() int32 {
@@ -4004,7 +4131,7 @@ type GateWaits struct {
 
 func (x *GateWaits) Reset() {
 	*x = GateWaits{}
-	mi := &file_machine_v1_machine_proto_msgTypes[38]
+	mi := &file_machine_v1_machine_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4016,7 +4143,7 @@ func (x *GateWaits) String() string {
 func (*GateWaits) ProtoMessage() {}
 
 func (x *GateWaits) ProtoReflect() protoreflect.Message {
-	mi := &file_machine_v1_machine_proto_msgTypes[38]
+	mi := &file_machine_v1_machine_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4029,7 +4156,7 @@ func (x *GateWaits) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GateWaits.ProtoReflect.Descriptor instead.
 func (*GateWaits) Descriptor() ([]byte, []int) {
-	return file_machine_v1_machine_proto_rawDescGZIP(), []int{38}
+	return file_machine_v1_machine_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *GateWaits) GetGate() string {
@@ -4127,7 +4254,7 @@ type CommandServiceRecordRequest struct {
 
 func (x *CommandServiceRecordRequest) Reset() {
 	*x = CommandServiceRecordRequest{}
-	mi := &file_machine_v1_machine_proto_msgTypes[39]
+	mi := &file_machine_v1_machine_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4139,7 +4266,7 @@ func (x *CommandServiceRecordRequest) String() string {
 func (*CommandServiceRecordRequest) ProtoMessage() {}
 
 func (x *CommandServiceRecordRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_machine_v1_machine_proto_msgTypes[39]
+	mi := &file_machine_v1_machine_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4152,7 +4279,7 @@ func (x *CommandServiceRecordRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandServiceRecordRequest.ProtoReflect.Descriptor instead.
 func (*CommandServiceRecordRequest) Descriptor() ([]byte, []int) {
-	return file_machine_v1_machine_proto_rawDescGZIP(), []int{39}
+	return file_machine_v1_machine_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *CommandServiceRecordRequest) GetTaskId() string {
@@ -4242,7 +4369,7 @@ type CommandServiceRecordResponse struct {
 
 func (x *CommandServiceRecordResponse) Reset() {
 	*x = CommandServiceRecordResponse{}
-	mi := &file_machine_v1_machine_proto_msgTypes[40]
+	mi := &file_machine_v1_machine_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4254,7 +4381,7 @@ func (x *CommandServiceRecordResponse) String() string {
 func (*CommandServiceRecordResponse) ProtoMessage() {}
 
 func (x *CommandServiceRecordResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_machine_v1_machine_proto_msgTypes[40]
+	mi := &file_machine_v1_machine_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4267,7 +4394,7 @@ func (x *CommandServiceRecordResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandServiceRecordResponse.ProtoReflect.Descriptor instead.
 func (*CommandServiceRecordResponse) Descriptor() ([]byte, []int) {
-	return file_machine_v1_machine_proto_rawDescGZIP(), []int{40}
+	return file_machine_v1_machine_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *CommandServiceRecordResponse) GetCost() *CommandCost {
@@ -4294,7 +4421,7 @@ type CommandServiceForgetRequest struct {
 
 func (x *CommandServiceForgetRequest) Reset() {
 	*x = CommandServiceForgetRequest{}
-	mi := &file_machine_v1_machine_proto_msgTypes[41]
+	mi := &file_machine_v1_machine_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4306,7 +4433,7 @@ func (x *CommandServiceForgetRequest) String() string {
 func (*CommandServiceForgetRequest) ProtoMessage() {}
 
 func (x *CommandServiceForgetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_machine_v1_machine_proto_msgTypes[41]
+	mi := &file_machine_v1_machine_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4319,7 +4446,7 @@ func (x *CommandServiceForgetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandServiceForgetRequest.ProtoReflect.Descriptor instead.
 func (*CommandServiceForgetRequest) Descriptor() ([]byte, []int) {
-	return file_machine_v1_machine_proto_rawDescGZIP(), []int{41}
+	return file_machine_v1_machine_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *CommandServiceForgetRequest) GetProject() string {
@@ -4360,7 +4487,7 @@ type CommandServiceForgetResponse struct {
 
 func (x *CommandServiceForgetResponse) Reset() {
 	*x = CommandServiceForgetResponse{}
-	mi := &file_machine_v1_machine_proto_msgTypes[42]
+	mi := &file_machine_v1_machine_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4372,7 +4499,7 @@ func (x *CommandServiceForgetResponse) String() string {
 func (*CommandServiceForgetResponse) ProtoMessage() {}
 
 func (x *CommandServiceForgetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_machine_v1_machine_proto_msgTypes[42]
+	mi := &file_machine_v1_machine_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4385,7 +4512,7 @@ func (x *CommandServiceForgetResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandServiceForgetResponse.ProtoReflect.Descriptor instead.
 func (*CommandServiceForgetResponse) Descriptor() ([]byte, []int) {
-	return file_machine_v1_machine_proto_rawDescGZIP(), []int{42}
+	return file_machine_v1_machine_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *CommandServiceForgetResponse) GetCommands() []string {
@@ -4605,7 +4732,15 @@ const file_machine_v1_machine_proto_rawDesc = "" +
 	"\x04what\x18\x02 \x01(\tB\v\xbaH\b\xc8\x01\x01r\x03\x18\xc8\x01R\x04what\x12&\n" +
 	"\tdirectory\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\x80 R\tdirectory\x12$\n" +
 	"\tagent_pid\x18\x04 \x01(\x05B\a\xbaH\x04\x1a\x02 \x00R\bagentPid\x12\x1e\n" +
-	"\x05match\x18\x05 \x01(\tB\b\xbaH\x05r\x03\x18\xe0\x03R\x05match\"_\n" +
+	"\x05match\x18\x05 \x01(\tB\b\xbaH\x05r\x03\x18\xe0\x03R\x05match\"\x97\x01\n" +
+	"\x17GateServiceShareRequest\x12;\n" +
+	"\x04name\x18\x01 \x01(\tB'\xbaH$\xc8\x01\x01r\x1f2\x1d^[A-Za-z][A-Za-z0-9_-]{0,39}$R\x04name\x12$\n" +
+	"\atask_id\x18\x02 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\x06taskId\x12\x19\n" +
+	"\x03pid\x18\x03 \x01(\x05B\a\xbaH\x04\x1a\x02 \x00R\x03pid\"`\n" +
+	"\x18GateServiceShareResponse\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
+	"\x06holder\x18\x02 \x01(\tR\x06holder\x12\x18\n" +
+	"\aalready\x18\x03 \x01(\bR\aalready\"_\n" +
 	"\x18GateServiceAdmitResponse\x12+\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x15.machine.v1.GateStateR\x05state\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xeb\x03\n" +
@@ -4801,12 +4936,13 @@ const file_machine_v1_machine_proto_rawDesc = "" +
 	"\x0eMachineService\x12^\n" +
 	"\x04Show\x12%.machine.v1.MachineServiceShowRequest\x1a&.machine.v1.MachineServiceShowResponse\"\a\xc8\xf3\x18\x01\x90\x02\x01\x12d\n" +
 	"\x06Series\x12'.machine.v1.MachineServiceSeriesRequest\x1a(.machine.v1.MachineServiceSeriesResponse\"\a\xc8\xf3\x18\x01\x90\x02\x01\x12t\n" +
-	"\vMeasureDisk\x12,.machine.v1.MachineServiceMeasureDiskRequest\x1a-.machine.v1.MachineServiceMeasureDiskResponse\"\b\xc8\xf3\x18\x01\xe0\xf3\x18\x012\xff\x02\n" +
+	"\vMeasureDisk\x12,.machine.v1.MachineServiceMeasureDiskRequest\x1a-.machine.v1.MachineServiceMeasureDiskResponse\"\b\xc8\xf3\x18\x01\xe0\xf3\x18\x012\xd9\x03\n" +
 	"\vGateService\x12W\n" +
 	"\x04Hold\x12\".machine.v1.GateServiceHoldRequest\x1a#.machine.v1.GateServiceHoldResponse\"\x04\xc8\xf3\x18\x010\x01\x12X\n" +
 	"\x04List\x12\".machine.v1.GateServiceListRequest\x1a#.machine.v1.GateServiceListResponse\"\a\xc8\xf3\x18\x01\x90\x02\x01\x12a\n" +
 	"\aHistory\x12%.machine.v1.GateServiceHistoryRequest\x1a&.machine.v1.GateServiceHistoryResponse\"\a\xc8\xf3\x18\x01\x90\x02\x01\x12Z\n" +
-	"\x05Admit\x12#.machine.v1.GateServiceAdmitRequest\x1a$.machine.v1.GateServiceAdmitResponse\"\x04\xe0\xf3\x18\x010\x012\xba\x02\n" +
+	"\x05Admit\x12#.machine.v1.GateServiceAdmitRequest\x1a$.machine.v1.GateServiceAdmitResponse\"\x04\xe0\xf3\x18\x010\x01\x12X\n" +
+	"\x05Share\x12#.machine.v1.GateServiceShareRequest\x1a$.machine.v1.GateServiceShareResponse\"\x04\xe0\xf3\x18\x012\xba\x02\n" +
 	"\x0eCommandService\x12^\n" +
 	"\x04List\x12%.machine.v1.CommandServiceListRequest\x1a&.machine.v1.CommandServiceListResponse\"\a\xc8\xf3\x18\x01\x90\x02\x01\x12a\n" +
 	"\x06Record\x12'.machine.v1.CommandServiceRecordRequest\x1a(.machine.v1.CommandServiceRecordResponse\"\x04\xc8\xf3\x18\x02\x12e\n" +
@@ -4828,7 +4964,7 @@ func file_machine_v1_machine_proto_rawDescGZIP() []byte {
 }
 
 var file_machine_v1_machine_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_machine_v1_machine_proto_msgTypes = make([]protoimpl.MessageInfo, 43)
+var file_machine_v1_machine_proto_msgTypes = make([]protoimpl.MessageInfo, 45)
 var file_machine_v1_machine_proto_goTypes = []any{
 	(DiskFreeingPart)(0),                      // 0: machine.v1.DiskFreeingPart
 	(DiskFreeingReason)(0),                    // 1: machine.v1.DiskFreeingReason
@@ -4859,119 +4995,123 @@ var file_machine_v1_machine_proto_goTypes = []any{
 	(*GateInterval)(nil),                      // 26: machine.v1.GateInterval
 	(*CommandRun)(nil),                        // 27: machine.v1.CommandRun
 	(*GateServiceAdmitRequest)(nil),           // 28: machine.v1.GateServiceAdmitRequest
-	(*GateServiceAdmitResponse)(nil),          // 29: machine.v1.GateServiceAdmitResponse
-	(*Gate)(nil),                              // 30: machine.v1.Gate
-	(*GateSharer)(nil),                        // 31: machine.v1.GateSharer
-	(*GateWaiter)(nil),                        // 32: machine.v1.GateWaiter
-	(*GateServiceHoldRequest)(nil),            // 33: machine.v1.GateServiceHoldRequest
-	(*GateServiceHoldResponse)(nil),           // 34: machine.v1.GateServiceHoldResponse
-	(*GateServiceListRequest)(nil),            // 35: machine.v1.GateServiceListRequest
-	(*GateServiceListResponse)(nil),           // 36: machine.v1.GateServiceListResponse
-	(*GateServiceHistoryRequest)(nil),         // 37: machine.v1.GateServiceHistoryRequest
-	(*GateServiceHistoryResponse)(nil),        // 38: machine.v1.GateServiceHistoryResponse
-	(*WorkerRun)(nil),                         // 39: machine.v1.WorkerRun
-	(*CommandCost)(nil),                       // 40: machine.v1.CommandCost
-	(*CommandServiceListRequest)(nil),         // 41: machine.v1.CommandServiceListRequest
-	(*CommandServiceListResponse)(nil),        // 42: machine.v1.CommandServiceListResponse
-	(*GatesSummary)(nil),                      // 43: machine.v1.GatesSummary
-	(*GateWaits)(nil),                         // 44: machine.v1.GateWaits
-	(*CommandServiceRecordRequest)(nil),       // 45: machine.v1.CommandServiceRecordRequest
-	(*CommandServiceRecordResponse)(nil),      // 46: machine.v1.CommandServiceRecordResponse
-	(*CommandServiceForgetRequest)(nil),       // 47: machine.v1.CommandServiceForgetRequest
-	(*CommandServiceForgetResponse)(nil),      // 48: machine.v1.CommandServiceForgetResponse
-	(*timestamppb.Timestamp)(nil),             // 49: google.protobuf.Timestamp
-	(v1.LoadNotch)(0),                         // 50: djinn.v1.LoadNotch
-	(*v11.Resources)(nil),                     // 51: plan.v1.Resources
-	(v11.Provider)(0),                         // 52: plan.v1.Provider
-	(v11.TaskKind)(0),                         // 53: plan.v1.TaskKind
+	(*GateServiceShareRequest)(nil),           // 29: machine.v1.GateServiceShareRequest
+	(*GateServiceShareResponse)(nil),          // 30: machine.v1.GateServiceShareResponse
+	(*GateServiceAdmitResponse)(nil),          // 31: machine.v1.GateServiceAdmitResponse
+	(*Gate)(nil),                              // 32: machine.v1.Gate
+	(*GateSharer)(nil),                        // 33: machine.v1.GateSharer
+	(*GateWaiter)(nil),                        // 34: machine.v1.GateWaiter
+	(*GateServiceHoldRequest)(nil),            // 35: machine.v1.GateServiceHoldRequest
+	(*GateServiceHoldResponse)(nil),           // 36: machine.v1.GateServiceHoldResponse
+	(*GateServiceListRequest)(nil),            // 37: machine.v1.GateServiceListRequest
+	(*GateServiceListResponse)(nil),           // 38: machine.v1.GateServiceListResponse
+	(*GateServiceHistoryRequest)(nil),         // 39: machine.v1.GateServiceHistoryRequest
+	(*GateServiceHistoryResponse)(nil),        // 40: machine.v1.GateServiceHistoryResponse
+	(*WorkerRun)(nil),                         // 41: machine.v1.WorkerRun
+	(*CommandCost)(nil),                       // 42: machine.v1.CommandCost
+	(*CommandServiceListRequest)(nil),         // 43: machine.v1.CommandServiceListRequest
+	(*CommandServiceListResponse)(nil),        // 44: machine.v1.CommandServiceListResponse
+	(*GatesSummary)(nil),                      // 45: machine.v1.GatesSummary
+	(*GateWaits)(nil),                         // 46: machine.v1.GateWaits
+	(*CommandServiceRecordRequest)(nil),       // 47: machine.v1.CommandServiceRecordRequest
+	(*CommandServiceRecordResponse)(nil),      // 48: machine.v1.CommandServiceRecordResponse
+	(*CommandServiceForgetRequest)(nil),       // 49: machine.v1.CommandServiceForgetRequest
+	(*CommandServiceForgetResponse)(nil),      // 50: machine.v1.CommandServiceForgetResponse
+	(*timestamppb.Timestamp)(nil),             // 51: google.protobuf.Timestamp
+	(v1.LoadNotch)(0),                         // 52: djinn.v1.LoadNotch
+	(*v11.Resources)(nil),                     // 53: plan.v1.Resources
+	(v11.Provider)(0),                         // 54: plan.v1.Provider
+	(v11.TaskKind)(0),                         // 55: plan.v1.TaskKind
 }
 var file_machine_v1_machine_proto_depIdxs = []int32{
 	6,  // 0: machine.v1.Machine.cpu_pressure:type_name -> machine.v1.Pressure
 	6,  // 1: machine.v1.Machine.memory_pressure:type_name -> machine.v1.Pressure
-	49, // 2: machine.v1.Machine.read_time:type_name -> google.protobuf.Timestamp
+	51, // 2: machine.v1.Machine.read_time:type_name -> google.protobuf.Timestamp
 	9,  // 3: machine.v1.Machine.disk:type_name -> machine.v1.Disk
 	15, // 4: machine.v1.Machine.gpus:type_name -> machine.v1.Gpu
 	8,  // 5: machine.v1.Machine.worker_uses:type_name -> machine.v1.WorkerUse
-	50, // 6: machine.v1.Machine.load:type_name -> djinn.v1.LoadNotch
-	49, // 7: machine.v1.Machine.network_down_since:type_name -> google.protobuf.Timestamp
-	51, // 8: machine.v1.WorkerUse.resources:type_name -> plan.v1.Resources
+	52, // 6: machine.v1.Machine.load:type_name -> djinn.v1.LoadNotch
+	51, // 7: machine.v1.Machine.network_down_since:type_name -> google.protobuf.Timestamp
+	53, // 8: machine.v1.WorkerUse.resources:type_name -> plan.v1.Resources
 	13, // 9: machine.v1.Disk.folders:type_name -> machine.v1.DiskFolder
 	14, // 10: machine.v1.Disk.items:type_name -> machine.v1.DiskItem
-	49, // 11: machine.v1.Disk.measure_time:type_name -> google.protobuf.Timestamp
+	51, // 11: machine.v1.Disk.measure_time:type_name -> google.protobuf.Timestamp
 	10, // 12: machine.v1.Disk.freeing:type_name -> machine.v1.DiskFreeing
-	49, // 13: machine.v1.DiskFreeing.start_time:type_name -> google.protobuf.Timestamp
-	49, // 14: machine.v1.DiskFreeing.end_time:type_name -> google.protobuf.Timestamp
+	51, // 13: machine.v1.DiskFreeing.start_time:type_name -> google.protobuf.Timestamp
+	51, // 14: machine.v1.DiskFreeing.end_time:type_name -> google.protobuf.Timestamp
 	11, // 15: machine.v1.DiskFreeing.azimas:type_name -> machine.v1.DiskFreeingAzima
 	12, // 16: machine.v1.DiskFreeingAzima.kept_items:type_name -> machine.v1.DiskFreeingKept
 	0,  // 17: machine.v1.DiskFreeingKept.part:type_name -> machine.v1.DiskFreeingPart
 	1,  // 18: machine.v1.DiskFreeingKept.reason:type_name -> machine.v1.DiskFreeingReason
-	49, // 19: machine.v1.DiskFolder.measure_time:type_name -> google.protobuf.Timestamp
+	51, // 19: machine.v1.DiskFolder.measure_time:type_name -> google.protobuf.Timestamp
 	2,  // 20: machine.v1.DiskItem.risk:type_name -> machine.v1.DiskRisk
 	7,  // 21: machine.v1.MachineServiceShowResponse.machine:type_name -> machine.v1.Machine
-	49, // 22: machine.v1.MachineServiceSeriesRequest.since:type_name -> google.protobuf.Timestamp
+	51, // 22: machine.v1.MachineServiceSeriesRequest.since:type_name -> google.protobuf.Timestamp
 	22, // 23: machine.v1.MachineServiceSeriesResponse.machine:type_name -> machine.v1.MachineSeries
 	24, // 24: machine.v1.MachineServiceSeriesResponse.workers:type_name -> machine.v1.WorkerSeries
 	26, // 25: machine.v1.MachineServiceSeriesResponse.gates:type_name -> machine.v1.GateInterval
 	9,  // 26: machine.v1.MachineServiceSeriesResponse.disk:type_name -> machine.v1.Disk
 	23, // 27: machine.v1.MachineSeries.points:type_name -> machine.v1.MachinePoint
-	49, // 28: machine.v1.MachinePoint.time:type_name -> google.protobuf.Timestamp
-	52, // 29: machine.v1.WorkerSeries.provider:type_name -> plan.v1.Provider
+	51, // 28: machine.v1.MachinePoint.time:type_name -> google.protobuf.Timestamp
+	54, // 29: machine.v1.WorkerSeries.provider:type_name -> plan.v1.Provider
 	25, // 30: machine.v1.WorkerSeries.points:type_name -> machine.v1.WorkerPoint
 	26, // 31: machine.v1.WorkerSeries.gates:type_name -> machine.v1.GateInterval
-	49, // 32: machine.v1.WorkerPoint.time:type_name -> google.protobuf.Timestamp
-	49, // 33: machine.v1.GateInterval.asked_time:type_name -> google.protobuf.Timestamp
-	49, // 34: machine.v1.GateInterval.grant_time:type_name -> google.protobuf.Timestamp
-	49, // 35: machine.v1.GateInterval.release_time:type_name -> google.protobuf.Timestamp
+	51, // 32: machine.v1.WorkerPoint.time:type_name -> google.protobuf.Timestamp
+	51, // 33: machine.v1.GateInterval.asked_time:type_name -> google.protobuf.Timestamp
+	51, // 34: machine.v1.GateInterval.grant_time:type_name -> google.protobuf.Timestamp
+	51, // 35: machine.v1.GateInterval.release_time:type_name -> google.protobuf.Timestamp
 	3,  // 36: machine.v1.GateInterval.mode:type_name -> machine.v1.GateMode
 	4,  // 37: machine.v1.GateInterval.wait_cause:type_name -> machine.v1.GateWaitCause
-	53, // 38: machine.v1.GateInterval.task_kind:type_name -> plan.v1.TaskKind
-	49, // 39: machine.v1.CommandRun.time:type_name -> google.protobuf.Timestamp
+	55, // 38: machine.v1.GateInterval.task_kind:type_name -> plan.v1.TaskKind
+	51, // 39: machine.v1.CommandRun.time:type_name -> google.protobuf.Timestamp
 	5,  // 40: machine.v1.GateServiceAdmitResponse.state:type_name -> machine.v1.GateState
-	49, // 41: machine.v1.Gate.since:type_name -> google.protobuf.Timestamp
-	51, // 42: machine.v1.Gate.resources:type_name -> plan.v1.Resources
-	49, // 43: machine.v1.Gate.expire_time:type_name -> google.protobuf.Timestamp
-	31, // 44: machine.v1.Gate.sharers:type_name -> machine.v1.GateSharer
-	32, // 45: machine.v1.Gate.waiters:type_name -> machine.v1.GateWaiter
+	51, // 41: machine.v1.Gate.since:type_name -> google.protobuf.Timestamp
+	53, // 42: machine.v1.Gate.resources:type_name -> plan.v1.Resources
+	51, // 43: machine.v1.Gate.expire_time:type_name -> google.protobuf.Timestamp
+	33, // 44: machine.v1.Gate.sharers:type_name -> machine.v1.GateSharer
+	34, // 45: machine.v1.Gate.waiters:type_name -> machine.v1.GateWaiter
 	5,  // 46: machine.v1.GateServiceHoldResponse.state:type_name -> machine.v1.GateState
-	30, // 47: machine.v1.GateServiceListResponse.gates:type_name -> machine.v1.Gate
-	49, // 48: machine.v1.GateServiceHistoryRequest.after_time:type_name -> google.protobuf.Timestamp
-	49, // 49: machine.v1.GateServiceHistoryResponse.start_time:type_name -> google.protobuf.Timestamp
-	49, // 50: machine.v1.GateServiceHistoryResponse.read_time:type_name -> google.protobuf.Timestamp
+	32, // 47: machine.v1.GateServiceListResponse.gates:type_name -> machine.v1.Gate
+	51, // 48: machine.v1.GateServiceHistoryRequest.after_time:type_name -> google.protobuf.Timestamp
+	51, // 49: machine.v1.GateServiceHistoryResponse.start_time:type_name -> google.protobuf.Timestamp
+	51, // 50: machine.v1.GateServiceHistoryResponse.read_time:type_name -> google.protobuf.Timestamp
 	26, // 51: machine.v1.GateServiceHistoryResponse.intervals:type_name -> machine.v1.GateInterval
-	39, // 52: machine.v1.GateServiceHistoryResponse.runs:type_name -> machine.v1.WorkerRun
-	53, // 53: machine.v1.WorkerRun.kind:type_name -> plan.v1.TaskKind
-	49, // 54: machine.v1.WorkerRun.start_time:type_name -> google.protobuf.Timestamp
-	49, // 55: machine.v1.WorkerRun.end_time:type_name -> google.protobuf.Timestamp
-	49, // 56: machine.v1.CommandCost.last_time:type_name -> google.protobuf.Timestamp
+	41, // 52: machine.v1.GateServiceHistoryResponse.runs:type_name -> machine.v1.WorkerRun
+	55, // 53: machine.v1.WorkerRun.kind:type_name -> plan.v1.TaskKind
+	51, // 54: machine.v1.WorkerRun.start_time:type_name -> google.protobuf.Timestamp
+	51, // 55: machine.v1.WorkerRun.end_time:type_name -> google.protobuf.Timestamp
+	51, // 56: machine.v1.CommandCost.last_time:type_name -> google.protobuf.Timestamp
 	27, // 57: machine.v1.CommandCost.recent_runs:type_name -> machine.v1.CommandRun
-	40, // 58: machine.v1.CommandServiceListResponse.costs:type_name -> machine.v1.CommandCost
-	43, // 59: machine.v1.CommandServiceListResponse.summary:type_name -> machine.v1.GatesSummary
-	40, // 60: machine.v1.GatesSummary.peak:type_name -> machine.v1.CommandCost
-	44, // 61: machine.v1.GatesSummary.gates:type_name -> machine.v1.GateWaits
+	42, // 58: machine.v1.CommandServiceListResponse.costs:type_name -> machine.v1.CommandCost
+	45, // 59: machine.v1.CommandServiceListResponse.summary:type_name -> machine.v1.GatesSummary
+	42, // 60: machine.v1.GatesSummary.peak:type_name -> machine.v1.CommandCost
+	46, // 61: machine.v1.GatesSummary.gates:type_name -> machine.v1.GateWaits
 	27, // 62: machine.v1.GateWaits.last:type_name -> machine.v1.CommandRun
-	40, // 63: machine.v1.CommandServiceRecordResponse.cost:type_name -> machine.v1.CommandCost
+	42, // 63: machine.v1.CommandServiceRecordResponse.cost:type_name -> machine.v1.CommandCost
 	16, // 64: machine.v1.MachineService.Show:input_type -> machine.v1.MachineServiceShowRequest
 	18, // 65: machine.v1.MachineService.Series:input_type -> machine.v1.MachineServiceSeriesRequest
 	20, // 66: machine.v1.MachineService.MeasureDisk:input_type -> machine.v1.MachineServiceMeasureDiskRequest
-	33, // 67: machine.v1.GateService.Hold:input_type -> machine.v1.GateServiceHoldRequest
-	35, // 68: machine.v1.GateService.List:input_type -> machine.v1.GateServiceListRequest
-	37, // 69: machine.v1.GateService.History:input_type -> machine.v1.GateServiceHistoryRequest
+	35, // 67: machine.v1.GateService.Hold:input_type -> machine.v1.GateServiceHoldRequest
+	37, // 68: machine.v1.GateService.List:input_type -> machine.v1.GateServiceListRequest
+	39, // 69: machine.v1.GateService.History:input_type -> machine.v1.GateServiceHistoryRequest
 	28, // 70: machine.v1.GateService.Admit:input_type -> machine.v1.GateServiceAdmitRequest
-	41, // 71: machine.v1.CommandService.List:input_type -> machine.v1.CommandServiceListRequest
-	45, // 72: machine.v1.CommandService.Record:input_type -> machine.v1.CommandServiceRecordRequest
-	47, // 73: machine.v1.CommandService.Forget:input_type -> machine.v1.CommandServiceForgetRequest
-	17, // 74: machine.v1.MachineService.Show:output_type -> machine.v1.MachineServiceShowResponse
-	19, // 75: machine.v1.MachineService.Series:output_type -> machine.v1.MachineServiceSeriesResponse
-	21, // 76: machine.v1.MachineService.MeasureDisk:output_type -> machine.v1.MachineServiceMeasureDiskResponse
-	34, // 77: machine.v1.GateService.Hold:output_type -> machine.v1.GateServiceHoldResponse
-	36, // 78: machine.v1.GateService.List:output_type -> machine.v1.GateServiceListResponse
-	38, // 79: machine.v1.GateService.History:output_type -> machine.v1.GateServiceHistoryResponse
-	29, // 80: machine.v1.GateService.Admit:output_type -> machine.v1.GateServiceAdmitResponse
-	42, // 81: machine.v1.CommandService.List:output_type -> machine.v1.CommandServiceListResponse
-	46, // 82: machine.v1.CommandService.Record:output_type -> machine.v1.CommandServiceRecordResponse
-	48, // 83: machine.v1.CommandService.Forget:output_type -> machine.v1.CommandServiceForgetResponse
-	74, // [74:84] is the sub-list for method output_type
-	64, // [64:74] is the sub-list for method input_type
+	29, // 71: machine.v1.GateService.Share:input_type -> machine.v1.GateServiceShareRequest
+	43, // 72: machine.v1.CommandService.List:input_type -> machine.v1.CommandServiceListRequest
+	47, // 73: machine.v1.CommandService.Record:input_type -> machine.v1.CommandServiceRecordRequest
+	49, // 74: machine.v1.CommandService.Forget:input_type -> machine.v1.CommandServiceForgetRequest
+	17, // 75: machine.v1.MachineService.Show:output_type -> machine.v1.MachineServiceShowResponse
+	19, // 76: machine.v1.MachineService.Series:output_type -> machine.v1.MachineServiceSeriesResponse
+	21, // 77: machine.v1.MachineService.MeasureDisk:output_type -> machine.v1.MachineServiceMeasureDiskResponse
+	36, // 78: machine.v1.GateService.Hold:output_type -> machine.v1.GateServiceHoldResponse
+	38, // 79: machine.v1.GateService.List:output_type -> machine.v1.GateServiceListResponse
+	40, // 80: machine.v1.GateService.History:output_type -> machine.v1.GateServiceHistoryResponse
+	31, // 81: machine.v1.GateService.Admit:output_type -> machine.v1.GateServiceAdmitResponse
+	30, // 82: machine.v1.GateService.Share:output_type -> machine.v1.GateServiceShareResponse
+	44, // 83: machine.v1.CommandService.List:output_type -> machine.v1.CommandServiceListResponse
+	48, // 84: machine.v1.CommandService.Record:output_type -> machine.v1.CommandServiceRecordResponse
+	50, // 85: machine.v1.CommandService.Forget:output_type -> machine.v1.CommandServiceForgetResponse
+	75, // [75:86] is the sub-list for method output_type
+	64, // [64:75] is the sub-list for method input_type
 	64, // [64:64] is the sub-list for extension type_name
 	64, // [64:64] is the sub-list for extension extendee
 	0,  // [0:64] is the sub-list for field type_name
@@ -4989,7 +5129,7 @@ func file_machine_v1_machine_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_machine_v1_machine_proto_rawDesc), len(file_machine_v1_machine_proto_rawDesc)),
 			NumEnums:      6,
-			NumMessages:   43,
+			NumMessages:   45,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

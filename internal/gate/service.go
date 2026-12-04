@@ -116,6 +116,22 @@ func (s *service) Admit(
 	})
 }
 
+// Share makes the hold of a gate alone that the caller runs under shared, keeping its place (Gates.Share): a worker's
+// own task's only. One that the caller does not run under is refused, a failed precondition saying why.
+func (s *service) Share(
+	ctx context.Context, req *connect.Request[machinev1.GateServiceShareRequest],
+) (*connect.Response[machinev1.GateServiceShareResponse], error) {
+	taskID, err := ownTask(ctx, req.Msg.GetTaskId())
+	if err != nil {
+		return nil, err
+	}
+	name, holder, already, err := s.g.Share(ctx, taskID, req.Msg.GetName(), int(req.Msg.GetPid()))
+	if err != nil {
+		return nil, status(err)
+	}
+	return connect.NewResponse(&machinev1.GateServiceShareResponse{Name: name, Holder: holder, Already: already}), nil
+}
+
 // status is the Connect error of a request the gates did not grant: a request refused rather than wait for its own
 // task is a failed precondition, its reason the message the caller prints (djinn gate run) or denies the command with
 // (djinn gate hook).

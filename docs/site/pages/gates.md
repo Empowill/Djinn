@@ -227,6 +227,13 @@ docker compose star up. No regular expression and no shell: nothing runs. 32 pat
   its memory, the turn of the heavy commands and Djinn's merges first hold all the same.
 - **The worker reads which gate.** The reason it waits names the gate, its project and its file: stack (dolmen,
   .agents/djinn.yaml) held by W81.
+- **Set it up alone, then share it.** A script that rebuilds the stack, then only reads it (a recette: build, seed,
+  then its tests) runs under djinn gate run stack and holds it alone; once the stack is ready, it calls djinn gate
+  share stack. The gate is not given back: it becomes shared and keeps its place. The commands that share it pass at
+  once, even past one that waits to hold it alone, which stays behind it until the script ends: another recette never
+  rebuilds the stack under the tests. Djinn finds the hold by the processes: djinn gate run's must run the one that
+  calls djinn gate share. It exits 0 once the gate is shared, or when it was already; 1, saying why, when no hold of
+  the gate alone runs it: the gate held by another command, held shared from the start, or not held.
 - **A mistake costs one gate.** A gate that is not valid is left out on its own, and the project's view says which and
   why; the other gates and the containers apply. A field Djinn does not know is ignored and said. A pattern of one word
   is kept, and said: it takes every command of that program.
