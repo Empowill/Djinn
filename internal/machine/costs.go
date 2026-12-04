@@ -1,6 +1,7 @@
 package machine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"math"
@@ -235,6 +236,36 @@ func byHead(all []*machinev1.CommandCost, key string) (Cost, int) {
 	}, len(peaks)
 }
 
+// byParts is what a command of several commands (a ; b, a && b, a | b) costs when it was never measured as a whole:
+// its heaviest part's, the part's own measured cost, else what the others of its head cost (byHead), the part's head,
+// else its key, in Head. The parts come from command itself, not its key, which a long chain cuts before its last
+// parts. Zero when command is one command, or none of its parts has a cost: the gates admitted a chain ending in a jest
+// measured at 9 GiB at no cost (W1271, Q756 A).
+func byParts(all []*machinev1.CommandCost, command, dir string) Cost {
+	parts := keyParts(command, []string{dir}, 0)
+	if len(parts) < 2 {
+		return Cost{}
+	}
+	var out Cost
+	for _, p := range parts {
+		words := make([]string, len(p.words))
+		for i, w := range p.words {
+			words[i] = quote(w)
+		}
+		key := cut(strings.Join(words, " "))
+		var c Cost
+		if found := find(all, key); found.GetRuns() > 0 {
+			c = Cost{Peak: Peak(found), CPU: time.Duration(max(found.GetCpuSeconds(), found.GetLastCpuSeconds()) * float64(time.Second))}
+		} else {
+			c, _ = byHead(all, key)
+		}
+		if c.Peak > out.Peak || c.Peak == out.Peak && c.CPU > out.CPU {
+			out = Cost{Peak: c.Peak, CPU: c.CPU, Head: cmp.Or(Head(key), key)}
+		}
+	}
+	return out
+}
+
 // Peaks reads what each command was measured to cost, for the gates.
 type Peaks struct{ db *store.Store }
 
@@ -243,8 +274,8 @@ func NewPeaks(db *store.Store) *Peaks { return &Peaks{db: db} }
 
 // Cost is what a command was measured to cost: its peak memory, in bytes (Peak), and its CPU time, user and system,
 // the higher of its mean and its last run's; how long it usually holds its gate, the 95th percentile of its last runs.
-// A command never measured is given the cost of the others of its head in its project (Head), their median: Head
-// then names it, and Held is zero.
+// A command never measured is given the cost of the others of its head in its project (Head), their median; a command
+// of several commands, its heaviest part's (byParts): Head then names what it borrows from, and Held is zero.
 type Cost struct {
 	Peak uint64
 	CPU  time.Duration
@@ -253,8 +284,8 @@ type Cost struct {
 }
 
 // Cost is what the command was measured to cost in its project: the task's, else the one holding dir, found by its key
-// (Key); never measured, what the others of its head cost. It is zero when neither was measured, or outside any
-// project.
+// (Key); never measured, what the others of its head cost, or for a command of several commands what its heaviest part
+// costs. It is zero when none of them was measured, or outside any project.
 func (p *Peaks) Cost(ctx context.Context, taskID, dir, command string) Cost {
 	c := &costs{db: p.db}
 	projectID, err := c.project(ctx, taskID, dir)
@@ -268,8 +299,10 @@ func (p *Peaks) Cost(ctx context.Context, taskID, dir, command string) Cost {
 	key := Key(command, dir)
 	found := find(all, key)
 	if found.GetRuns() == 0 {
-		guess, _ := byHead(all, key)
-		return guess
+		if guess, _ := byHead(all, key); guess != (Cost{}) {
+			return guess
+		}
+		return byParts(all, command, dir)
 	}
 	cpu := max(found.GetCpuSeconds(), found.GetLastCpuSeconds())
 	return Cost{

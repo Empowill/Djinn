@@ -815,8 +815,11 @@ command that runs it is left out, and the commands after its body stay (W82: the
 `python3 -` kept the peaks of whatever followed). A command that only reads or edits, `cat <<'EOF' > notes.md`
 among them, needs no admission; a substitution in a here-document whose delimiter is not quoted does. A command never measured is given the median cost of the others of
 its head in its project (`go test`, `go tool task lint`, `npm run build`, `npx playwright test`), else none. A key of
-several commands (`gofmt -l . ; go build`, `mv a b && pnpm build`) or of a light program (`sed -i`, `cat`, `mv`) has no
-head: it neither lends its cost nor borrows one (W139). A cost
+a light program (`sed -i`, `cat`, `mv`) has no head: it neither lends its cost nor borrows one (W139). A key of several
+commands (`gofmt -l . ; go build`, `mv a b && pnpm build`) has no head either and lends its cost to none, but never
+measured as a whole it borrows its heaviest part's cost: the part's own, else its head's, the parts read from the
+command, not its key, which a long chain cuts (W1271: a chain ending in a jest measured at 9 GiB was admitted at no
+cost). A cost
 kept under a command from before the keys were normalized is found too, and takes its key once counted again.
 
 A gate or an admission is never taken back from a holder that lives: it goes back when its holder gives it, its
