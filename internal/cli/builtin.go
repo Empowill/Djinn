@@ -204,7 +204,10 @@ Djinn takes it back after an hour, the command going on. A command measured heav
 minute of CPU time) also waits while another task's heavy command runs, whatever its gate. On a gate the project
 declares (djinn.yaml), the command holds it alone or shares it as the gate's patterns say; one no pattern names, a
 script for instance, holds it alone: Djinn sees the script, not what it runs. --beside says the command only reads what
-the gate guards, and may share it; an alone pattern that names the command wins over it.`,
+the gate guards, and may share it; an alone pattern that names the command wins over it. A task never waits for
+itself: a request that would wait for a gate its own task holds, directly or behind another task's request, runs
+under that hold when it is the same gate or when that hold runs it; otherwise it is refused at once (exit 1), saying
+the gate held, the command that holds it and what to do.`,
 	Args: []Param{
 		{Name: "<name>", Type: "string", Help: "The gate: codegen, stack, e2e, paid, or any other."},
 		{Name: "<command>", Type: "string", Help: "The command to run, after --, then its arguments."},
