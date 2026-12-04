@@ -74,14 +74,9 @@ async function watch(page: Page, text: string) {
   }, text);
 }
 
+// seen reads what watch recorded; it records nothing itself, or a release it missed would pass as one.
 const seen = (page: Page) =>
-  page.evaluate(() => {
-    const s = (window as unknown as { seen: Seen }).seen;
-    if (s && s.pressed?.length && s.released === undefined) {
-      s.released = performance.now();
-    }
-    return s;
-  });
+  page.evaluate(() => (window as unknown as { seen: Seen }).seen);
 
 test("a gesture presses its button and the card answers back; reduced motion flashes still", async ({
   page,
@@ -136,6 +131,8 @@ test("a gesture presses its button and the card answers back; reduced motion fla
     await oil.focus();
     await page.keyboard.press("Control+Enter");
     await expect(oil).not.toBeVisible();
+    // The card may still be in the page, fading: its release is recorded once its button comes up or it leaves.
+    await expect.poll(async () => (await seen(page)).released).toBeDefined();
     const rub = await seen(page);
     expect(rub.gesture).toBe("rub");
     expect(rub.glow).toBe("question-glow");

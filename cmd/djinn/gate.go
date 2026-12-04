@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"buf.build/go/protovalidate"
 	"connectrpc.com/connect"
 
 	machinev1 "github.com/empowill/djinn/gen/go/machine/v1"
@@ -117,6 +118,13 @@ func runGateShare(args []string, stdout, stderr io.Writer) int {
 		cli.GateShare.WriteHelp(stderr)
 		return 2
 	}
+	// A wrong name or task is a wrong argument, said before any djinn is reached: a refusal is the djinn's answer.
+	req := &machinev1.GateServiceShareRequest{Name: name, TaskId: taskID, Pid: int32(os.Getpid())}
+	if err := protovalidate.Validate(req); err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		cli.GateShare.WriteHelp(stderr)
+		return 2
+	}
 	client, base, err := dialDjinn(addr)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
@@ -124,9 +132,7 @@ func runGateShare(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	res, err := machinev1connect.NewGateServiceClient(client, base).Share(ctx, connect.NewRequest(&machinev1.GateServiceShareRequest{
-		Name: name, TaskId: taskID, Pid: int32(os.Getpid()),
-	}))
+	res, err := machinev1connect.NewGateServiceClient(client, base).Share(ctx, connect.NewRequest(req))
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", gateShareError(err))
 		return 1

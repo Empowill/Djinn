@@ -232,8 +232,9 @@ docker compose star up. No regular expression and no shell: nothing runs. 32 pat
   share stack. The gate is not given back: it becomes shared and keeps its place. The commands that share it pass at
   once, even past one that waits to hold it alone, which stays behind it until the script ends: another recette never
   rebuilds the stack under the tests. Djinn finds the hold by the processes: djinn gate run's must run the one that
-  calls djinn gate share. It exits 0 once the gate is shared, or when it was already; 1, saying why, when no hold of
-  the gate alone runs it: the gate held by another command, held shared from the start, or not held.
+  calls djinn gate share, as the system names it, not as the call claims; of two holds that run it, the nearest. It
+  exits 0 once the gate is shared, or when it was already; 1, saying why, when no hold of the gate alone runs it: the
+  gate held by another command, held shared from the start, or not held; 2 on a wrong name or task.
 - **A mistake costs one gate.** A gate that is not valid is left out on its own, and the project's view says which and
   why; the other gates and the containers apply. A field Djinn does not know is ignored and said. A pattern of one word
   is kept, and said: it takes every command of that program.
