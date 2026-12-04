@@ -2,6 +2,7 @@ package gate
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
@@ -11,8 +12,10 @@ import (
 
 	"connectrpc.com/connect"
 
+	djinnv1 "github.com/empowill/djinn/gen/go/djinn/v1"
 	machinev1 "github.com/empowill/djinn/gen/go/machine/v1"
 	"github.com/empowill/djinn/internal/machine"
+	djinnserver "github.com/empowill/djinn/internal/server"
 )
 
 // TestShare: dolmen's recette (L126, Q788 B) holds the stack alone while it rebuilds it, then its script calls djinn
@@ -168,5 +171,124 @@ func TestShareService(t *testing.T) {
 	}
 	if st := g.List(); len(st) != 1 || len(st[0].Sharers) != 1 || st[0].Holder != "a holder outside any task" {
 		t.Errorf("gates: %+v", st)
+	}
+}
+
+// TestShareNearestHold (PR #57, Greptile): outside a task, a command holds stack in project A and runs one that holds
+// stack in project B; djinn gate share stack, called within the second, shares B's hold, the nearest ancestor's, and
+// never A's, whatever order the holds are read in.
+func TestShareNearestHold(t *testing.T) {
+	t.Parallel()
+	const outer, inner, script = 4100, 4200, 4300 // A's djinn gate run runs B's, which runs the script.
+	// The holds sit in a map: read in another order each time.
+	for i := range 20 {
+		g := New(calm(), peaks{}, nil)
+		g.tick = 10 * time.Millisecond
+		g.within = func(pid, ancestor int) bool {
+			return pid == ancestor || ancestor == outer && (pid == inner || pid == script) || ancestor == inner && pid == script
+		}
+		g.Declare(func(_, dir string) Declared {
+			return Declared{Project: dir, File: ".agents/djinn.yaml", Gates: []*djinnv1.ProjectGate{{Name: "stack"}}}
+		})
+		a, err := g.Take(t.Context(), Request{Name: "stack", Dir: "a", What: "bash outer.sh", PID: outer}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := g.Take(t.Context(), Request{Name: "stack", Dir: "b", What: "bash inner.sh", PID: inner}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		full, _, _, err := g.Share(t.Context(), "", "stack", script)
+		if err != nil || full != "stack@b" {
+			t.Fatalf("pass %d: Share = %q, %v; want stack@b", i, full, err)
+		}
+		for _, st := range g.List() {
+			if shared := len(st.Sharers) > 0; shared != (st.Name == "stack@b") {
+				t.Fatalf("pass %d: %s shared %v", i, st.Name, shared)
+			}
+		}
+		b.Give()
+		a.Give()
+	}
+}
+
+// worksHeld is a task list whose Works asks the gates what the task holds, as the harness asks Held under its own
+// lock (lowestWorkTask) and takes that lock in Works: the gates must not call Works with their lock held.
+type worksHeld struct {
+	*tasks
+	g *Gates
+}
+
+func (w *worksHeld) Works(id string) bool {
+	_ = w.g.Held(id)
+	return w.tasks.Works(id)
+}
+
+// TestShareWorksOutsideLock (PR #57, Greptile): Share reads whether the hold's task runs without the gates' lock, or a
+// scheduler pass asking what a task holds, its own lock taken, and the share would wait for each other forever.
+func TestShareWorksOutsideLock(t *testing.T) {
+	t.Parallel()
+	const script = 4242
+	f := &tasks{rank: map[string]int{"W1": 0}, works: map[string]bool{"W1": true}}
+	w := &worksHeld{tasks: f}
+	g := New(calm(), peaks{}, w)
+	w.g = g
+	g.tick = 10 * time.Millisecond
+	g.within = func(pid, ancestor int) bool { return pid == script && ancestor == os.Getpid() }
+	dolmenStack(g)
+	give := await(t, func() <-chan func() {
+		c, _ := ask(t, g, Request{Name: "stack", TaskID: "W1", What: "bash recette.sh", PID: os.Getpid()})
+		return c
+	}(), "W1's recette")
+
+	done := make(chan error, 1)
+	go func() {
+		_, _, _, err := g.Share(t.Context(), "W1", "stack", script)
+		done <- err
+	}()
+	if err := await(t, done, "end of the share: it waits for its own lock"); err != nil {
+		t.Fatal(err)
+	}
+	give() // Not deferred: a share that never ends keeps the lock, and give would wait for it too.
+}
+
+// TestShareServicePeer (PR #57, Greptile): the service takes the caller for the process at the other end of the
+// socket, not the pid the request claims: a process the hold does not run cannot share it by naming one it does, and
+// the one it runs can, whatever pid it claims.
+func TestShareServicePeer(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("the process tree is read from /proc here; machine.Within is tested on each system")
+	}
+	g := New(calm(), peaks{}, nil)
+	g.tick = 10 * time.Millisecond
+	s := &service{g: g}
+	hold, err := g.Take(t.Context(), Request{Name: "codegen", PID: os.Getpid()}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hold.Give()
+	child := exec.Command("sleep", "30")
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
+
+	// The parent, which the hold does not run, names the child.
+	parent := djinnserver.WithPeerPID(t.Context(), os.Getppid())
+	_, err = s.Share(parent, connect.NewRequest(&machinev1.GateServiceShareRequest{Name: "codegen", Pid: int32(child.Process.Pid)}))
+	if cerr := new(connect.Error); !errors.As(err, &cerr) || cerr.Code() != connect.CodeFailedPrecondition ||
+		!strings.Contains(cerr.Message(), fmt.Sprintf("does not run this process (%d)", os.Getppid())) {
+		t.Fatalf("the parent's call naming the child: %v", err)
+	}
+	if st := g.List(); len(st) != 1 || len(st[0].Sharers) != 0 {
+		t.Fatalf("shared by a process it does not run: %+v", st)
+	}
+
+	// The child names the parent: its own process is the one looked at.
+	res, err := s.Share(djinnserver.WithPeerPID(t.Context(), child.Process.Pid),
+		connect.NewRequest(&machinev1.GateServiceShareRequest{Name: "codegen", Pid: int32(os.Getppid())}))
+	if err != nil || res.Msg.GetName() != "codegen" {
+		t.Fatalf("the child's call: %v, %v", res, err)
 	}
 }

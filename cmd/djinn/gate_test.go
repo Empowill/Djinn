@@ -90,3 +90,29 @@ func TestRunGate(t *testing.T) {
 		})
 	}
 }
+
+// TestRunGateShare covers runGateShare's exit codes, djinn gate share: 2 on a wrong argument, a name or a task the
+// request would refuse, said before any djinn is reached (PR #57, Greptile); 1 when the djinn refuses the share.
+func TestRunGateShare(t *testing.T) {
+	addr, _ := machineServer(t)
+	for _, c := range []struct {
+		name string
+		args []string
+		code int
+		errs string
+	}{
+		{name: "no name", args: []string{"--addr", addr}, code: 2, errs: "a gate name is required"},
+		{name: "a wrong name", args: []string{"123bad", "--task-id", "", "--addr", "http://127.0.0.1:1"}, code: 2, errs: "name:"},
+		{name: "a wrong task", args: []string{"stack", "--task-id", "W12", "--addr", "http://127.0.0.1:1"}, code: 2, errs: "task_id:"},
+		{name: "refused", args: []string{"stack", "--task-id", "", "--addr", addr}, code: 1,
+			errs: "gate stack: no hold of it alone runs this process"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var out, errs bytes.Buffer
+			code := runGateShare(c.args, &out, &errs)
+			if code != c.code || !strings.Contains(errs.String(), c.errs) {
+				t.Errorf("djinn gate share %q = %d\n%s%s", c.args, code, out.String(), errs.String())
+			}
+		})
+	}
+}

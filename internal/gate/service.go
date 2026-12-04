@@ -16,6 +16,7 @@ import (
 	"github.com/empowill/djinn/gen/go/machine/v1/machinev1connect"
 	"github.com/empowill/djinn/internal/machine"
 	"github.com/empowill/djinn/internal/plan"
+	djinnserver "github.com/empowill/djinn/internal/server"
 )
 
 // Handler returns the Connect handler of GateService on g, and its path prefix.
@@ -117,7 +118,9 @@ func (s *service) Admit(
 }
 
 // Share makes the hold of a gate alone that the caller runs under shared, keeping its place (Gates.Share): a worker's
-// own task's only. One that the caller does not run under is refused, a failed precondition saying why.
+// own task's only. One that the caller does not run under is refused, a failed precondition saying why. The caller is
+// the process at the other end of the socket when the system tells it (a Unix socket on Linux and macOS), whatever pid
+// the request claims: a worker that does not run under the hold cannot share it by naming the holder's process.
 func (s *service) Share(
 	ctx context.Context, req *connect.Request[machinev1.GateServiceShareRequest],
 ) (*connect.Response[machinev1.GateServiceShareResponse], error) {
@@ -125,7 +128,8 @@ func (s *service) Share(
 	if err != nil {
 		return nil, err
 	}
-	name, holder, already, err := s.g.Share(ctx, taskID, req.Msg.GetName(), int(req.Msg.GetPid()))
+	pid := cmp.Or(djinnserver.PeerPIDFromContext(ctx), int(req.Msg.GetPid()))
+	name, holder, already, err := s.g.Share(ctx, taskID, req.Msg.GetName(), pid)
 	if err != nil {
 		return nil, status(err)
 	}
