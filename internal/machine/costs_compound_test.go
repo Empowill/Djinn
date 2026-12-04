@@ -74,6 +74,25 @@ func TestPeaks_CompoundBorrowsItsHeaviestPart(t *testing.T) {
 	if got := peaks.Cost(ctx, "", r.dir, "python3 gen.py & python3 import.py"); got.Peak != 7<<30 {
 		t.Errorf("a command in the background beside another costs %+v, not their sum", got)
 	}
+	// PR 53: a printf dropped before a pipe leaves its | in the key, yet the ; before it still parts the pipe from the
+	// step before: the two 1 200 MiB scripts run one after the other, their peaks do not add up.
+	for _, run := range []*machinev1.CommandServiceRecordRequest{
+		{Directory: r.dir, Command: "python3 prep.py", CpuSeconds: 30, PeakMemoryBytes: 1200 << 20},
+		{Directory: r.dir, Command: "python3 consume.py", CpuSeconds: 20, PeakMemoryBytes: 1200 << 20},
+	} {
+		peaks.Record(ctx, run)
+	}
+	for _, sequential := range []string{
+		`python3 prep.py ; printf '%s\n' input | python3 consume.py`,
+		`python3 prep.py && cd sub && printf '%s\n' input | python3 consume.py`,
+	} {
+		if got := peaks.Cost(ctx, "", r.dir, sequential); got.Peak != 1200<<20 || got.CPU.Seconds() != 30 {
+			t.Errorf("%q costs %+v, not its heaviest step's", sequential, got)
+		}
+	}
+	if got := peaks.Cost(ctx, "", r.dir, `python3 prep.py & printf '%s\n' input | python3 consume.py`); got.Peak != 2400<<20 {
+		t.Errorf("a script in the background beside a pipe costs %+v, not both peaks", got)
+	}
 	// PR 53: the heaviest step in CPU still counts beside the heaviest in memory.
 	if got := peaks.Cost(ctx, "", r.dir, "cargo build --release && go test ./internal/gate"); got.Peak != 700<<20 || got.CPU.Seconds() != 120 || got.Head != "go test" {
 		t.Errorf("a chain of a CPU-heavy step and a memory-heavy one costs %+v, not both highs", got)

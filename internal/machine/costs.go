@@ -262,7 +262,7 @@ func byParts(all []*machinev1.CommandCost, command, dir string) Cost {
 		step, stepPeak, stepHead = Cost{}, 0, ""
 	}
 	for i, p := range parts {
-		if i > 0 && !together(p.op) {
+		if i > 0 && (!together(p.op) || p.after) {
 			end()
 		}
 		words := make([]string, len(p.words))
@@ -296,7 +296,7 @@ func byParts(all []*machinev1.CommandCost, command, dir string) Cost {
 }
 
 // together says whether a part after the operator op runs at the same time as the one before it: a pipe hands it on,
-// a & left the one before in the background.
+// a & left the one before in the background. A part whose ; or && went with a dropped part (part.after) does not.
 func together(op string) bool { return op == "|" || op == "&" }
 
 // costIndex is a project's costs read once by command, by key and by head, for byParts: each part of a chain is then
