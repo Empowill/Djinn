@@ -232,6 +232,7 @@ export const WishQuestion = memo(function WishQuestion({
     try {
       await press();
       setPressed(false);
+      await release();
       await run();
     } catch {
       // The toast says why; the card stays as it was.
@@ -1036,6 +1037,12 @@ const GESTURE_MS = 560;
 function press(): Promise<void> {
   if (typeof document === "undefined") return Promise.resolve();
   return new Promise((resolve) => setTimeout(resolve, PRESS_MS));
+}
+
+// release lets the button come back up on screen before the answer leaves (W1357): without a document, at once.
+function release(): Promise<void> {
+  if (typeof document === "undefined") return Promise.resolve();
+  return new Promise((resolve) => setTimeout(resolve, 50));
 }
 
 // Wisp is the puff of smoke that rises from a gesture's button.
