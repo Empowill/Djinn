@@ -2140,7 +2140,13 @@ async function answering() {
       settle = (ok) => {
         if (!ok) return reject(new Error("djinn refused the answer"));
         const q = data.questions.find((x) => x.id === req.question.ref.value);
-        q.answer = { choice: req.choice, note: req.note, actor: req.by };
+        if (ok === "iterate") {
+          // An Iterate option within its rounds: djinn stores no answer, a round (plan.Iterates).
+          q.rounds = [
+            ...(q.rounds ?? []),
+            { kind: RoundKind.ITERATE, note: req.note },
+          ];
+        } else q.answer = { choice: req.choice, note: req.note, actor: req.by };
         resolve({ question: { ...q } });
       };
     });
@@ -2177,6 +2183,25 @@ test("an answer shows at once, before djinn has it, then djinn's copy takes its 
   const stored = q02(store.getState());
   assert.equal(stored.answer?.note, "Linen");
   assert.equal(stored.answer?.createTime, undefined, "djinn's copy never came");
+});
+
+test("an Iterate option djinn takes as a round brings the question back open, and later reads update it", async () => {
+  const { data, store, stop, sending, settle, reads } = await answering();
+  assert.ok(q02(store.getState()).answer);
+  await called(reads);
+  settle("iterate");
+  await sending;
+  const iterating = q02(store.getState());
+  assert.equal(iterating.answer, undefined, "the question stays answered");
+  assert.equal(iterating.rounds.at(-1)?.kind, RoundKind.ITERATE);
+  // A later read brings djinn's next copy: the mockup task revised it.
+  data.questions[1].rounds = [
+    ...data.questions[1].rounds,
+    { kind: RoundKind.REVISE },
+  ];
+  await store.changed(wishId, [Change.QUESTION]);
+  stop();
+  assert.equal(q02(store.getState()).rounds.at(-1)?.kind, RoundKind.REVISE);
 });
 
 test("an answer djinn refuses brings the question back as it was, in its place", async () => {
