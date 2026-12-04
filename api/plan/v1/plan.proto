@@ -4792,6 +4792,14 @@ service LeadService {
     option (djinn.v1.visibility) = VISIBILITY_PUBLIC;
     option (djinn.v1.writes) = WRITES_CHANGE;
   }
+  // Describe in one line a file handed to the lead with a message, once opened: an image's description is what an
+  // agent that cannot see it acts on. Djinn writes it in the file's block, and adds it to the line "Files: <path>"
+  // of the prompts that name the file afterwards. Takes the path of a file kept in a wish's folder (the one its line
+  // names); a second description replaces the first.
+  rpc Describe(LeadServiceDescribeRequest) returns (LeadServiceDescribeResponse) {
+    option (djinn.v1.visibility) = VISIBILITY_PUBLIC;
+    option (djinn.v1.writes) = WRITES_CHANGE;
+  }
   // The lead's journal while Djinn drives it: a paragraph per batch, the latest last, saying who led it (agent, model,
   // session), the events it took, the commands it ran, the text that ended its turn and what it cost. Each batch's
   // prompt carries the latest entries of its wishes; this prints them for the developer.
@@ -5063,7 +5071,8 @@ message LeadServiceTellRequest {
   // Files handed to the lead with the text, a screenshot or a log, up to 10 of 20 MB each: each is kept in the wish's
   // folder of Djinn's data folder (wishes/<wish>/files, lead/files without a wish), with a block of kind "file" on the
   // wish, and the text ends with a line "Files: <path> (<type>, <size>)" for each, which the lead opens with its own
-  // file tool. Give a file's path, repeated for more.
+  // file tool. A file whose content the wish holds already is not kept twice: its line names the one kept. Give a
+  // file's path, repeated for more.
   repeated LeadFile files = 3 [(buf.validate.field).repeated.max_items = 10];
 }
 
@@ -5078,12 +5087,38 @@ message LeadFile {
     (buf.validate.field).required = true,
     (buf.validate.field).bytes.max_len = 20971520
   ];
+  // For an image larger than agents read it, the same image made smaller for them, a PNG of at most 1568 pixels on
+  // its longer side: Djinn keeps it beside the original, as <name>-agent.png, and the line that names the file cites
+  // it. Empty: the agents read the original.
+  bytes agent = 4 [(buf.validate.field).bytes.max_len = 20971520];
+  // The image's width and height in pixels, as the window read them; 0 when it is no image or they are unknown.
+  int32 width = 5 [(buf.validate.field).int32.gte = 0];
+  int32 height = 6 [(buf.validate.field).int32.gte = 0];
 }
 
 message LeadServiceTellResponse {
   // The text waits in the lead's terminal: something is being typed there, or a choice is on screen. It goes once
   // they are done.
   bool waiting = 1;
+}
+
+message LeadServiceDescribeRequest {
+  // The file's path, as the line "Files: <path>" of the message names it: the original or the image made smaller for
+  // agents.
+  string path = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 4096
+  ];
+  // What the file shows, in one line: what an agent that cannot open it needs to act.
+  string text = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 500
+  ];
+}
+
+message LeadServiceDescribeResponse {
+  // The file's block, with its description.
+  Block block = 1;
 }
 
 message LeadServiceSayRequest {

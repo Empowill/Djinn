@@ -5,19 +5,24 @@
 // focused. The draft stays with the wish, the flying carpet's with it. When the lead answers or tells a decision it
 // took alone (LeadService.Say: blocks of kind reply or decided), the eye comes to the socket and speaks in a bubble
 // held to the pill (Decision Q78 A, tilasm L13 v6), one sentence that fades 2 minutes after it shows (T70) unless the
-// pointer rests on it. A file pasted into the box (Ctrl+V: a screenshot, a log) becomes a chip above the text, sent with
-// it: the server keeps it in the wish and the lead's message names its path (design A of L34).
+// pointer rests on it. A file pasted into the box (Ctrl+V: a screenshot, a log), dropped on the box or on the folded
+// pill (which opens), or chosen with the paper clip becomes a chip above the text, sent with it: the server keeps it
+// in the wish and the lead's message names its path (design A of L34). The media driver of L143 prepares each first:
+// an image the agents do not read (BMP, TIFF…) becomes a PNG, one larger than they read gets a copy of at most 1568
+// pixels for them (the original kept), and a content already joined is said, not joined twice (its sha256).
 import {
   Check,
   Clock,
   FileText,
   MessageSquare,
+  Paperclip,
   Send,
   Terminal,
   X,
 } from "lucide-react";
 import {
   type ClipboardEvent,
+  type DragEvent,
   type KeyboardEvent,
   useEffect,
   useId,
@@ -100,19 +105,37 @@ export async function clipboardFiles(): Promise<File[]> {
   return files;
 }
 
-// addFiles adds the files pasted to those kept, within the limits; refused says what was left out, and why.
+// The image types the agents read as they are; another image the engine decodes is sent as a PNG.
+export const agentImageTypes = [
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+];
+// The longer side, in pixels, of the copy of an image made for the agents: what they read at full detail.
+export const agentSide = 1568;
+
+// A file as prepared to be joined: a chip without its id.
+export type PreparedFile = Omit<PastedFile, "id">;
+
+// addFiles adds the files prepared to those kept, within the limits and once per content; refused says what was left
+// out, and why.
 export function addFiles(
   kept: readonly PastedFile[],
-  added: readonly File[],
+  added: readonly PreparedFile[],
   id: () => string,
 ): { files: PastedFile[]; refused: string } {
   const files = [...kept];
   const tooBig: string[] = [];
   const tooMany: string[] = [];
-  for (const file of added) {
+  const already: string[] = [];
+  for (const prepared of added) {
+    const { file, sha } = prepared;
     if (file.size > maxFileBytes) tooBig.push(fileName(file));
+    else if (sha && files.some((f) => f.sha === sha))
+      already.push(fileName(file));
     else if (files.length >= maxFiles) tooMany.push(fileName(file));
-    else files.push({ id: id(), file });
+    else files.push({ ...prepared, id: id() });
   }
   const refused: string[] = [];
   if (tooBig.length > 0)
@@ -129,6 +152,10 @@ export function addFiles(
         names: tooMany.join(", "),
       }),
     );
+  if (already.length > 0)
+    refused.push(
+      t("lead_message.file_already", { names: already.join(", ") }),
+    );
   return { files, refused: refused.join(" ") };
 }
 
@@ -144,54 +171,132 @@ export function sizeText(n: number): string {
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
-let fileIds = 0;
-const nextFileId = () => `f${++fileIds}`;
+// agentSize is the size of the copy of a width by height image made for the agents, its longer side agentSide; none
+// when the image is no larger.
+export function agentSize(
+  width: number,
+  height: number,
+): { width: number; height: number } | undefined {
+  const scale = agentSide / Math.max(width, height);
+  if (!(scale < 1)) return;
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
+}
 
-// thumbnail draws an image file small, for its chip: a data URL (the page's policy takes no blob: image) and its size
-// in pixels; nothing for a file that is no image the engine reads.
-async function thumbnail(
-  file: File,
-): Promise<{ thumb: string; dims: string } | undefined> {
-  if (!file.type.startsWith("image/")) return;
+// pngName is name with the extension .png: an image converted.
+export function pngName(name: string): string {
+  return `${name.replace(/\.[^./\\]*$/, "")}.png`;
+}
+
+// draggedKinds counts the files a drag carries, images and others, as far as the engine tells them before the drop.
+export function draggedKinds(data: DataTransfer | null): {
+  images: number;
+  files: number;
+} {
+  let images = 0;
+  let files = 0;
+  for (const item of Array.from(data?.items ?? [])) {
+    if (item.kind !== "file") continue;
+    if (item.type.startsWith("image/")) images++;
+    else files++;
+  }
+  return { images, files };
+}
+
+// sha256 is the hexadecimal sha256 of a file's content; "" when the page has no digest (not a secure context).
+async function sha256(file: Blob): Promise<string> {
   try {
-    const bitmap = await createImageBitmap(file);
-    const side = 64;
-    const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    canvas
-      .getContext("2d")
-      ?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const dims = `${bitmap.width}\u00d7${bitmap.height}`;
-    bitmap.close();
-    return { thumb: canvas.toDataURL("image/png"), dims };
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      await file.arrayBuffer(),
+    );
+    return Array.from(new Uint8Array(digest), (b) =>
+      b.toString(16).padStart(2, "0"),
+    ).join("");
   } catch {
-    return;
+    return "";
   }
 }
 
-// keepFiles adds the files pasted to the draft, says what it left out, then draws the images' thumbnails.
-function keepFiles(
+// drawn is the bitmap drawn at width by height, as a PNG; none when the engine cannot.
+async function drawn(
+  bitmap: ImageBitmap,
+  width: number,
+  height: number,
+): Promise<Blob | null> {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext("2d")?.drawImage(bitmap, 0, 0, width, height);
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+}
+
+// prepareFile prepares a file to be joined. An image the engine reads gets a thumbnail (a data URL: the page's policy
+// takes no blob: image) and its size in pixels, becomes a PNG when the agents do not read its type, and gets a copy
+// for them when it is larger than they read; an image it cannot read goes as it is, with a plain chip.
+export async function prepareFile(file: File): Promise<PreparedFile> {
+  const out: PreparedFile = { file };
+  if (file.type.startsWith("image/") && file.type !== "image/svg+xml") {
+    try {
+      const bitmap = await createImageBitmap(file);
+      try {
+        const { width, height } = bitmap;
+        if (!agentImageTypes.includes(file.type)) {
+          const png = await drawn(bitmap, width, height);
+          if (png)
+            out.file = new File([png], pngName(fileName(file)), {
+              type: "image/png",
+            });
+        }
+        out.width = width;
+        out.height = height;
+        out.dims = `${width}\u00d7${height}`;
+        const side = 64;
+        const scale = Math.min(1, side / Math.max(width, height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(width * scale));
+        canvas.height = Math.max(1, Math.round(height * scale));
+        canvas
+          .getContext("2d")
+          ?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        out.thumb = canvas.toDataURL("image/png");
+        const small = agentSize(width, height);
+        if (small) {
+          const png = await drawn(bitmap, small.width, small.height);
+          if (png) out.agent = new Uint8Array(await png.arrayBuffer());
+        }
+      } finally {
+        bitmap.close();
+      }
+    } catch {
+      // An image the engine does not read: sent as it is, with a plain chip.
+    }
+  }
+  out.sha = await sha256(out.file);
+  return out;
+}
+
+let fileIds = 0;
+const nextFileId = () => `f${++fileIds}`;
+
+// keepFiles prepares the files added (prepareFile; one too large is left out unread), joins them to the draft and
+// says what it left out.
+async function keepFiles(
   draft: {
     get: () => InstructionDraft;
     set: (patch: Partial<InstructionDraft>) => void;
   },
   added: readonly File[],
 ) {
-  const before = draft.get().files.length;
-  const { files, refused } = addFiles(draft.get().files, added, nextFileId);
+  const prepared = await Promise.all(
+    added.map((file) =>
+      file.size > maxFileBytes ? { file } : prepareFile(file),
+    ),
+  );
+  const { files, refused } = addFiles(draft.get().files, prepared, nextFileId);
   draft.set({ files, error: refused, notice: "" });
-  for (const pasted of files.slice(before)) {
-    void thumbnail(pasted.file).then((drawn) => {
-      if (!drawn) return;
-      draft.set({
-        files: draft
-          .get()
-          .files.map((f) => (f.id === pasted.id ? { ...f, ...drawn } : f)),
-      });
-    });
-  }
 }
 
 export function LeadMessage({
@@ -209,6 +314,11 @@ export function LeadMessage({
   const store = useStore();
   const { draft, state } = useInstructionDraft(store, wishId);
   const [open, setOpen] = useState(false);
+  // Files dragged over the pill: how many images and other files, while they are; none otherwise.
+  const [dragged, setDragged] = useState<
+    { images: number; files: number } | undefined
+  >();
+  const picker = useRef<HTMLInputElement>(null);
   const [resuming, setResuming] = useState(false);
   // A resume may focus the lead's terminal on its way; the box takes the focus back after it, so it stays open.
   const resumingNow = useRef(false);
@@ -370,10 +480,13 @@ export function LeadMessage({
     const pasted = draft.get().files;
     try {
       const files = await Promise.all(
-        pasted.map(async ({ file }) => ({
+        pasted.map(async ({ file, agent, width, height }) => ({
           name: file.name,
           type: file.type,
           data: new Uint8Array(await file.arrayBuffer()),
+          agent,
+          width: width ?? 0,
+          height: height ?? 0,
         })),
       );
       const { waiting } = await clients.lead.tell({ text, wishId, files });
@@ -415,7 +528,7 @@ export function LeadMessage({
     const files = pastedFiles(event.clipboardData);
     if (files.length > 0) {
       event.preventDefault();
-      keepFiles(draft, files);
+      void keepFiles(draft, files);
       return;
     }
     // A paste that carries no type at all is a screenshot in WebKitGTK: read it from the clipboard, while the paste
@@ -426,9 +539,41 @@ export function LeadMessage({
     )
       return;
     void clipboardFiles().then((read) => {
-      if (read.length > 0 && mounted.current) keepFiles(draft, read);
+      if (read.length > 0 && mounted.current) void keepFiles(draft, read);
     });
   };
+  // Files dragged over the pill open it, and a veil over the box says what a drop joins; a drag of anything else
+  // (text, a link) is left to the box.
+  const dragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.dataTransfer?.types.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = state.busy ? "none" : "copy";
+    if (!open) setOpen(true);
+    if (!dragged) setDragged(draggedKinds(event.dataTransfer));
+  };
+  const dragLeave = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+      setDragged(undefined);
+  };
+  const drop = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.dataTransfer?.types.includes("Files")) return;
+    event.preventDefault();
+    setDragged(undefined);
+    const files = Array.from(event.dataTransfer.files ?? []);
+    if (files.length > 0 && !state.busy) void keepFiles(draft, files);
+    box.current?.focus({ preventScroll: true });
+  };
+  // A drag that ends anywhere else leaves no veil.
+  useEffect(() => {
+    if (!dragged) return;
+    const end = () => setDragged(undefined);
+    window.addEventListener("dragend", end);
+    window.addEventListener("drop", end);
+    return () => {
+      window.removeEventListener("dragend", end);
+      window.removeEventListener("drop", end);
+    };
+  }, [dragged]);
   const removeFile = (id: string) => {
     draft.set({ files: draft.get().files.filter((f) => f.id !== id) });
     box.current?.focus({ preventScroll: true });
@@ -449,8 +594,28 @@ export function LeadMessage({
   };
   const place = bubblePlace(open, roomLeft);
   const isDecided = current?.kind.toLowerCase() === "decided";
+  const draggedText = dragged
+    ? [
+        dragged.images > 0
+          ? t("lead_message.drop_images", { count: dragged.images })
+          : "",
+        dragged.files > 0
+          ? t("lead_message.drop_files", { count: dragged.files })
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" \u00b7 ")
+    : "";
   return (
-    <div className="lead-message" ref={root} data-eye-place="">
+    <div
+      className="lead-message"
+      ref={root}
+      data-eye-place=""
+      onDragEnter={dragOver}
+      onDragOver={dragOver}
+      onDragLeave={dragLeave}
+      onDrop={drop}
+    >
       <div className="lead-message-anchor" ref={anchor}>
         {current && (
           <div
@@ -524,6 +689,16 @@ export function LeadMessage({
                 close();
               }}
             >
+              {dragged && (
+                <div className="lead-drop" aria-hidden="true">
+                  <span className="lead-drop-title">
+                    {t("lead_message.drop")}
+                  </span>
+                  {draggedText && (
+                    <span className="lead-drop-kinds">{draggedText}</span>
+                  )}
+                </div>
+              )}
               <form
                 className={`workspace-action-editor ${offline ? "" : "is-running"}${state.files.length > 0 ? " has-files" : ""}`}
                 onSubmit={(event) => {
@@ -583,6 +758,13 @@ export function LeadMessage({
                         </TooltipButton>
                       </li>
                     ))}
+                    <li className="lead-files-count">
+                      {t("lead_message.files_count", {
+                        count: state.files.length,
+                        max: maxFiles,
+                        size: maxFileBytes / 1024 / 1024,
+                      })}
+                    </li>
                   </ul>
                 )}
                 <label
@@ -638,6 +820,32 @@ export function LeadMessage({
                       : t("lead_message.sent")}
                   </span>
                 )}
+                <input
+                  ref={picker}
+                  type="file"
+                  multiple
+                  hidden
+                  tabIndex={-1}
+                  aria-label={t("lead_message.attach")}
+                  onChange={(event) => {
+                    const files = Array.from(event.target.files ?? []);
+                    event.target.value = "";
+                    if (files.length > 0) void keepFiles(draft, files);
+                    box.current?.focus({ preventScroll: true });
+                  }}
+                />
+                <TooltipButton
+                  className="workspace-action-attach"
+                  disabled={state.busy || state.files.length >= maxFiles}
+                  onClick={() => picker.current?.click()}
+                  label={t("lead_message.attach")}
+                  tooltip={t("lead_message.attach_hint", {
+                    max: maxFiles,
+                    size: maxFileBytes / 1024 / 1024,
+                  })}
+                >
+                  <Paperclip size={14} aria-hidden="true" />
+                </TooltipButton>
                 <TooltipButton
                   type="submit"
                   className="workspace-action-send"

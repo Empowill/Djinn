@@ -2,6 +2,8 @@ package plan
 
 import (
 	"bytes"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -151,23 +153,6 @@ func TestLeadTellFilesDriven(t *testing.T) {
 	}
 }
 
-func TestSafeFileName(t *testing.T) {
-	t.Parallel()
-	for in, want := range map[string]string{
-		"image.png": "image.png",
-		"Capture d'" + string(rune(0xe9)) + "cran 12:30.png": "Capture-d-cran-12-30.png",
-		`C:\Users\me\shot.png`:                               "shot.png",
-		"../../etc/passwd":                                   "passwd",
-		"":                                                   "file",
-		".png":                                               "file.png",
-		strings.Repeat("a", 100) + ".x":                      strings.Repeat("a", 78) + ".x",
-	} {
-		if got := safeFileName(in); got != want {
-			t.Errorf("safeFileName(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestFileDirs(t *testing.T) {
 	t.Parallel()
 	home := filepath.Join(t.TempDir(), "djinn")
@@ -184,5 +169,88 @@ func TestFileDirs(t *testing.T) {
 	}
 	if got := ReadDirs(home, "Fix it."); got != nil {
 		t.Errorf("ReadDirs of a plain prompt = %q", got)
+	}
+}
+
+// TestLeadTellFilesOnce: the same content handed twice in a wish, in one message or two, is kept once with one block,
+// and each line names that file; the description the lead writes (Describe) goes in its block, ends the line of the
+// next message that hands it, and the first prompt of a worker that names it (FileContext). Deleting the wish removes
+// its files.
+func TestLeadTellFilesOnce(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	home := t.TempDir()
+	c := serve(t, WithHome(home))
+	DriveLead(c.store, func() {})
+	t.Cleanup(func() { leadDrives.Delete(c.store) })
+	id := c.wish(t)
+	var shot bytes.Buffer
+	if err := png.Encode(&shot, image.NewGray(image.Rect(0, 0, 40, 30))); err != nil {
+		t.Fatal(err)
+	}
+	tell := func(files ...*planv1.LeadFile) string {
+		t.Helper()
+		if _, err := c.lead.Tell(ctx, connect.NewRequest(&planv1.LeadServiceTellRequest{Text: "Look", WishId: id, Files: files})); err != nil {
+			t.Fatal(err)
+		}
+		events, err := store.List[*planv1.LeadEvent](ctx, c.store, store.Where{"ack_session_id": ""})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return events[len(events)-1].GetText()
+	}
+	first := tell(&planv1.LeadFile{Name: "a.png", Data: shot.Bytes()}, &planv1.LeadFile{Name: "b.png", Data: shot.Bytes()})
+	lines := filesLines.FindAllStringSubmatch(first, -1)
+	if len(lines) != 1 || lines[0][2] != "image/png, 84 B, 40×30" {
+		t.Fatalf("one message with the same content twice: %q", first)
+	}
+	path := lines[0][1]
+	second := tell(&planv1.LeadFile{Name: "c.png", Data: shot.Bytes()})
+	if again := filesLines.FindAllStringSubmatch(second, -1); len(again) != 1 || again[0][1] != path {
+		t.Errorf("the same content in a second message: %q, want %s", second, path)
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(path)); len(entries) != 1 {
+		t.Errorf("%d files kept, want 1", len(entries))
+	}
+	blocks, err := fileBlocks(ctx, c.store, id)
+	if err != nil || len(blocks) != 1 || !strings.Contains(blocks[0].GetContent(), "- sha256: `") {
+		t.Fatalf("file blocks %v, %v", blocks, err)
+	}
+
+	if _, err := c.lead.Describe(ctx, connect.NewRequest(&planv1.LeadServiceDescribeRequest{
+		Path: path, Text: "The board,\n its third column empty",
+	})); err != nil {
+		t.Fatal(err)
+	}
+	const described = " — The board, its third column empty"
+	if third := tell(&planv1.LeadFile{Name: "d.png", Data: shot.Bytes()}); !strings.HasSuffix(third, path+" (image/png, 84 B, 40×30)"+described) {
+		t.Errorf("after the description: %q", third)
+	}
+	for _, bad := range []string{filepath.Join(home, "settings.json"), filepath.Join(filepath.Dir(path), "none.png")} {
+		if _, err := c.lead.Describe(ctx, connect.NewRequest(&planv1.LeadServiceDescribeRequest{Path: bad, Text: "x"})); err == nil {
+			t.Errorf("Describe %s: no error", bad)
+		}
+	}
+
+	context, err := FileContext(ctx, c.store, home, "Fix what `"+path+"` shows.\nAgain: "+path+".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(context, filesContextHead) || strings.Count(context, "Files: ") != 1 ||
+		!strings.Contains(context, "\nFiles: "+path+" (image/png, 84 B, 40×30)"+described+"\n") {
+		t.Errorf("FileContext:\n%s", context)
+	}
+	if none, _ := FileContext(ctx, c.store, home, "Fix it."); none != "" {
+		t.Errorf("FileContext of a prompt that names no file: %q", none)
+	}
+	if got := LeadWords("Fix it.\n\n" + context); got != "Fix it.\n" {
+		t.Errorf("LeadWords = %q", got)
+	}
+
+	if _, err := c.wishes.Delete(ctx, connect.NewRequest(&planv1.WishServiceDeleteRequest{WishId: id})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
+		t.Errorf("the wish's files stay after it: %v", err)
 	}
 }

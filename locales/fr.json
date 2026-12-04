@@ -2103,5 +2103,14 @@
   "freeing.summary_cleared.other": "{count} azimas rangées",
   "freeing.summary_kept.one": "{count} gardée",
   "freeing.summary_kept.other": "{count} gardées",
-  "freeing.nothing_freed": "rien de libéré"
+  "freeing.nothing_freed": "rien de libéré",
+  "lead_message.attach": "Joindre des fichiers",
+  "lead_message.attach_hint": "Captures, journaux : {max} fichiers de {size} Mo au plus, ou déposez-les sur la boîte",
+  "lead_message.drop": "Déposez pour joindre",
+  "lead_message.drop_files.one": "{count} fichier",
+  "lead_message.drop_files.other": "{count} fichiers",
+  "lead_message.drop_images.one": "{count} image",
+  "lead_message.drop_images.other": "{count} images",
+  "lead_message.file_already": "Déjà joint : {names} (même contenu).",
+  "lead_message.files_count": "{count} / {max} · ≤ {size} Mo chacun"
 }
