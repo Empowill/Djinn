@@ -83,6 +83,70 @@ func runGate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return code
 }
 
+// runGateShare is djinn gate share (cli.GateShare): the hold alone of the gate that djinn gate run keeps for one of
+// this process's ancestors becomes shared, keeping its place. It returns 0 once shared, 1 when refused, 2 on a wrong
+// argument.
+func runGateShare(args []string, stdout, stderr io.Writer) int {
+	name, taskID, addr := "", os.Getenv("DJINN_TASK_ID"), os.Getenv("DJINN_ADDR")
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "-h" || a == "--help":
+			cli.GateShare.WriteHelp(stdout)
+			return 0
+		case (a == "--task-id" || a == "--addr") && i+1 < len(args):
+			i++
+			if a == "--task-id" {
+				taskID = args[i]
+			} else {
+				addr = args[i]
+			}
+		case strings.HasPrefix(a, "--task-id="):
+			taskID = strings.TrimPrefix(a, "--task-id=")
+		case strings.HasPrefix(a, "--addr="):
+			addr = strings.TrimPrefix(a, "--addr=")
+		case name == "" && !strings.HasPrefix(a, "-"):
+			name = a
+		default:
+			fmt.Fprintf(stderr, "error: unexpected argument %q\n", a)
+			cli.GateShare.WriteHelp(stderr)
+			return 2
+		}
+	}
+	if name == "" {
+		fmt.Fprintln(stderr, "error: a gate name is required")
+		cli.GateShare.WriteHelp(stderr)
+		return 2
+	}
+	client, base, err := dialDjinn(addr)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	res, err := machinev1connect.NewGateServiceClient(client, base).Share(ctx, connect.NewRequest(&machinev1.GateServiceShareRequest{
+		Name: name, TaskId: taskID, Pid: int32(os.Getpid()),
+	}))
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", gateShareError(err))
+		return 1
+	}
+	if res.Msg.GetAlready() {
+		fmt.Fprintf(stderr, "djinn: gate %s: shared already by %s\n", res.Msg.GetName(), res.Msg.GetHolder())
+	} else {
+		fmt.Fprintf(stderr, "djinn: gate %s: shared by %s, its place kept\n", res.Msg.GetName(), res.Msg.GetHolder())
+	}
+	return 0
+}
+
+// gateShareError is the message of a refused djinn gate share: the reason alone, not Connect's code before it.
+func gateShareError(err error) error {
+	if cerr := new(connect.Error); errors.As(err, &cerr) && cerr.Code() == connect.CodeFailedPrecondition {
+		return errors.New(cerr.Message())
+	}
+	return err
+}
+
 // dialDjinn reaches the djinn at addr, or the one djinn up runs when addr is empty.
 func dialDjinn(addr string) (connect.HTTPClient, string, error) {
 	if addr == "" {

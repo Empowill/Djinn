@@ -176,6 +176,7 @@ type waiter struct {
 	admission               bool                              // an admission (Request.Shared): it goes by Commands, its process found (Find)
 	heavy                   bool                              // the command was measured heavy: it goes one at a time (Heavy)
 	exclusive               bool                              // held alone under a gate its project declares: it waits for those that share it too
+	opened                  time.Time                         // when djinn gate share made its hold alone shared, keeping its place (Share); zero: never; guarded by Gates.mu
 	label                   string                            // how a reason names the declared gate it is for, "stack (dolmen, .agents/djinn.yaml)"; "" for another
 	find                    func(skip func(pid int) bool) int // finds the admitted command's process (Request.Find)
 	lost                    bool                              // no process of its command was found; guarded by Gates.mu
@@ -603,7 +604,7 @@ func (g *Gates) interval(w *waiter, outside bool) *machinev1.GateInterval {
 	if w.shared {
 		mode = machinev1.GateMode_GATE_MODE_SHARED
 	}
-	return &machinev1.GateInterval{
+	iv := &machinev1.GateInterval{
 		Gate: w.name, Command: w.what, Project: project, TaskId: w.taskID,
 		AskedTime: timestamppb.New(w.asked), GrantTime: timestamppb.New(w.since),
 		// What it waited for, each holder in turn with its own time, as djinn gate hook reads it: not the last reason as
@@ -611,6 +612,12 @@ func (g *Gates) interval(w *waiter, outside bool) *machinev1.GateInterval {
 		Mode: mode, Heavy: w.heavy, WaitCause: w.waitCause, WaitReason: w.waited(),
 		PeakMemoryBytes: w.use.GetPeakMemoryBytes(), Unmeasured: w.unmeasured, Outside: outside && (!w.shared || w.heavy),
 	}
+	if !w.opened.IsZero() {
+		// Shared by djinn gate share: its time alone was kept then (Share); this one starts there, with no wait.
+		iv.AskedTime, iv.GrantTime = timestamppb.New(w.opened), timestamppb.New(w.opened)
+		iv.WaitCause, iv.WaitReason = machinev1.GateWaitCause_GATE_WAIT_CAUSE_NONE, ""
+	}
+	return iv
 }
 
 // measured is the run of an admission given back as its command ended, as Djinn read it, to count in what the
@@ -951,6 +958,10 @@ func (g *Gates) pass(ctx context.Context) {
 			ahead = a
 		}
 		heavy := g.heavyHolder(w)
+		if ahead != nil && w.shared && g.opened(w.name) != nil {
+			// Shared by djinn gate share: the one alone waits for that hold all the same, and those that share it pass.
+			ahead = nil
+		}
 		switch {
 		case h != nil:
 			blocker[w] = h
@@ -1277,6 +1288,90 @@ func (g *Gates) sharer(w *waiter) *waiter {
 		}
 	}
 	return found
+}
+
+// opened is the hold of the gate name that djinn gate share made shared (Share); nil when none. The caller holds g.mu.
+func (g *Gates) opened(name string) *waiter {
+	for h := range g.shared {
+		if h.name == name && !h.opened.IsZero() {
+			return h
+		}
+	}
+	return nil
+}
+
+// Share makes the hold of the gate name that the process pid runs under, held by pid itself or one of its ancestors,
+// shared without giving it back: djinn gate share, called by a script that djinn gate run holds the gate alone for once
+// it has set up what the gate guards (L126, Q788 B). The commands that share the gate pass at once, even past one that
+// waits to hold it alone, which stays behind it until it is given back: the hold keeps its place, where giving it back
+// and asking it again shared would let that one pass first. name is the gate as djinn gate run was given it, stack for
+// stack@dolmen; taskID, when not empty, the task the hold must be of. It returns the hold's full name and who holds it,
+// and already when an earlier call shared it. A *RefusedError says why when no hold of the gate alone runs pid.
+func (g *Gates) Share(ctx context.Context, taskID, name string, pid int) (full, who string, already bool, err error) {
+	name = Name(name)
+	g.mu.Lock()
+	match := func(h *waiter) bool {
+		short, _, _ := strings.Cut(h.name, "@")
+		return h.name != Commands && (h.name == name || short == name) && (taskID == "" || h.taskID == taskID)
+	}
+	runs := func(h *waiter) bool {
+		return pid > 0 && h.pid > 0 && (h.pid == pid || g.within != nil && g.within(pid, h.pid))
+	}
+	var own, other *waiter
+	for _, h := range g.held {
+		if match(h) {
+			if runs(h) {
+				own = h
+			} else if other == nil {
+				other = h
+			}
+		}
+	}
+	if own == nil {
+		for h := range g.shared {
+			if match(h) && runs(h) && (own == nil || granted(h, own)) {
+				own = h
+			}
+		}
+	}
+	switch {
+	case own != nil && own.shared && !own.opened.IsZero():
+		full, who = own.name, own.who
+		g.mu.Unlock()
+		return full, who, true, nil
+	case own != nil && own.shared:
+		why := fmt.Sprintf("gate %s: %s holds it shared already, not alone: there is nothing to share", own.name, own.who)
+		g.mu.Unlock()
+		return "", "", false, &RefusedError{Reason: why}
+	case own == nil:
+		why := fmt.Sprintf("gate %s: no hold of it alone runs this process (%d) nor one of its ancestors", name, pid)
+		if other != nil {
+			why = fmt.Sprintf("gate %s: held alone by %s, which does not run this process (%d) nor one of its ancestors",
+				other.name, other.who, pid)
+		}
+		why += ": run djinn gate share from within the command that djinn gate run " + name + " -- <command> runs"
+		g.mu.Unlock()
+		return "", "", false, &RefusedError{Reason: why}
+	}
+	// Its time alone is kept now, as a hold given back; the rest, shared, once it is (interval).
+	outside := g.outside(own.taskID)
+	alone := g.interval(own, outside)
+	now := time.Now()
+	alone.ReleaseTime = timestamppb.New(now)
+	delete(g.held, own.name)
+	own.shared, own.exclusive, own.opened = true, false, now
+	g.shared[own] = true
+	full, who = own.name, own.who
+	g.mu.Unlock()
+	lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	g.log.Add(lctx, alone)
+	cancel()
+	g.note(own, "shared, keeping its place: those that share it pass, one that waits to hold it alone stays behind")
+	g.pass(context.WithoutCancel(ctx))
+	if g.freed != nil {
+		g.freed()
+	}
+	return full, who, false, nil
 }
 
 // note tells the waiter's task, if any, what happens to its gate.
