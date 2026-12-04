@@ -168,7 +168,8 @@ export const WishQuestion = memo(function WishQuestion({
   keys?: QuestionKeys;
   // The wish has no lead session: no lead is told the answer, it waits in the wish's brief.
   noLead?: boolean;
-  // Answers the question; resolves once djinn has it. A rejection keeps the card open.
+  // Answers the question; resolves once djinn has it. The question shows answered before (sendAnswer); a rejection
+  // brings the card back open.
   onAnswer: (
     choice: Choice,
     note: string,
