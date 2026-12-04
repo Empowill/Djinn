@@ -193,8 +193,8 @@ is told first, checks that its facts still hold (a cost, the state of tasks and 
 changed. It then comes first in its wish's list, its grey line saying when it woke, and a notification tells you.
 
 When what it waits for can never come, the question does not wake by itself: the Djinn is told first, and why. It
-waited for the request a task would open, and that task was cancelled, or the request was closed without being merged.
-The question stays asleep while the Djinn decides: it withdraws it if it no longer matters, or brings it back to you.
+waited for the request a task would open, and that task was cancelled, or it was an azima whose pull request was closed
+without being merged. The question stays asleep while the Djinn decides: it withdraws it if it no longer matters, or brings it back to you.
 
 When Djinn will never know whether it came, the question wakes, and the Djinn is told why: the task ended 5 minutes
 ago without a request Djinn knows of. Put to sleep on either such request, a question is refused at once.
