@@ -109,7 +109,8 @@ test("Sleep puts a question out of the column until its conditions hold and wake
   await tomorrow.click();
   await expect(confirm).toBeDisabled();
 
-  // A task Djinn does not know, typed, goes as it is: Djinn refuses it, and the dialog stays with its words.
+  // A task Djinn does not know, typed, goes as it is: Djinn refuses it, and the dialog stays with its words until the
+  // token is taken off.
   await search.focus();
   await page.keyboard.type("W99");
   await expect(dialog.getByRole("option")).toHaveText(/Until “W99”/);
@@ -118,6 +119,7 @@ test("Sleep puts a question out of the column until its conditions hold and wake
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect(dialog.locator(".login-message")).toContainText("W99");
   await dialog.getByRole("button", { name: "Take off: “W99”" }).click();
+  await expect(dialog.locator(".login-message")).toHaveCount(0);
 
   // A delay typed is read at once, picked by Enter, and Ctrl+Enter puts it to sleep.
   await search.focus();

@@ -177,6 +177,8 @@ export function SleepQuestionDialog({
   useEffect(() => {
     field.current?.focus({ preventScroll: true });
   }, []);
+  // What Djinn refused goes once what is picked changes.
+  useEffect(() => setError(""), [picked, time]);
   // The active row stays in sight as the arrows move it.
   useEffect(() => {
     list.current
