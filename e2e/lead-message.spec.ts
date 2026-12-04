@@ -276,6 +276,14 @@ test("an image dropped on the pill is joined once, as a PNG with a copy for the 
     await expect(panel).toBeVisible();
     await expect(panel.locator(".lead-drop")).toContainText("Drop to attach");
     await expect(panel.locator(".lead-drop")).toContainText("1 image");
+    // The pill has unfolded once the box is as wide as it, and stays so.
+    const action = page.locator(".workspace-action-lead");
+    await expect
+      .poll(async () => {
+        const [a, b] = [await action.boundingBox(), await panel.boundingBox()];
+        return a && b && b.width > 300 ? Math.abs(a.width - b.width) : 999;
+      })
+      .toBeLessThan(2);
     await page.screenshot({ path: "test-results/e2e/lead-message-drop.png" });
     await pill.dispatchEvent("drop", { dataTransfer: bmp });
     await expect(panel.locator(".lead-drop")).toHaveCount(0);
