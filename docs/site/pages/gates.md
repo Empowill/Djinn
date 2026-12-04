@@ -223,6 +223,13 @@ docker compose star up. No regular expression and no shell: nothing runs. 32 pat
 - **Alone is truly alone.** A command that holds a declared gate alone waits for those that share it, and one that
   comes to share it after it goes behind it: it never starves. A task's own commands that share it keep none of its
   own waiting: one may run the other.
+- **Alone keeps its turn.** The first that waits to hold a declared gate alone, in the gates' order, keeps it from
+  every command that asks it after, alone or beside, even while it waits for the heavy turn or the memory: a light
+  script never passes a heavy one that waited first. Those behind read *behind W2: bash proof.sh, which waits to hold
+  it alone, after the heavy command of W1: go tool task e2e*. A command of a task Djinn serves first passes it all
+  the same: urgent (a repair, or your feedback), a correction (red checks, of a push too), an investigation, an
+  investigator, a mockup, a question worker or a review, as the workers go first for a slot, and Djinn's merges and
+  pushes.
 - **The project only tightens.** A declared gate adds waits between the project's commands; the machine's pressure,
   its memory, the turn of the heavy commands and Djinn's merges first hold all the same.
 - **The worker reads which gate.** The reason it waits names the gate, its project and its file: stack (dolmen,
