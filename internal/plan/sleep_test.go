@@ -351,9 +351,6 @@ func TestQuestionAskedAsleep(t *testing.T) {
 	})); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.questions.Later(ctx, connect.NewRequest(&planv1.QuestionServiceLaterRequest{Question: ref, WishId: wish})); err != nil {
-		t.Fatal(err)
-	}
 	revised, err := c.questions.Revise(ctx, connect.NewRequest(&planv1.QuestionServiceReviseRequest{
 		Question: ref, WishId: wish, Context: "W1 still runs.", SleepUntil: []string{"2h"},
 	}))
@@ -362,7 +359,7 @@ func TestQuestionAskedAsleep(t *testing.T) {
 	}
 	q = revised.Msg.GetQuestion()
 	if !render.Asleep(q) || q.GetSleep().GetConditions()[0].GetKind() != planv1.SleepKind_SLEEP_KIND_TIME ||
-		q.GetLaterTime() != nil || q.GetRevision() != 1 || q.GetContext() != "W1 still runs." {
+		q.GetRevision() != 1 || q.GetContext() != "W1 still runs." {
 		t.Errorf("revised asleep: %v", q)
 	}
 	if _, err := c.questions.Answer(ctx, connect.NewRequest(&planv1.QuestionServiceAnswerRequest{

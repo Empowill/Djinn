@@ -1196,15 +1196,6 @@ func summary(
 			code = q.GetCode()
 		}
 		return strings.TrimSpace(code + " " + m.GetNote())
-	case *planv1.QuestionServiceLaterRequest:
-		code := m.GetQuestion().GetCode()
-		if q := questions[m.GetQuestion().GetId()]; q != nil {
-			code = q.GetCode()
-		}
-		if m.GetClear() {
-			return strings.TrimSpace(code + " --clear")
-		}
-		return code
 	case *planv1.QuestionServiceSleepRequest:
 		code := m.GetQuestion().GetCode()
 		if q := questions[m.GetQuestion().GetId()]; q != nil {

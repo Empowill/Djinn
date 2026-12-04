@@ -49,32 +49,16 @@ func TestByUrgency(t *testing.T) {
 			want: "Q05 Q06 Q02 Q04 Q01 Q03 Q07 ",
 		},
 		{
-			// Within a level, a question put off for later comes after those asked before it was put off, and before
-			// one asked after; once a level apart, urgency still comes first.
-			name: "put off for later",
-			questions: []*planv1.Question{
-				{Id: "a", Code: "Q01", CreateTime: at(1), LaterTime: at(5)},
-				{Id: "b", Code: "Q02", CreateTime: at(2)},
-				{Id: "c", Code: "Q03", CreateTime: at(3), Before: "before the merge", LaterTime: at(5)},
-				{Id: "d", Code: "Q04", CreateTime: at(4), Before: "before the merge"},
-				{Id: "e", Code: "Q05", CreateTime: at(6)},
-				// A date before its creation changes nothing.
-				{Id: "f", Code: "Q06", CreateTime: at(7), LaterTime: at(0)},
-			},
-			want: "Q04 Q03 Q02 Q01 Q05 Q06 ",
-		},
-		{
-			// A question that woke from its sleep comes first among the open questions, the first woken first; one put
-			// off after it woke goes back to its place, put off.
+			// A question that woke from its sleep comes first among the open questions, the first woken first.
 			name: "woken first",
 			questions: []*planv1.Question{
 				{Id: "a", Code: "Q01", CreateTime: at(1)},
 				{Id: "b", Code: "Q02", CreateTime: at(2), Sleep: woke(9)},
 				{Id: "c", Code: "Q03", CreateTime: at(3), Sleep: woke(8)},
-				{Id: "d", Code: "Q04", CreateTime: at(4), Sleep: woke(6), LaterTime: at(7)},
+				{Id: "d", Code: "Q04", CreateTime: at(4)},
 				{Id: "e", Code: "Q05", CreateTime: at(5)},
 			},
-			want: "Q03 Q02 Q01 Q05 Q04 ",
+			want: "Q03 Q02 Q01 Q04 Q05 ",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -133,27 +117,6 @@ func TestUrgencyOf(t *testing.T) {
 	}
 }
 
-// TestPlace: a question stands where it was asked, or where it was put off for later when that came after.
-func TestPlace(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name string
-		q    *planv1.Question
-		want *timestamppb.Timestamp
-	}{
-		{"never put off", &planv1.Question{CreateTime: at(4), Before: "before the merge"}, at(4)},
-		{"put off after", &planv1.Question{CreateTime: at(1), LaterTime: at(5)}, at(5)},
-		{"put off before its creation", &planv1.Question{CreateTime: at(7), LaterTime: at(0)}, at(7)},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			if got := Place(tc.q); !got.Equal(tc.want.AsTime()) {
-				t.Errorf("Place = %v, want %v", got, tc.want.AsTime())
-			}
-		})
-	}
-}
-
 // TestAsleep: a question put to sleep is out of the open ones until it wakes; an answered one waits for nothing.
 func TestAsleep(t *testing.T) {
 	t.Parallel()
@@ -166,7 +129,8 @@ func TestAsleep(t *testing.T) {
 		{"answered in its sleep", &planv1.Question{Code: "Q06", Sleep: &planv1.QuestionSleep{CreateTime: at(1)},
 			Answer: &planv1.Answer{Choice: planv1.Choice_CHOICE_YES}}, false, false},
 		{"woken", &planv1.Question{Code: "Q03", CreateTime: at(3), Sleep: woke(8)}, false, true},
-		{"put off after it woke", &planv1.Question{Code: "Q04", CreateTime: at(4), Sleep: woke(6), LaterTime: at(7)}, false, false},
+		{"woken, then answered", &planv1.Question{Code: "Q04", CreateTime: at(4), Sleep: woke(6),
+			Answer: &planv1.Answer{Choice: planv1.Choice_CHOICE_YES}}, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

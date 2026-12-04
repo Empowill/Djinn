@@ -609,59 +609,6 @@ test("a gesture presses its button and the card answers back in its colour", asy
   assert.doesNotMatch(refused.html(), /gesture-|is-pressed|question-wisp/);
 });
 
-test("Later sits before Move in a question's top right corner, pressed while the question is put off", () => {
-  const question = {
-    id: "q1",
-    code: "Q01",
-    text: "Which oil?",
-    options: ["Olive", "Paraffin"],
-    recommendation: "",
-    rounds: [],
-    revision: 0,
-    createTime: { seconds: 1_760_000_000n, nanos: 0 },
-  };
-  const later = [];
-  const card = live(s.WishQuestion, {
-    question,
-    onAnswer: async () => {},
-    onMove: () => {},
-    onLater: (q) => later.push(q.code),
-  });
-  // Two icons named by their labels, Later first; not pressed, its icon says it goes down.
-  assert.match(
-    card.html(),
-    /<div class="question-corner"><button class="question-corner-button question-later" aria-pressed="false" type="button" aria-label="Later"><svg[^>]*lucide-clock-arrow-down[^>]*>(?:(?!<\/svg>).)*<\/svg><\/button><button class="question-corner-button question-move" type="button" aria-label="Move to another wish">/,
-  );
-  assert.doesNotMatch(card.html(), /put off/);
-  card.one("question-later").onClick();
-  assert.deepEqual(later, ["Q01"]);
-
-  // Put off: pressed, its icon says it comes back up, and the grey line says when.
-  card.update({
-    question: {
-      ...question,
-      laterTime: { seconds: 1_760_000_600n, nanos: 0 },
-    },
-  });
-  assert.match(
-    card.html(),
-    /<button class="question-corner-button question-later is-pressed" aria-pressed="true" type="button" aria-label="Later"><svg[^>]*lucide-clock-arrow-up/,
-  );
-  assert.match(card.html(), /asked [^<]* · put off (?:at|[^<]* at) /);
-  card.one("question-later").onClick();
-  assert.deepEqual(later, ["Q01", "Q01"]);
-
-  // Without the write, no Later: Move alone in the corner.
-  const alone = s.renderToStaticMarkup(
-    h(s.WishQuestion, { question, onAnswer: async () => {}, onMove: () => {} }),
-  );
-  assert.doesNotMatch(alone, /question-later/);
-  assert.match(
-    alone,
-    /<div class="question-corner"><button class="question-corner-button question-move"/,
-  );
-});
-
 test("keyboard shortcuts on a question card: Enter, Shift+Enter, Ctrl+Enter, Enlighten, Withdraw, Move, composing, arrows, 1-4, and macOS hints", async () => {
   const answered = [];
   const enlightened = [];
@@ -1326,7 +1273,7 @@ test("a question of a wish without a lead session says no lead is told: open, th
   );
 });
 
-test("Sleep sits between Later and Move in a question's top right corner, and opens what it sleeps until", () => {
+test("Sleep sits before Move in a question's top right corner, no Later beside it (W1398), and opens what it sleeps until", () => {
   const question = {
     id: "q1",
     code: "Q01",
@@ -1342,12 +1289,12 @@ test("Sleep sits between Later and Move in a question's top right corner, and op
     question,
     onAnswer: async () => {},
     onMove: () => {},
-    onLater: () => {},
     onSleep: (q) => slept.push(q.code),
   });
+  assert.doesNotMatch(card.html(), /question-later|aria-label="Later"/);
   assert.match(
     card.html(),
-    /aria-label="Later">(?:(?!<\/button>).)*<\/button><button class="question-corner-button question-sleep" type="button" aria-label="Sleep"><svg[^>]*lucide-moon[^>]*>(?:(?!<\/svg>).)*<\/svg><\/button><button class="question-corner-button question-move"/,
+    /<div class="question-corner"><button class="question-corner-button question-sleep" type="button" aria-label="Sleep"><svg[^>]*lucide-moon[^>]*>(?:(?!<\/svg>).)*<\/svg><\/button><button class="question-corner-button question-move"/,
   );
   card.one("question-sleep").onClick();
   assert.deepEqual(slept, ["Q01"]);
