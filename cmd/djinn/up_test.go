@@ -161,12 +161,12 @@ func up(t *testing.T, home string, env []string) (out *buffer, addr string) {
 	return out, addr
 }
 
-// answering waits until a djinn answers in home, and returns its address.
-func answering(t *testing.T, home string, log func() string) string {
+// answering waits until a djinn answers in home at an address other than any in not, and returns its address.
+func answering(t *testing.T, home string, log func() string, not ...string) string {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
 	for {
-		if addr, err := server.ReadAddr(home); err == nil && cli.Alive(addr) {
+		if addr, err := server.ReadAddr(home); err == nil && !slices.Contains(not, addr) && cli.Alive(addr) {
 			return addr
 		}
 		if time.Now().After(deadline) {
@@ -435,7 +435,7 @@ func upReplacesTheAddressOfACrash(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cmd.Process.Signal(syscall.SIGINT); _ = cmd.Wait() })
-	addr := answering(t, home, errs.String)
+	addr := answering(t, home, errs.String, stale)
 	if addr == stale || !strings.Contains(errs.String(), "did not stop cleanly") {
 		t.Fatalf("address %q after a crash, stderr:\n%s", addr, errs.String())
 	}
@@ -491,7 +491,7 @@ func TestUpRefusesAHeldDataFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cmd.Process.Signal(syscall.SIGINT); _ = cmd.Wait() })
-	addr := answering(t, home, stderr.String)
+	addr := answering(t, home, stderr.String, dead)
 	if addr == dead || !strings.Contains(stderr.String(), "did not stop cleanly") {
 		t.Fatalf("address %q once the lock went, stderr:\n%s", addr, stderr.String())
 	}

@@ -9,9 +9,13 @@ import {
   type MessageShape,
 } from "@bufbuild/protobuf";
 import type { Gate, Machine } from "../../gen/ts/machine/v1/machine_pb";
+import { timestampNow } from "@bufbuild/protobuf/wkt";
 import {
+  AnswerSchema,
   type Block,
   BlockSchema,
+  type Choice,
+  type Closer,
   Change,
   type InboxItem,
   InboxItemSchema,
@@ -162,6 +166,15 @@ export interface Store {
   // Puts a question a write returned in place of the one shown, at once: the screens show what djinn stored without
   // waiting for a read, which a slow call may hold.
   putQuestion(question: Question): void;
+  // Shows a question answered at once, before djinn has it (W1357): it leaves the open questions now, and a read or a
+  // watch message that left before the answer never brings it back (questionBehind). The returned function takes the
+  // answer back, when djinn refused it: the question shows as it was, in its place, unless a copy from djinn came
+  // meanwhile. Nothing to show, the question not read, it does nothing.
+  answerAhead(
+    wishId: string,
+    id: string,
+    answer: { choice: Choice; note: string; actor: Closer },
+  ): () => void;
   // Reads the machine and its gates.
   readMachine(): Promise<void>;
   // How far a read is for a kind (and a wish when the kind is a wish's): reading, slow after 2 s, ready, or failed.
@@ -1661,6 +1674,15 @@ export function createStore(
     );
   }
 
+  function putQuestion(question: Question) {
+    const detail = state.details[question.wishId];
+    if (!detail?.loadedKinds.has(Change.QUESTION)) return;
+    const changes = create(WishChangesSchema, { questions: [question] });
+    const next = apply(detail, changes, {});
+    if (next !== detail)
+      set({ details: { ...state.details, [question.wishId]: next } });
+  }
+
   return {
     clients,
     getState: () => state,
@@ -1885,13 +1907,26 @@ export function createStore(
       };
     },
     readPrompt,
-    putQuestion(question) {
-      const detail = state.details[question.wishId];
-      if (!detail?.loadedKinds.has(Change.QUESTION)) return;
-      const changes = create(WishChangesSchema, { questions: [question] });
-      const next = apply(detail, changes, {});
-      if (next !== detail)
-        set({ details: { ...state.details, [question.wishId]: next } });
+    putQuestion,
+    answerAhead(wishId, id, answer) {
+      const shown = state.details[wishId]?.questions.find((q) => q.id === id);
+      if (!shown || shown.answer || shown.withdrawal) return () => {};
+      const ahead = create(QuestionSchema, {
+        ...shown,
+        answer: create(AnswerSchema, { ...answer, createTime: timestampNow() }),
+      });
+      putQuestion(ahead);
+      return () => {
+        const detail = state.details[wishId];
+        const at = detail?.questions.findIndex((q) => q.id === id) ?? -1;
+        if (at < 0 || !equals(QuestionSchema, detail.questions[at], ahead))
+          return;
+        const questions = detail.questions.slice();
+        questions[at] = shown;
+        set({
+          details: { ...state.details, [wishId]: { ...detail, questions } },
+        });
+      };
     },
     changed(wishId, changes) {
       mark(wishId, changes);
