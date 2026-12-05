@@ -139,6 +139,10 @@ a mockup option is selected), which grows as you write up to 8,000 characters, w
 - **Withdraw question…** closes a question that no longer matters, without an answer, once you confirm, with a note on
   why if you like. It shows as **Withdrawn**, and is no decision.
 
+Your answer shows at once: the question leaves the column as you answer, without waiting for Djinn, and the next one
+opens, so you can go on. Should Djinn refuse the answer, the question comes back in its place, as it was, with the
+option you picked and the note you wrote, and a short message says why.
+
 ### Where your answer goes
 
 Your answer goes to the Djinn, which turns it into tasks itself, placing them in the plan. Three answers act without

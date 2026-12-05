@@ -69,6 +69,7 @@ type tasks struct {
 	mu     sync.Mutex
 	rank   map[string]int
 	place  map[string]int
+	prior  map[string]bool // the tasks Djinn serves first (Tasks.Prior)
 	works  map[string]bool
 	ifrits map[string]ifritAt
 	notes  []string
@@ -152,6 +153,18 @@ func (f *tasks) Places(_ context.Context, ids []string) map[string]int {
 	for _, id := range ids {
 		if p, ok := f.place[id]; ok {
 			out[id] = p
+		}
+	}
+	return out
+}
+
+func (f *tasks) Prior(_ context.Context, ids []string) map[string]bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := map[string]bool{}
+	for _, id := range ids {
+		if f.prior[id] {
+			out[id] = true
 		}
 	}
 	return out

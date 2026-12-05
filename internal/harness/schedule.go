@@ -513,6 +513,18 @@ func (h *Harness) Places(ctx context.Context, taskIDs []string) map[string]int {
 	return out
 }
 
+// Prior tells which of the tasks Djinn serves first (dispatch.Prior): a gate lets their commands pass an alone command
+// that waits for a declared gate. An unknown task is not in the map.
+func (h *Harness) Prior(ctx context.Context, taskIDs []string) map[string]bool {
+	out := map[string]bool{}
+	for _, id := range taskIDs {
+		if t, err := store.Get[*planv1.Task](ctx, h.store, id); err == nil && dispatch.Prior(t) {
+			out[id] = true
+		}
+	}
+	return out
+}
+
 // Describe names a task for those who wait behind it: its code and title.
 func (h *Harness) Describe(ctx context.Context, taskID string) (string, error) {
 	t, err := store.Get[*planv1.Task](ctx, h.store, taskID)
