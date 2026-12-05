@@ -131,11 +131,18 @@ export {
   FolderField,
   MakeWish,
   ShortcutField,
-  SleepQuestionDialog,
-  sleepRequests,
-  sleepTasks,
-  sleepUntil,
 } from "@/src/wish-dialogs.tsx";
+export { SleepQuestionDialog } from "@/src/sleep-dialog.tsx";
+export {
+  readTyped,
+  rfc3339,
+  searchSleep,
+  sleepItems,
+  sleepRequests,
+  sleepShortcuts,
+  sleepTasks,
+  whenText,
+} from "@/src/data/sleep.ts";
 export { PromptShape, promptShape } from "@/src/wish-composer.tsx";
 export {
   BranchChoice,

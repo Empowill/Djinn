@@ -54,11 +54,8 @@ import {
   proofWords,
   useStickyRoom,
 } from "./azima";
-import {
-  MoveQuestionDialog,
-  SleepQuestionDialog,
-  WithdrawQuestionDialog,
-} from "./wish-dialogs";
+import { SleepQuestionDialog } from "./sleep-dialog";
+import { MoveQuestionDialog, WithdrawQuestionDialog } from "./wish-dialogs";
 import { TaskSections, type View, ViewTabs } from "./task-tabs";
 import { OperatingLoad } from "./operating-load";
 import { SpentLine } from "./usage";
@@ -147,7 +144,6 @@ export function FlightPlan({
     urge,
     move,
     withdraw,
-    later,
     sleep,
   } = useWrites(onToast);
   const waits =
@@ -232,11 +228,6 @@ export function FlightPlan({
     (question: Question) =>
       setWithdrawingQuestion({ wishId: question.wishId, question }),
     [],
-  );
-  const laterQuestion = useCallback(
-    (question: Question) =>
-      later(question.wishId, question.id, !!question.laterTime),
-    [later],
   );
   const [sleepingQuestion, setSleepingQuestion] = useState<Question | null>(
     null,
@@ -773,7 +764,6 @@ export function FlightPlan({
                     onEnlighten={handleQuestionEnlighten}
                     onMove={moveQuestion}
                     onWithdraw={withdrawQuestion}
-                    onLater={laterQuestion}
                     onSleep={setSleepingQuestion}
                     asleep={plan.asleep}
                     onWake={wakeQuestion}

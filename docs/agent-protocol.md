@@ -78,9 +78,9 @@ The Djinn is the agent the developer talks to. It changes the plan with `djinn`,
   `djinn question move <question> --wish <wish> [--follow]` moves an open question to another wish (retiring its code
   in this wish, taking the next code in the other; `--follow` moves tasks naming this question as their decision along
   with it). `djinn question withdraw <question> [--note "…"]` withdraws an open question without an answer.
-  `djinn question later <question> [--clear]` puts an open question off (the window's Later): Djinn stores the time
-  (`later_time`), and the window, the page and the brief list a wish's open questions by the later of when each was
-  asked and when it was put off (`render.Place`, `byAsked`), oldest first; `--clear` gives it its place back.
+  A wish's open questions are listed as they were asked, oldest first, a woken one first (`render.ByPlace`,
+  `byAsked`). `djinn question later` is gone (W1398): to put a question off, sleep it (`--until 1h`, `--until 3d`);
+  `Question.later_time` is reserved, and a time stored before is ignored.
 - **Asleep questions (Decision Q33).** `djinn question sleep <question> --until …` (or `--sleep-until` on `ask` and
   `revise`) stores typed conditions (`Question.sleep`, `SleepCondition`), all to hold: a task of the wish over, by code
   (done, stopped, cancelled or deleted; an azima, closed); `merged:W45`, a request merged as Djinn knows it (the
