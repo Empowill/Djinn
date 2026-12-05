@@ -39,15 +39,18 @@ import (
 	"github.com/empowill/djinn/internal/machine"
 )
 
-// Tasks is what the gates need from the tasks: to name a holder, to rank waiters by their wish and their azima, to tell a task's
-// events, whether a task's worker runs, which holds its gates in its own slot, and whether a task is a lit ifrit, which
-// holds its gates until it goes out or ends. The harness is one.
+// Tasks is what the gates need from the tasks: to name a holder, to rank waiters by their wish and their azima, to know
+// the tasks served first, to tell a task's events, whether a task's worker runs, which holds its gates in its own slot,
+// and whether a task is a lit ifrit, which holds its gates until it goes out or ends. The harness is one.
 type Tasks interface {
 	Describe(ctx context.Context, taskID string) (string, error)
 	Ranks(ctx context.Context, taskIDs []string) map[string]int
 	// Places gives the position of each task's azima among the azimas of its wish (Task.rank), from 0; a task part of
 	// no azima, or unknown, is not in the map.
 	Places(ctx context.Context, taskIDs []string) map[string]int
+	// Prior tells which of the tasks Djinn serves first (dispatch.Prior): urgent, for feedback, a correction, an
+	// investigation…; their commands pass an alone command that waits for a declared gate. Unknown: not in the map.
+	Prior(ctx context.Context, taskIDs []string) map[string]bool
 	Note(taskID string, ev harness.Event)
 	// Works tells whether the task's worker runs in a slot. The gates never call it with their lock held: the harness
 	// asks them what a task holds (Held) with its own lock held, which Works takes.
@@ -869,9 +872,12 @@ func (g *Gates) Outside() (n, merges int) {
 // come. A waiter for a merge or a push that cannot have its gate yet keeps it from the others; within a class, one the
 // memory holds goes before one it does not. A gate held shared waits in the same order: an admission (Request.Shared)
 // for the pressure and the memory only, a light command under a gate's name also for one that holds that name alone
-// and for a merge that waits for it. A heavy command, gate or admission, also waits while another task's heavy command
-// holds its own, and a merge or a push that waits so keeps the turn from the heavy commands of the workers; one under a
-// gate's name does not wait for the light commands that share it. On macOS, the memory available holds no command
+// and for a merge that waits for it. The first in this order that waits to hold a declared gate alone keeps it from
+// those that stand after it or ask it after, but the merges, the pushes and the requests of a task served first
+// (Tasks.Prior). A heavy command, gate or
+// admission, also waits while another task's heavy command holds its own, and a merge or a push that waits so keeps the
+// turn from the heavy commands of the workers; one under a gate's name does not wait for the light commands that share
+// it. On macOS, the memory available holds no command
 // (Policy.Room): the pressure level does. Normal admits; at warning, a heavy command beside a measured holder waits
 // (Policy.Warned), as long as for the memory at most; at critical, every waiter waits (Policy.GatePressure).
 func (g *Gates) pass(ctx context.Context) {
@@ -889,9 +895,9 @@ func (g *Gates) pass(ctx context.Context) {
 		}
 	}
 	g.mu.Unlock()
-	ranks, places := map[string]int{}, map[string]int{}
+	ranks, places, priors := map[string]int{}, map[string]int{}, map[string]bool{}
 	if g.tasks != nil && len(ids) > 0 {
-		ranks, places = g.tasks.Ranks(ctx, ids), g.tasks.Places(ctx, ids)
+		ranks, places, priors = g.tasks.Ranks(ctx, ids), g.tasks.Places(ctx, ids), g.tasks.Prior(ctx, ids)
 	}
 	rank := func(w *waiter) int {
 		if r, ok := ranks[w.taskID]; ok {
@@ -905,6 +911,8 @@ func (g *Gates) pass(ctx context.Context) {
 		}
 		return math.MaxInt // Part of no azima: after the ranked azimas of its wish.
 	}
+	// prior: Djinn's merge or push, or a request of a task Djinn serves first (Tasks.Prior).
+	prior := func(w *waiter) bool { return w.first || priors[w.taskID] }
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -936,11 +944,16 @@ func (g *Gates) pass(ctx context.Context) {
 	// them), to find a task that would wait for itself (ownHold).
 	blocker, mergeHead := map[*waiter]*waiter{}, map[string]*waiter{}
 	var waits []waitNow
-	// The first come of those that wait to hold a declared gate alone, by name: who comes after it to share it goes
-	// behind it.
-	aloneNext := map[string]*waiter{}
-	for _, w := range g.queue {
-		if o := aloneNext[w.name]; w.exclusive && (o == nil || w.seq < o.seq) {
+	// The first, in this order, of those that wait to hold a declared gate alone, by name: who stands after it in this
+	// order or came after it, alone or to share it, goes behind it, even while it waits for the heavy turn or the memory
+	// (W1327, Q753: W1269's film.sh, alone and light, passed a proof.sh that waited for the heavy turn). Its place, not
+	// its arrival alone: a request that came before it but stands after it does not pass it (PR #52); its arrival too:
+	// one ranked before it that came after it waits all the same, or requests to share would keep it waiting forever.
+	// A request of a task served first passes it, unless it is of one too.
+	aloneNext, at := map[string]*waiter{}, make(map[*waiter]int, len(queue))
+	for i, w := range queue {
+		at[w] = i
+		if w.exclusive && aloneNext[w.name] == nil {
 			aloneNext[w.name] = w
 		}
 	}
@@ -956,7 +969,7 @@ func (g *Gates) pass(ctx context.Context) {
 		if h == nil && w.exclusive {
 			sharer = g.sharer(w)
 		}
-		if a := aloneNext[w.name]; h == nil && w.shared && a != nil && a.seq < w.seq {
+		if a := aloneNext[w.name]; h == nil && a != nil && a != w && (at[a] < at[w] || a.seq < w.seq) && (!prior(w) || prior(a)) {
 			ahead = a
 		}
 		heavy := g.heavyHolder(w)
@@ -992,11 +1005,13 @@ func (g *Gates) pass(ctx context.Context) {
 			cause, kind = base, machinev1.GateWaitCause_GATE_WAIT_CAUSE_HELD
 		case ahead != nil:
 			blocker[w] = ahead
-			// Named with what the one ahead waits for: the gate's holder, or the first that shares it.
+			// Named with what the one ahead waits for: the first that shares the gate, or the heavy command of the turn.
 			why = "behind " + ahead.who + ", which waits to hold it alone"
 			cause, kind = "behind "+ahead.who, machinev1.GateWaitCause_GATE_WAIT_CAUSE_HELD
 			if s := g.sharer(ahead); s != nil {
 				why, cause = why+", shared by "+s.who, cause+", shared by "+s.who
+			} else if hv := g.heavyHolder(ahead); hv != nil {
+				why, cause = why+", after the heavy command of "+hv.who, cause+", after the heavy command of "+hv.who
 			}
 			base = why
 		case pressure != "":

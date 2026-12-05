@@ -139,6 +139,10 @@ a mockup option is selected), which grows as you write up to 8,000 characters, w
 - **Withdraw question…** closes a question that no longer matters, without an answer, once you confirm, with a note on
   why if you like. It shows as **Withdrawn**, and is no decision.
 
+Your answer shows at once: the question leaves the column as you answer, without waiting for Djinn, and the next one
+opens, so you can go on. Should Djinn refuse the answer, the question comes back in its place, as it was, with the
+option you picked and the note you wrote, and a short message says why.
+
 ### Where your answer goes
 
 Your answer goes to the Djinn, which turns it into tasks itself, placing them in the plan. Three answers act without
@@ -164,26 +168,31 @@ If the Djinn is not running, the answer is kept and says **Waiting for the Djinn
 > "Yes, with a notice when the PDF is ready". You agree, type "keep it under 2 s for small ones" in the note, and rub
 > the lamp. The Djinn spawns the tasks, and the decision log shows Q07 with your note and the tasks it led to.
 
-## Later
-
-**Later**, the clock in the top right corner of the open card, puts a question off: it goes to the bottom of the list,
-below every question asked before, and stays there, in the window and for the Djinn. A question asked afterwards still
-comes below it. The card says when you put it off, and the next question opens.
-
-Later changes the order only, never the level: a blocking question put off still blocks, and still leads the bar. The
-same button, pressed again, gives the question back its place. A question being investigated has no Later.
-
 ## Asleep until
 
-**Sleep**, the moon beside Later, puts a question away until something happens: it waits for what you tick, all of
-it, and wakes on its own once all of it holds.
+**Sleep**, the moon in the top right corner of the open card, beside Move, puts a question away until something
+happens: it waits for what you pick, all of it, and wakes on its own once all of it holds. There is no Later any more:
+to put a question off for a while, sleep it for a while.
+
+The moon opens a dialog made for the common case, three clicks: the moon, **Tomorrow 9:00**, **Sleep**.
+
+- **A time in one click.** In 1 h, Tonight (18:00, gone after 17:00), Tomorrow 9:00, Monday 9:00 and In 3 days, each
+  with the exact time written under it. The weekend is not skipped: Tomorrow on a Friday is Saturday. **Pick…** unfolds
+  seven days and four hours to choose from. A question sleeps until one time at most: two times that must both come
+  are the later one.
+- **One search for the rest.** It has the focus: the tasks of the wish, its azimas and the requests to merge, in their
+  groups, the question's own task first. A task gives "is over", a request "is merged". It also reads what you type as
+  the command line does: a delay (3d, 1d12h), a day (2026-12-10), a day and an hour (2026-12-10 14:30), an hour alone
+  (14:30, the next one to come), or the address of a pull or merge request, even one no watcher babysits. Anything else
+  goes as you typed it, and Djinn says what it does not understand.
+- **Tokens and a line.** What you pick shows as tokens you can take off, and a line says in plain words when the
+  question wakes. Up and Down move in the search, Enter picks, Ctrl+Enter puts the question to sleep.
 
 | You can wait for | It holds when |
 | --- | --- |
-| Tasks of the wish | Each is over: done, stopped or cancelled; an azima, closed |
-| Pull or merge requests | Each is merged, as the watcher that babysits it says |
-| A day and an hour | The time has come |
-| Other conditions | Typed in a line: a task's code, merged with a task's code, a date, or a delay such as 3d |
+| Tasks and azimas of the wish | Each is over: done, stopped or cancelled; an azima, closed |
+| Pull or merge requests | Each is merged, as the watcher that babysits it says, or as its forge says for an address |
+| A time | The time has come |
 
 Asleep, the question leaves the column, the bar and the notifications. Below the column, a grey line counts the
 questions asleep; a click lists them, each with what it waits for and a **Wake** button that brings it back now.
@@ -246,8 +255,6 @@ Any other move, asked by the Djinn or a worker, is noted: you make it, and the D
   shapes the tasks the answer leads to.
 - **Treating a grey card as urgent.** A blocking question holds a worker, or work that cannot start; one that can wait
   can wait for tomorrow. The bar shows you only what holds a wish up.
-- **Putting off a blocking question.** Later moves it down the list; its worker still waits, and so do the tasks
-  that come after it.
 - **Putting to sleep what you could answer now.** A question asleep holds nothing up while it sleeps; one a worker
   waits on should be answered, not put away.
 - **Guessing rather than asking for light.** Enlighten me costs an investigator's time and a little of your agent's

@@ -151,7 +151,6 @@ export function QuestionColumn({
   onEnlighten,
   onMove,
   onWithdraw,
-  onLater,
   onSleep,
   asleep = [],
   onWake,
@@ -179,8 +178,6 @@ export function QuestionColumn({
   onEnlighten?: (note: string, question?: Question) => Promise<void>;
   onMove?: (question: Question) => void;
   onWithdraw?: (question: Question) => void;
-  // Puts a question off for later, or gives it its place back; resolves once djinn has it.
-  onLater?: (question: Question) => Promise<unknown>;
   // Puts a question to sleep until conditions hold (SleepQuestionDialog).
   onSleep?: (question: Question) => void;
   // The questions asleep, counted in a line below the others, listed on demand (AsleepQuestions), each woken by hand.
@@ -279,34 +276,6 @@ export function QuestionColumn({
       land.current = undefined;
     };
   }, [land, select]);
-
-  // Put off, the open question goes to the bottom of its wish's list: the one that came after it opens, as when it
-  // leaves (the last stays open). Given its place back, it stays open and the page follows it there.
-  const later = useMemo(
-    () =>
-      onLater &&
-      ((question: Question) => {
-        const { order } = state.current;
-        const next = order[order.indexOf(question.id) + 1];
-        const back = !!question.laterTime;
-        void onLater(question).then(
-          () => {
-            if (!back) {
-              if (next) select(next);
-              return;
-            }
-            requestAnimationFrame(() => {
-              const element = document.getElementById(
-                `question-${question.id}`,
-              );
-              if (element) toTitle(element);
-            });
-          },
-          () => {},
-        );
-      }),
-    [onLater, select],
-  );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -452,7 +421,6 @@ export function QuestionColumn({
               onEnlighten={onEnlighten}
               onMove={onMove}
               onWithdraw={onWithdraw}
-              onLater={later}
               onSleep={onSleep}
             />
           ))}
