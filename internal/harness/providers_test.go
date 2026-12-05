@@ -229,6 +229,26 @@ func catalog() []catalogCase {
 					t.Errorf("args = %q", args)
 				}
 			}},
+		{provider: "claude", fixture: "auth-failed", want: []string{"STATUS", "TEXT", "ERROR", "USAGE"},
+			err: "Failed to authenticate: OAuth session expired and could not be refreshed",
+			check: func(t *testing.T, events []Event, _, _ string) {
+				if !event(t, events, "TEXT").SignedOut {
+					t.Errorf("TEXT event not marked signed out")
+				}
+				if !event(t, events, "ERROR").SignedOut {
+					t.Errorf("ERROR event not marked signed out")
+				}
+			}},
+		{provider: "claude", fixture: "auth-no-credential", want: []string{"STATUS", "TEXT", "ERROR", "USAGE"},
+			err: "Not logged in · Please run /login",
+			check: func(t *testing.T, events []Event, _, _ string) {
+				if !event(t, events, "TEXT").SignedOut {
+					t.Errorf("TEXT event not marked signed out")
+				}
+				if !event(t, events, "ERROR").SignedOut {
+					t.Errorf("ERROR event not marked signed out")
+				}
+			}},
 
 		// Antigravity.
 		{provider: "antigravity", fixture: "success", want: []string{"STATUS", "TEXT", "USAGE"},

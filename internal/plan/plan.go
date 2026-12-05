@@ -84,6 +84,7 @@ type options struct {
 	ifritWaits      IfritWaits
 	overlaps        Overlaps
 	usage           func() []*planv1.AccountUsage
+	recheck         func(context.Context)
 	publisher       *Publisher
 }
 
@@ -170,6 +171,12 @@ func WithUsage(usage func() []*planv1.AccountUsage) Option {
 	return func(o *options) { o.usage = usage }
 }
 
+// WithRecheck lets LeadService.Accounts check again at once the sign-ins set aside as signed out
+// (harness.RecheckSignIns).
+func WithRecheck(recheck func(context.Context)) Option {
+	return func(o *options) { o.recheck = recheck }
+}
+
 // WithOverlaps gives a wish's brief its Overlaps section: the open tasks that touch the same files.
 func WithOverlaps(overlaps Overlaps) Option {
 	return func(o *options) { o.overlaps = overlaps }
@@ -233,7 +240,7 @@ func Handlers(s *store.Store, opts ...Option) map[string]http.Handler {
 	p, h = planv1connect.NewInboxServiceHandler(&Inbox{Wishes: wishes}, opt)
 	out[p] = h
 	// Its request holds the files a message hands the lead (Tell): up to 10 of 20 MB each.
-	p, h = planv1connect.NewLeadServiceHandler(&LeadService{Wishes: wishes, Usage: o.usage}, opt,
+	p, h = planv1connect.NewLeadServiceHandler(&LeadService{Wishes: wishes, Usage: o.usage, Recheck: o.recheck}, opt,
 		connect.WithReadMaxBytes(maxTellBytes))
 	out[p] = h
 	tilasms := &Tilasms{Store: s, Home: o.home, Show: o.show, URL: o.url, Marks: marks, Wake: wishes.Queued, Questions: questions,

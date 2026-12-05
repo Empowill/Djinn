@@ -7,7 +7,9 @@
 // needed before something (orange, under its before words); one that can wait is in the questions column alone. A
 // choice the lead's agent shows in its terminal (an approval, a folder to trust) is blocking too: its options are
 // buttons that answer it there. A usage limit the lead Djinn drives hit is blocking too: its moves are buttons that
-// take the lead to another agent or account, the developer's choice, never Djinn's. Each lit ifrit has a band right after that choice, the one with the latest activity
+// take the lead to another agent or account, the developer's choice, never Djinn's. A sign-in Djinn set aside as
+// signed out is blocking too, even when another sign-in took over: the command that signs it in again, to copy, and a
+// button that checks it again at once; the line goes once it signs in (Djinn checks it every 5 minutes). Each lit ifrit has a band right after that choice, the one with the latest activity
 // first: its links, its countdown once Djinn warned it goes out, the first line of its last reply, then its own
 // questions and the lead's questions about it that hold up their wish, which leave the lines below; without a lit
 // ifrit, the order is the one above.
@@ -15,12 +17,14 @@ import {
   ArrowDownRight,
   BellRing,
   CircleUserRound,
+  LogIn,
   TerminalSquare,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 
 import {
   type Account,
+  type AccountUsage,
   type LeadLimit,
   type LeadPrompt,
   Provider,
@@ -38,10 +42,10 @@ import {
   urgency,
   type Waiting,
 } from "./data/flight";
-import { firstLine, useNow } from "./data/format";
+import { date, firstLine, useNow } from "./data/format";
 import { ifritLinks, ifritPhase, ifritWord } from "./data/ifrit";
 import { mainLink } from "./data/links";
-import { t } from "./i18n";
+import { language, t } from "./i18n";
 import { IfritCountdown, IfritLinks, KeepLit } from "./ifrit";
 import { MoveLink } from "./link";
 import { seatName } from "./wish-head";
@@ -68,6 +72,8 @@ export interface Attention {
   prompt?: LeadPrompt;
   // The usage limit the driven lead hit, for its line, and the accounts that name its moves: each moves the lead.
   limit?: { limit: LeadLimit; accounts: Account[] };
+  // A sign-in set aside as signed out, for its line: the command that signs it in again.
+  signedOut?: AccountUsage;
   // A move's main link, where the developer acts: a button beside its line.
   link?: string;
   // A lit ifrit's band: the ifrit, and the lines of its questions and of the lead's questions about it.
@@ -108,6 +114,7 @@ export function attentionOf(
   prompt?: LeadPrompt,
   ifrits: readonly Item<Task>[] = [],
   limit?: { limit: LeadLimit; accounts: Account[] },
+  signedOut: readonly AccountUsage[] = [],
 ): Attention[] {
   const out: Attention[] = [];
   // The band each question goes to, by its id, and who asked it.
@@ -167,6 +174,22 @@ export function attentionOf(
         limit: limit.limit.text,
       }),
       limit,
+    });
+  for (const usage of signedOut)
+    out.push({
+      key: `signed-out-${usage.provider}-${usage.account}`,
+      level: "blocking",
+      label: t("signed_out.label"),
+      target: `signed-out-${usage.provider}-${usage.account}`,
+      wishId: "",
+      code: "",
+      text: usage.account
+        ? t("signed_out.text", {
+            agent: agentName(usage.provider),
+            account: usage.account,
+          })
+        : t("signed_out.text_own", { agent: agentName(usage.provider) }),
+      signedOut: usage,
     });
   for (const question of [...questions].sort(byAsked)) {
     const { wish, item, blocking } = question;
@@ -233,7 +256,9 @@ export function attentionOf(
     });
   out.sort(urgent);
   // The lead's choice, or its limit, stays first: until it is made, the lead relays nothing to any ifrit.
-  const first = out.findIndex((line) => !line.prompt && !line.limit);
+  const first = out.findIndex(
+    (line) => !line.prompt && !line.limit && !line.signedOut,
+  );
   out.splice(first < 0 ? out.length : first, 0, ...bands.values());
   return out;
 }
@@ -373,6 +398,12 @@ export function AttentionBar({
             return (
               <li key={item.key}>
                 <LeadLimitItem item={item} limit={item.limit} />
+              </li>
+            );
+          if (item.signedOut)
+            return (
+              <li key={item.key}>
+                <SignedOutItem item={item} usage={item.signedOut} />
               </li>
             );
           if (item.band)
@@ -634,6 +665,106 @@ function LeadLimitItem({
       ) : (
         <p className="attention-prompt-lines">{t("lead_limit.none")}</p>
       )}
+      {error && (
+        <p className="attention-prompt-error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// clockOf is a date's hour and minute, in the window's language.
+function clockOf(d: Date): string {
+  return d.toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" });
+}
+
+// agentName names an agent in a line: Claude Code, Codex, Antigravity.
+function agentName(provider: Provider): string {
+  switch (provider) {
+    case Provider.CODEX:
+      return "Codex";
+    case Provider.ANTIGRAVITY:
+      return "Antigravity";
+    default:
+      return "Claude Code";
+  }
+}
+
+// SignedOutItem is the line of a sign-in Djinn set aside as signed out: what happened, the command that signs it in
+// again with a button that copies it, when Djinn last checked it, and a button that checks it again now
+// (LeadService.Accounts with recheck). The line goes once Djinn finds it signed in.
+function SignedOutItem({
+  item,
+  usage,
+}: {
+  item: Attention;
+  usage: AccountUsage;
+}) {
+  const clients = useClients();
+  const [checking, setChecking] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState("");
+  const checked = date(usage.checkedTime);
+  const since = date(usage.signedOutTime);
+  const check = async () => {
+    setChecking(true);
+    setError("");
+    try {
+      await clients.lead.accounts({ recheck: true });
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setChecking(false);
+    }
+  };
+  const copy = () =>
+    void navigator.clipboard
+      .writeText(usage.loginCommand)
+      .then(() => setCopied(true))
+      .catch((err) => setError(message(err)));
+  return (
+    <div
+      id={item.target}
+      className={`attention-item attention-prompt level-${item.level}`}
+    >
+      <div className="attention-prompt-head">
+        <span className="attention-level">
+          <LogIn size={14} aria-hidden="true" />
+          {item.label}
+        </span>
+        <span className="attention-text">{item.text}</span>
+      </div>
+      <p className="attention-prompt-lines">
+        {since && t("signed_out.since", { time: clockOf(since) })}{" "}
+        {checked
+          ? t("signed_out.checked", { time: clockOf(checked) })
+          : t("signed_out.every")}
+      </p>
+      {usage.loginCommand && (
+        <pre className="attention-prompt-lines" title={t("signed_out.command")}>
+          {usage.loginCommand}
+        </pre>
+      )}
+      <div
+        className="attention-prompt-options"
+        role="group"
+        aria-label={item.text}
+      >
+        {usage.loginCommand && (
+          <button className="button secondary small" onClick={copy}>
+            {copied ? t("markdown.copied") : t("markdown.copy")}
+          </button>
+        )}
+        <button
+          className="button secondary small"
+          disabled={checking}
+          title={t("signed_out.check_detail")}
+          onClick={() => void check()}
+        >
+          {t("signed_out.check")}
+        </button>
+      </div>
       {error && (
         <p className="attention-prompt-error" role="alert">
           {error}
