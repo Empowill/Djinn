@@ -309,9 +309,11 @@ func TestUpgradeFromTerminalLead(t *testing.T) {
 	if n := starts(t, count); n != 0 {
 		t.Fatalf("interactive claude started %d times, want 0", n)
 	}
-	if errs := r.errs.String(); !strings.Contains(errs, "lead does not run again: Djinn drives the lead") {
-		t.Fatalf("djinn up says:\n%s", errs)
-	}
+	// The test reads djinn up's stderr through a pipe a goroutine copies: what it wrote before its address may not be
+	// in the buffer yet when the address answers (macOS CI, PR #56).
+	waitUntil(t, "djinn up saying the terminal lead does not run again", func() bool {
+		return strings.Contains(r.errs.String(), "lead does not run again: Djinn drives the lead")
+	})
 	shows, err := ui.WatchShow(ctx, connect.NewRequest(&uiv1.UiServiceWatchShowRequest{}))
 	if err != nil {
 		t.Fatal(err)
