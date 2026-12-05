@@ -46,7 +46,8 @@ func KeyArgs(args []string, dirs ...string) string {
 // playwright test; python3 for an inline script (python3 - <<…). A command never measured is given the cost of the
 // others of its head in its project (Peaks.Cost). "" when the key has no word, holds more than one command (gofmt -l .
 // ; go build: its peak is the heavier one's, which no other command of its first word has), or starts with a light
-// program (Light: sed -i, mv, cat): such a key neither lends its cost nor borrows one (W139).
+// program (Light: sed -i, mv, cat): such a key lends its cost to none (W139). A key of several commands borrows its
+// parts' cost instead (byParts, W1271); a light one borrows none.
 func Head(key string) string {
 	parts := keyParts(key, nil, 0)
 	if len(parts) != 1 {
@@ -114,10 +115,13 @@ func cut(key string) string {
 	return key
 }
 
-// part is a simple command of a shell line: its words, and the operator before it ("" for the first).
+// part is a simple command of a shell line: its words, and the operator before it ("" for the first). after is set
+// when a sequential operator (; && ||) dropped with a part before it (keyParts) still parts it from the part kept
+// before: in a ; printf x | b, b keeps its | in the key, yet runs after a, not beside it (PR 53).
 type part struct {
 	op    string
 	words []string
+	after bool
 }
 
 // keyWords is the key of command as words, its operators among them.
@@ -159,17 +163,21 @@ func keyParts(command string, dirs []string, depth int) []part {
 	// by cat or tee, a script before the command that runs it, unless a pipe hands it on. All of it when nothing else is
 	// left: the command is then its own key.
 	var kept []part
+	after := false
 	for i, p := range all {
 		head := path.Base(p.words[0])
 		piped := i+1 < len(all) && all[i+1].op == "|"
 		written := (head == "cat" || head == "tee") && !piped &&
 			slices.ContainsFunc(p.words, func(w string) bool { return strings.HasPrefix(w, "<<") })
 		if p.op == "|" && filters[head] || !assignment(p.words[0]) && setUps[head] || onlyAssignments(p.words) || written {
+			after = after || p.op != "" && !together(p.op)
 			continue
 		}
 		if len(kept) == 0 {
 			p.op = ""
 		}
+		p.after = len(kept) > 0 && after && together(p.op)
+		after = false
 		kept = append(kept, p)
 	}
 	if len(kept) == 0 {
