@@ -456,6 +456,18 @@ func (s *Situation) Order() []*planv1.Task {
 // order of the wishes and of their azimas.
 const workLevel = 4
 
+// resumeLevel is the tier of the paused workers Djinn resumes (taskPriority), after the tasks it serves first (Prior).
+const resumeLevel = 3
+
+// Prior tells whether Djinn serves the task before the workers it resumes and the work (taskPriority): urgent, for a
+// repair or the developer's feedback, an investigator, a question worker, an investigation or a mockup, a correction
+// (the repair of red checks, of a push's too), a review. A command of one passes a declared gate's alone command that
+// waits for its turn (W1327, Q753).
+func Prior(t *planv1.Task) bool {
+	level, _ := taskPriority(t, nil)
+	return level < resumeLevel
+}
+
 func taskPriority(t *planv1.Task, depCounts map[string]int) (level int, sub int) {
 	switch {
 	case Feedback(t):
@@ -473,7 +485,7 @@ func taskPriority(t *planv1.Task, depCounts map[string]int) (level int, sub int)
 	case t.GetReview() != nil:
 		return 2, 1
 	case Resuming(t):
-		return 3, 0
+		return resumeLevel, 0
 	default:
 		return workLevel, -depCounts[t.GetId()]
 	}
