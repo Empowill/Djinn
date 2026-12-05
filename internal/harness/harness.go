@@ -1057,6 +1057,16 @@ func (h *Harness) spawn(
 		}
 		prompt += "\n\n" + material
 	}
+	if kind != planv1.Provider_PROVIDER_WATCH {
+		// The files handed to the lead that the lead's words name, with the description it wrote of each.
+		files, err := plan.FileContext(ctx, h.store, h.home, plan.LeadWords(prompt))
+		if err != nil {
+			return nil, plan.Status(err)
+		}
+		if files != "" {
+			prompt += "\n\n" + files
+		}
+	}
 	if kind == planv1.Provider_PROVIDER_WATCH {
 		if project == nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("a watcher runs its command in a project: the wish has none"))

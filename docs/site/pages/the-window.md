@@ -399,16 +399,35 @@ task done, an instruction to a running worker. A key you type stays in the field
 and under load. The page changes only when what it shows depends on your text, as the send button that your first
 letter enables. A note keeps up to 8000 characters; its count shows from 6400, and turns warm from 7600.
 
-### Files pasted into Write to the Djinn
+### Files joined to Write to the Djinn
 
-Paste a screenshot or a file into **Write to the Djinn** (Ctrl+V, Cmd+V on a Mac): it becomes a chip above your text, a
-thumbnail and the size for an image, the name and size for any other file, and its cross removes it before you send.
-Up to 10 files of 20 MB each go with one message; a larger file, or one past the tenth, is left out and the box says
-so. A file alone is sent too, without a word. Djinn keeps each file in the wish, in the files folder of the wish in its
-data folder (the lead's own files folder for a message about no wish), and puts a block of kind file on the wish that
-names it. The Djinn's message then ends with a line per file, Files: its path, its type and its size; whatever its
-agent, the Djinn opens it with its own file tool, and names the path in a worker's prompt when the worker needs it: the
-worker is given that folder to read. From the command line, djinn lead tell takes the same files, a path each.
+Join a screenshot or a file to **Write to the Djinn** three ways: paste it into the box (Ctrl+V, Cmd+V on a Mac), drop
+it on the box or on the folded pill, which opens under the drag, or choose it with the paper clip beside the send
+button. A veil over the box, edged in the accent, says what a drop joins: so many images, so many files. Each file
+becomes a chip above your text, a thumbnail and the size in pixels for an image, the name and size for any other file,
+and its cross removes it before you send; the row ends with the count against the limits. Up to 10 files of 20 MB each
+go with one message; a larger file, or one past the tenth, is left out and the box says so. The same content joined
+twice is joined once: the box says it is already attached. A file alone is sent too, without a word. A message sent
+while a file is still being prepared, a screenshot pasted just before Enter, waits for it and takes it along.
+
+Before an image leaves the window, Djinn prepares it for the agents. An image they do not read as it is (BMP, TIFF,
+whatever the window decodes beyond PNG, JPEG, WebP and GIF) becomes a PNG. An image larger than they read gets a copy
+of at most 1568 pixels on its longer side, kept beside the original with -agent.png at the end of its name: the agents
+read the copy, which costs fewer tokens, and the original stays whole. An image the window cannot read goes as it is.
+The window prepares one file at a time, and none past the tenth: a large drop decodes no image it leaves out.
+
+Djinn keeps each file in the wish, in the files folder of the wish in its data folder (the lead's own files folder for a
+message about no wish), once per content: the same content sent again in the wish writes nothing, and its line names
+the file already there. A block of kind file on the wish names each: its path, type, size and pixels, the copy for the
+agents, the sha256 of its content, and the Djinn's description once written. The Djinn's message then ends with a line
+per file, Files: the path to read, its type, its size and its pixels; whatever its agent, the Djinn opens it with its
+own file tool. Once it opened an image, it writes what the image shows in one line (djinn lead describe, with the path
+and the text), for an agent that cannot see it. It names the path in a worker's prompt when the worker needs it: the
+worker is given that folder to read, and its first prompt ends with the files given as context, each line with the
+Djinn's description; the path counts wherever it stands in the prompt, in quotes, a link or bold, even when the data
+folder's own path holds a space. An agent that cannot open an image acts on that description, and says so in its note when there
+is none. The files live and die with the wish: deleting the wish removes its files folder. From the command line,
+djinn lead tell takes the same files, a path each.
 
 ## Keys
 

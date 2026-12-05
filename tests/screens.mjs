@@ -91,7 +91,13 @@ export {
   NOTE_MAX,
 } from "@/src/data/format.ts";
 export { FlightPlan } from "@/src/flight-plan.tsx";
-export { LeadMessage } from "@/src/lead-message.tsx";
+export {
+  LeadMessage,
+  addFiles,
+  agentSize,
+  draggedKinds,
+  pngName,
+} from "@/src/lead-message.tsx";
 export {
   Glance,
   LeadSideLog,
