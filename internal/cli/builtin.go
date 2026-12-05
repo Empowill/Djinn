@@ -219,6 +219,26 @@ the gate held, the command that holds it and what to do.`,
 	},
 }
 
+// GateShare is djinn gate share.
+var GateShare = Command{
+	Name:    "gate share",
+	Usage:   "djinn gate share <name> [--task-id <task>]",
+	Summary: "Share a gate held alone without giving it back: readers pass, the next one alone stays behind.",
+	Help: `Make shared the gate <name> that djinn gate run holds alone for the command this one runs in: a script run by
+djinn gate run <name> -- <script> calls it once it has set up what the gate guards, and only reads it after. The gate
+is not given back: it keeps its place. The commands that share it pass at once, even past one that waits to hold it
+alone, which stays behind it until the script ends. Djinn finds the hold by its process: djinn gate run's, among the
+ancestors of this command. Exit 0 once shared, or when it was shared already; 1 when no hold of the gate alone runs
+this command (the gate held by another, held shared, or not held), saying why; 2 on a wrong argument.`,
+	Args: []Param{
+		{Name: "<name>", Type: "string", Help: "The gate, as djinn gate run was given it: stack for the gate stack the project declares."},
+	},
+	Flags: []Param{
+		{Name: "--task-id", Type: "string", Env: "DJINN_TASK_ID", Help: "Task that holds the gate (default $DJINN_TASK_ID)."},
+		{Name: "--addr", Type: "string", Env: "DJINN_ADDR", Help: "Address of the djinn server (default $DJINN_ADDR, then the one djinn up writes)."},
+	},
+}
+
 // MachineCommands is djinn machine commands.
 var MachineCommands = Command{
 	Name:    "machine commands",
@@ -272,7 +292,7 @@ it wait. Then the command runs in its place, the same process.`,
 }
 
 // Builtins are the commands written by hand, in the order the help lists them.
-var Builtins = []Command{Up, Open, Update, Backup, Restore, Version, MCP, GateRun, MachineCommands, DebugDump}
+var Builtins = []Command{Up, Open, Update, Backup, Restore, Version, MCP, GateRun, GateShare, MachineCommands, DebugDump}
 
 // Hidden are the commands written by hand that Djinn runs, never a person nor an agent: no help lists them.
 var Hidden = []Command{GateHook, GateWrap}
