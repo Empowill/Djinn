@@ -356,8 +356,7 @@ func NeverLine(q *planv1.Question, never string) string {
 		"(`djinn question sleep %s --wake`).", c, never, c, c, c)
 }
 
-// sleep puts question to sleep until conditions, at now; it takes it out of the open questions until they hold. Its
-// put-off date goes: it wakes at the top.
+// sleep puts question to sleep until conditions, at now; it takes it out of the open questions until they hold.
 func sleep(question *planv1.Question, conditions []*planv1.SleepCondition, now time.Time) error {
 	if question.GetAnswer() != nil {
 		return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("question %s is decided", question.GetCode()))
@@ -366,16 +365,14 @@ func sleep(question *planv1.Question, conditions []*planv1.SleepCondition, now t
 		return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("question %s was withdrawn", question.GetCode()))
 	}
 	question.Sleep = &planv1.QuestionSleep{Conditions: conditions, CreateTime: timestamppb.New(now)}
-	question.LaterTime = nil
 	return nil
 }
 
-// Wake wakes question, asleep, at now: by hand, or because its conditions hold. Its put-off date goes, so that it
-// shows at the top of its wish's open questions (render.Woken).
+// Wake wakes question, asleep, at now: by hand, or because its conditions hold: it shows at the top of its wish's
+// open questions (render.Woken).
 func Wake(question *planv1.Question, now time.Time, byHand bool) {
 	question.Sleep = proto.CloneOf(question.GetSleep())
 	question.Sleep.WakeTime, question.Sleep.ByHand = timestamppb.New(now), byHand
-	question.LaterTime = nil
 }
 
 // refuseHeld refuses conditions that all hold already, or one that can never hold (SleepNever), or one Djinn will

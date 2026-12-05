@@ -128,11 +128,8 @@ import {
   useStickyRoom,
 } from "./azima";
 import { RankedAzimaList, type RankPlace } from "./azima-rank";
-import {
-  MoveQuestionDialog,
-  SleepQuestionDialog,
-  WithdrawQuestionDialog,
-} from "./wish-dialogs";
+import { SleepQuestionDialog } from "./sleep-dialog";
+import { MoveQuestionDialog, WithdrawQuestionDialog } from "./wish-dialogs";
 import {
   kindsForView,
   LayoutToggle,
@@ -481,7 +478,6 @@ export function WishView({
     urge,
     move,
     withdraw,
-    later,
     sleep,
   } = useWrites(onToast);
   const [sleepingQuestion, setSleepingQuestion] = useState<Question | null>(
@@ -899,11 +895,6 @@ export function WishView({
       return Promise.resolve();
     },
     [enlighten],
-  );
-
-  const handleQuestionLater = useCallback(
-    (q: Question) => later(q.wishId, q.id, !!q.laterTime),
-    [later],
   );
 
   const handleTaskFocus = useCallback(
@@ -1556,7 +1547,6 @@ export function WishView({
                     onEnlighten={handleQuestionEnlighten}
                     onMove={setMovingQuestion}
                     onWithdraw={setWithdrawingQuestion}
-                    onLater={handleQuestionLater}
                     onSleep={setSleepingQuestion}
                     asleep={sleeping}
                     onWake={wakeQuestion}

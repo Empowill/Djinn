@@ -609,56 +609,98 @@ test("a gesture presses its button and the card answers back in its colour", asy
   assert.doesNotMatch(refused.html(), /gesture-|is-pressed|question-wisp/);
 });
 
-test("Later sits before Move in a question's top right corner, pressed while the question is put off", () => {
+test("a refused answer brings the card back on the option picked and the note written, not on the recommended one", async () => {
+  // The card leaves the open ones as the answer leaves (sendAnswer): the one a refusal brings back is a new card.
   const question = {
-    id: "q1",
-    code: "Q01",
+    id: "q-refused",
+    code: "Q04",
     text: "Which oil?",
     options: ["Olive", "Paraffin"],
-    recommendation: "",
-    rounds: [],
-    revision: 0,
-    createTime: { seconds: 1_760_000_000n, nanos: 0 },
+    recommendation: "A: it smells good.",
   };
-  const later = [];
-  const card = live(s.WishQuestion, {
+  const sent = [];
+  const first = live(s.WishQuestion, {
     question,
-    onAnswer: async () => {},
-    onMove: () => {},
-    onLater: (q) => later.push(q.code),
+    onAnswer: async (choice, note) => {
+      sent.push({ choice, note });
+      throw new Error("refused");
+    },
   });
-  // Two icons named by their labels, Later first; not pressed, its icon says it goes down.
-  assert.match(
-    card.html(),
-    /<div class="question-corner"><button class="question-corner-button question-later" aria-pressed="false" type="button" aria-label="Later"><svg[^>]*lucide-clock-arrow-down[^>]*>(?:(?!<\/svg>).)*<\/svg><\/button><button class="question-corner-button question-move" type="button" aria-label="Move to another wish">/,
-  );
-  assert.doesNotMatch(card.html(), /put off/);
-  card.one("question-later").onClick();
-  assert.deepEqual(later, ["Q01"]);
+  first.all("option")[1].props.onClick();
+  first.one(s.TextField).onText("Paraffin burns longer ");
+  first.one("lamp-rub").onClick();
+  await first.settle();
+  assert.deepEqual(sent, [
+    { choice: s.Choice.B, note: "Paraffin burns longer" },
+  ]);
 
-  // Put off: pressed, its icon says it comes back up, and the grey line says when.
-  card.update({
-    question: {
-      ...question,
-      laterTime: { seconds: 1_760_000_600n, nanos: 0 },
+  const back = live(s.WishQuestion, {
+    question,
+    onAnswer: async (choice, note) => {
+      sent.push({ choice, note });
     },
   });
   assert.match(
-    card.html(),
-    /<button class="question-corner-button question-later is-pressed" aria-pressed="true" type="button" aria-label="Later"><svg[^>]*lucide-clock-arrow-up/,
+    back.html(),
+    /<div class="option selected" role="button" tabindex="0" aria-pressed="true"[^>]*><strong class="option-letter">B</,
   );
-  assert.match(card.html(), /asked [^<]* · put off (?:at|[^<]* at) /);
-  card.one("question-later").onClick();
-  assert.deepEqual(later, ["Q01", "Q01"]);
+  assert.equal(back.one(s.TextField).text, "Paraffin burns longer ");
+  back.one("lamp-rub").onClick();
+  await back.settle();
+  assert.deepEqual(sent[1], {
+    choice: s.Choice.B,
+    note: "Paraffin burns longer",
+  });
 
-  // Without the write, no Later: Move alone in the corner.
-  const alone = s.renderToStaticMarkup(
-    h(s.WishQuestion, { question, onAnswer: async () => {}, onMove: () => {} }),
-  );
-  assert.doesNotMatch(alone, /question-later/);
+  // Once djinn has it, the next card of that question opens on the recommended option and an empty note.
+  const after = live(s.WishQuestion, { question, onAnswer: async () => {} });
   assert.match(
-    alone,
-    /<div class="question-corner"><button class="question-corner-button question-move"/,
+    after.html(),
+    /<div class="option selected" role="button" tabindex="0" aria-pressed="true"[^>]*><strong class="option-letter">A</,
+  );
+  assert.equal(after.one(s.TextField).text, "");
+});
+
+test("an Enlighten me djinn takes after a refused answer drops its pick and note: the revision comes back clean", async () => {
+  const question = {
+    id: "q-enlightened",
+    code: "Q05",
+    text: "Which oil?",
+    options: ["Olive", "Paraffin"],
+    recommendation: "A: it smells good.",
+  };
+  const first = live(s.WishQuestion, {
+    question,
+    onAnswer: async () => {
+      throw new Error("refused");
+    },
+    onEnlighten: async () => {},
+  });
+  first.all("option")[1].props.onClick();
+  first.one(s.TextField).onText("Paraffin burns longer");
+  first.one("lamp-rub").onClick();
+  await first.settle();
+  first.one("lamp-enlighten").onClick();
+  await first.settle();
+
+  // The revised question comes back to the column on a new card: the recommended option and an empty note.
+  const revised = live(s.WishQuestion, {
+    question: { ...question, recommendation: "B: it burns longer." },
+    onAnswer: async () => {},
+    onEnlighten: async () => {},
+  });
+  assert.match(
+    revised.html(),
+    /<div class="option selected" role="button" tabindex="0" aria-pressed="true"[^>]*><strong class="option-letter">B</,
+  );
+  assert.equal(revised.one(s.TextField).text, "");
+  const back = live(s.WishQuestion, {
+    question,
+    onAnswer: async () => {},
+  });
+  assert.match(
+    back.html(),
+    /<div class="option selected" role="button" tabindex="0" aria-pressed="true"[^>]*><strong class="option-letter">A</,
   );
 });
 
@@ -1326,7 +1368,7 @@ test("a question of a wish without a lead session says no lead is told: open, th
   );
 });
 
-test("Sleep sits between Later and Move in a question's top right corner, and opens what it sleeps until", () => {
+test("Sleep sits before Move in a question's top right corner, no Later beside it (W1398), and opens what it sleeps until", () => {
   const question = {
     id: "q1",
     code: "Q01",
@@ -1342,12 +1384,12 @@ test("Sleep sits between Later and Move in a question's top right corner, and op
     question,
     onAnswer: async () => {},
     onMove: () => {},
-    onLater: () => {},
     onSleep: (q) => slept.push(q.code),
   });
+  assert.doesNotMatch(card.html(), /question-later|aria-label="Later"/);
   assert.match(
     card.html(),
-    /aria-label="Later">(?:(?!<\/button>).)*<\/button><button class="question-corner-button question-sleep" type="button" aria-label="Sleep"><svg[^>]*lucide-moon[^>]*>(?:(?!<\/svg>).)*<\/svg><\/button><button class="question-corner-button question-move"/,
+    /<div class="question-corner"><button class="question-corner-button question-sleep" type="button" aria-label="Sleep"><svg[^>]*lucide-moon[^>]*>(?:(?!<\/svg>).)*<\/svg><\/button><button class="question-corner-button question-move"/,
   );
   card.one("question-sleep").onClick();
   assert.deepEqual(slept, ["Q01"]);

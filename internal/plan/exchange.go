@@ -539,13 +539,14 @@ func encode(exp *planv1.WishExport, json bool) ([]byte, error) {
 }
 
 // decode reads an export written as binary protobuf or as JSON: JSON starts with a brace, which no field of
-// WishExport encodes to.
+// WishExport encodes to. A field JSON names that this Djinn does not know is left out, as binary does: one gone since
+// the export (Question.later_time), or one a newer Djinn added.
 func decode(data []byte) (*planv1.WishExport, error) {
 	exp := &planv1.WishExport{}
 	text := bytes.TrimLeft(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), " \t\r\n")
 	var err error
 	if len(text) > 0 && text[0] == '{' {
-		err = protojson.Unmarshal(text, exp)
+		err = protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(text, exp)
 	} else {
 		err = proto.Unmarshal(data, exp)
 	}
