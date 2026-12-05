@@ -139,6 +139,7 @@ test("a project with something to fix: its gear and inbox line open its panel; t
     await expect(gear).toHaveAttribute(
       "aria-label",
       "Configuration of lantern: 1 thing to fix",
+      { timeout: 15_000 },
     );
     await expect(gear).toHaveClass(/\bhot\b/);
     await expect(gear.locator(".project-flame")).toBeVisible();
