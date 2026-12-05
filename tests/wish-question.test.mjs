@@ -661,6 +661,49 @@ test("a refused answer brings the card back on the option picked and the note wr
   assert.equal(after.one(s.TextField).text, "");
 });
 
+test("an Enlighten me djinn takes after a refused answer drops its pick and note: the revision comes back clean", async () => {
+  const question = {
+    id: "q-enlightened",
+    code: "Q05",
+    text: "Which oil?",
+    options: ["Olive", "Paraffin"],
+    recommendation: "A: it smells good.",
+  };
+  const first = live(s.WishQuestion, {
+    question,
+    onAnswer: async () => {
+      throw new Error("refused");
+    },
+    onEnlighten: async () => {},
+  });
+  first.all("option")[1].props.onClick();
+  first.one(s.TextField).onText("Paraffin burns longer");
+  first.one("lamp-rub").onClick();
+  await first.settle();
+  first.one("lamp-enlighten").onClick();
+  await first.settle();
+
+  // The revised question comes back to the column on a new card: the recommended option and an empty note.
+  const revised = live(s.WishQuestion, {
+    question: { ...question, recommendation: "B: it burns longer." },
+    onAnswer: async () => {},
+    onEnlighten: async () => {},
+  });
+  assert.match(
+    revised.html(),
+    /<div class="option selected" role="button" tabindex="0" aria-pressed="true"[^>]*><strong class="option-letter">B</,
+  );
+  assert.equal(revised.one(s.TextField).text, "");
+  const back = live(s.WishQuestion, {
+    question,
+    onAnswer: async () => {},
+  });
+  assert.match(
+    back.html(),
+    /<div class="option selected" role="button" tabindex="0" aria-pressed="true"[^>]*><strong class="option-letter">A</,
+  );
+});
+
 test("Later sits before Move in a question's top right corner, pressed while the question is put off", () => {
   const question = {
     id: "q1",
