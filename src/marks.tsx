@@ -1,5 +1,5 @@
 // The writes the screens share: an answer, a request to investigate, a task reviewed (src/review-tab.tsx) or made
-// urgent, a move, a withdrawal, a question put off for later or put to sleep, each read again once djinn has it.
+// urgent, a move, a withdrawal, a question put to sleep, each read again once djinn has it.
 import { useCallback, useMemo } from "react";
 
 import {
@@ -9,6 +9,7 @@ import {
   MarkKind,
   type Task,
 } from "../gen/ts/plan/v1/plan_pb";
+import { sendAnswer } from "./data/answer";
 import { message } from "./data/client";
 import { useClients, useStore } from "./data/djinn";
 import { t } from "./i18n";
@@ -47,24 +48,16 @@ export function useWrites(onToast: (text: string) => void) {
     [],
   );
 
+  // answer shows the question answered at once, before djinn has it; refused, it comes back in its place, and the
+  // toast says why (sendAnswer).
   const answer = useCallback(
     (wishId: string, id: string, choice: Choice, note: string) =>
       act(
         wishId,
-        async () => {
-          const res = await clients.questions.answer({
-            question: { ref: { case: "id", value: id } },
-            choice,
-            note,
-            wishId,
-            by: Closer.DEVELOPER,
-          });
-          // The card turns answered now, whatever the reads that follow take.
-          if (res.question) store.putQuestion(res.question);
-        },
+        () => sendAnswer(store, wishId, id, choice, note),
         QUESTIONS_CHANGES,
       ),
-    [act, clients.questions, store],
+    [act, store],
   );
 
   const enlighten = useCallback(
@@ -160,25 +153,6 @@ export function useWrites(onToast: (text: string) => void) {
     [act, clients.questions],
   );
 
-  // later puts an open question off for later, to the bottom of its list, or gives it its place back with clear.
-  const later = useCallback(
-    (wishId: string, id: string, clear: boolean) =>
-      act(
-        wishId,
-        async () => {
-          const res = await clients.questions.later({
-            question: { ref: { case: "id", value: id } },
-            wishId,
-            clear,
-          });
-          // It takes its new place now, whatever the reads that follow take.
-          if (res.question) store.putQuestion(res.question);
-        },
-        QUESTIONS_CHANGES,
-      ),
-    [act, clients.questions, store],
-  );
-
   // sleep puts an open question to sleep until conditions hold (QuestionService.Sleep, --until), or wakes it with
   // wake: it takes its place at once, whatever the reads that follow take.
   const sleep = useCallback(
@@ -210,7 +184,6 @@ export function useWrites(onToast: (text: string) => void) {
       urge,
       move,
       withdraw,
-      later,
       sleep,
     }),
     [
@@ -223,7 +196,6 @@ export function useWrites(onToast: (text: string) => void) {
       urge,
       move,
       withdraw,
-      later,
       sleep,
     ],
   );

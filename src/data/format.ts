@@ -166,9 +166,9 @@ export function taskDates(
     .join(" · ");
 }
 
-// askedWhen says when a question was asked, when it was last revised, when it woke from its sleep and when you put it
-// off for later: the day and month in figures, the hour (asked 16/10 at 10:24 · revised at 10:31 · woke at 10:35 ·
-// put off at 10:40), a later day said only when it is another. "" when it has no time.
+// askedWhen says when a question was asked, when it was last revised and when it woke from its sleep: the day and
+// month in figures, the hour (asked 16/10 at 10:24 · revised at 10:31 · woke at 10:35), a later day said only when it
+// is another. "" when it has no time.
 export function askedWhen(question: Question): string {
   const asked = date(question.createTime);
   if (!asked) return "";
@@ -182,7 +182,6 @@ export function askedWhen(question: Question): string {
     .reverse()
     .find((r) => r.kind === RoundKind.REVISE);
   const revised = question.revision > 0 ? date(last?.createTime) : undefined;
-  const later = date(question.laterTime);
   const woke = date(question.sleep?.wakeTime);
   const words = (d: Date, at: TextKey, on: TextKey) =>
     d.toDateString() === asked.toDateString()
@@ -192,7 +191,6 @@ export function askedWhen(question: Question): string {
     out,
     revised && words(revised, "question.revised_at", "question.revised_on"),
     woke && words(woke, "question.woke_at", "question.woke_on"),
-    later && words(later, "question.later_at", "question.later_on"),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -1248,14 +1246,9 @@ export function asleep(question: Question): boolean {
   return isOpen(question) && !!question.sleep && !question.sleep.wakeTime;
 }
 
-// woken tells an open question that woke from its sleep and that you did not put off since: it comes first in its
-// wish's list (render.Woken).
+// woken tells an open question that woke from its sleep: it comes first in its wish's list (render.Woken).
 export function woken(question: Question): boolean {
-  const woke = question.sleep?.wakeTime;
-  if (!isOpen(question) || !woke) return false;
-  return (
-    !question.laterTime || timestampMs(question.laterTime) < timestampMs(woke)
-  );
+  return isOpen(question) && !!question.sleep?.wakeTime;
 }
 
 // sleepText says a condition an asleep question waits for, in a few words: W12 over, W45's request merged, 20/10 at

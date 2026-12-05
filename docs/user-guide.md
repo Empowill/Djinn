@@ -506,14 +506,15 @@ acknowledges it.
 
 An open question can be moved to another wish (`djinn question move <question> --wish <wish>`), with `--follow` to
 bring tasks following this decision along with it. A question no longer relevant can be withdrawn without an answer
-(`djinn question withdraw <question> --note "…"`), marked **Withdrawn**. A question you will take later goes to the
-bottom of its wish's list with the clock in its top right corner, next to Move (`djinn question later <question>`):
-Djinn keeps when you put it off, so it stays below the questions asked before, for the Djinn too, and a new question
-still comes below it. The same button, pressed, gives it its place back (`--clear`).
+(`djinn question withdraw <question> --note "…"`), marked **Withdrawn**. There is no Later any more (W1398): a question
+you will take later sleeps for a while.
 
-A question that matters only once something happens sleeps until then: the moon beside Later asks what it waits for,
-all of it to hold, the wish's tasks over (an azima closed), its pull or merge requests merged (as their babysit
-watcher says), a time, or conditions typed (`djinn question sleep <question> --until W12,merged:W45,2026-10-20`; a
+A question that matters only once something happens sleeps until then: the moon in its top right corner, next to Move,
+asks what it waits for, all of it to hold. Its dialog offers a time in one click (In 1 h, Tonight, Tomorrow 9:00,
+Monday 9:00, In 3 days, each with its exact time; **Pick…** for another), then one search for the wish's tasks over (an
+azima closed) and its pull or merge requests merged (as their babysit watcher says), which also reads what you type as
+`--until` does (a delay, a date, an hour, a request's address; anything else is sent as typed). What you pick shows as
+tokens, and a line says when it wakes. By the command line, conditions are typed (`djinn question sleep <question> --until W12,merged:W45,2026-10-20`; a
 delay like `3d` works too; `djinn question ask` and `revise` take `--sleep-until`). Asleep, it leaves the questions
 column and the bar: a grey **N questions asleep** below the column lists them on demand, each with what it waits for
 and **Wake**, which wakes it now (`--wake`). Djinn checks the conditions at each pass of its scheduler; once they all

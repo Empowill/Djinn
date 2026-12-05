@@ -58,8 +58,8 @@ func TestQuestionsWakeWhenTheirConditionsHold(t *testing.T) {
 		n++
 		return &planv1.Question{
 			Id: store.NewID(), WishId: wish.GetId(), Code: "Q0" + string(rune('0'+n)), Text: "Go on?",
-			CreateTime: timestamppb.New(now), LaterTime: timestamppb.New(now),
-			Sleep: &planv1.QuestionSleep{Conditions: conditions, CreateTime: timestamppb.New(now)},
+			CreateTime: timestamppb.New(now),
+			Sleep:      &planv1.QuestionSleep{Conditions: conditions, CreateTime: timestamppb.New(now)},
 		}
 	}
 	q1, q2, q3, q4 := question(on(w1)), question(on(azima)), question(merged), question(inAnHour)
@@ -115,10 +115,8 @@ func TestQuestionsWakeWhenTheirConditionsHold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !woke.GetSleep().GetWakeTime().AsTime().Equal(now) || woke.GetSleep().GetByHand() || woke.GetLaterTime() != nil ||
-		!render.Woken(woke) {
-		t.Errorf("Q01 woke as %v, put off %v: want woken now by its conditions, its put-off date gone",
-			woke.GetSleep(), woke.GetLaterTime())
+	if !woke.GetSleep().GetWakeTime().AsTime().Equal(now) || woke.GetSleep().GetByHand() || !render.Woken(woke) {
+		t.Errorf("Q01 woke as %v: want woken now by its conditions", woke.GetSleep())
 	}
 	set(part, planv1.TaskStatus_TASK_STATUS_DONE)
 	if got := awake(); got != "Q01 Q02" {

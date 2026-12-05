@@ -153,7 +153,7 @@ Tilasms and For agents. See [Wish](#wish).
 ## The questions column
 
 The **Questions** column holds every open question that waits for you, those that can wait included, the oldest first:
-a new question comes below, a revised one keeps its place, one put off goes to the bottom. On the flying carpet they
+a new question comes below, a revised one keeps its place, one woken from its sleep comes first. On the flying carpet they
 are grouped by wish, the first wish first, each under its title and count; a click on the title opens the wish.
 
 One question is open in full, the others fold to two lines. Left and Right move from one to the next, across wishes,
