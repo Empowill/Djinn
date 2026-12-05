@@ -3,7 +3,6 @@ package render
 import (
 	"cmp"
 	"slices"
-	"time"
 
 	planv1 "github.com/empowill/djinn/gen/go/plan/v1"
 )
@@ -67,16 +66,6 @@ func UrgencyOf(q *planv1.Question, blocked map[string][]string) Urgency {
 	}
 }
 
-// Place is where an open question stands among the others: when it was asked, or when it was put off for later if
-// that came after (Question.later_time). The window orders them the same way (byAsked, src/data/flight.ts).
-func Place(q *planv1.Question) time.Time {
-	at := q.GetCreateTime().AsTime()
-	if later := q.GetLaterTime(); later != nil && later.AsTime().After(at) {
-		return later.AsTime()
-	}
-	return at
-}
-
 // Asleep tells an open question put to sleep that has not woken yet (Question.sleep): it waits for its conditions,
 // not for the developer, and is out of the open questions.
 func Asleep(q *planv1.Question) bool {
@@ -84,14 +73,9 @@ func Asleep(q *planv1.Question) bool {
 	return q.GetAnswer() == nil && q.GetWithdrawal() == nil && s != nil && s.GetWakeTime() == nil
 }
 
-// Woken tells an open question that woke from its sleep and was not put off since (Later): it comes at the top of its
-// wish's open questions.
+// Woken tells an open question that woke from its sleep: it comes at the top of its wish's open questions.
 func Woken(q *planv1.Question) bool {
-	woke := q.GetSleep().GetWakeTime()
-	if q.GetAnswer() != nil || q.GetWithdrawal() != nil || woke == nil {
-		return false
-	}
-	return q.GetLaterTime() == nil || q.GetLaterTime().AsTime().Before(woke.AsTime())
+	return q.GetAnswer() == nil && q.GetWithdrawal() == nil && q.GetSleep().GetWakeTime() != nil
 }
 
 // ByPlace orders open questions: the woken ones first (Woken), by when they woke, then the others by their Place, the
@@ -106,7 +90,7 @@ func ByPlace(a, b *planv1.Question) int {
 	case wb:
 		return 1
 	}
-	return Place(a).Compare(Place(b))
+	return a.GetCreateTime().AsTime().Compare(b.GetCreateTime().AsTime())
 }
 
 // ByUrgency orders questions in place: blocking, then before X, then can wait; each level by Place, the oldest first.

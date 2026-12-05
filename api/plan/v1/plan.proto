@@ -2396,10 +2396,9 @@ message Question {
   // The task it is about, by identifier, when the lead asks about a worker's work (djinn question ask --about W12):
   // the window shows it with that task, an ifrit's band first. Empty for a question about no task in particular.
   string about_task_id = 22 [(djinn.v1.ref) = "plan.v1.Task"];
-  // When the developer put it off for later (djinn question later, the window's Later): the window and the brief list
-  // the open questions by the later of create_time and this time, so it goes below those asked before it was put off,
-  // and stays there; a question asked after still comes below it. Unset: its place is when it was asked.
-  google.protobuf.Timestamp later_time = 23;
+  // When the developer put it off for later: gone with Later, which the sleep replaces (W1398).
+  reserved 23;
+  reserved "later_time";
   // The task each option launches once the developer picks it, set by the asker (djinn question ask --plan-file):
   // at most one per option. An answer without a note launches it at once when it comes after no task and blocks
   // none; otherwise the lead reads the plan with the answer and launches it, as it is or edited (djinn question
@@ -2742,12 +2741,6 @@ service QuestionService {
   }
   // Withdraw an open question without an answer.
   rpc Withdraw(QuestionServiceWithdrawRequest) returns (QuestionServiceWithdrawResponse) {
-    option (djinn.v1.visibility) = VISIBILITY_PUBLIC;
-    option (djinn.v1.writes) = WRITES_CHANGE;
-  }
-  // Put an open question off for later: it goes below the open questions asked before now, in the window and the
-  // brief, and keeps that place. With clear, it goes back to its place, by when it was asked.
-  rpc Later(QuestionServiceLaterRequest) returns (QuestionServiceLaterResponse) {
     option (djinn.v1.visibility) = VISIBILITY_PUBLIC;
     option (djinn.v1.writes) = WRITES_CHANGE;
   }
@@ -3126,21 +3119,15 @@ message QuestionServiceWithdrawResponse {
   Question question = 1;
 }
 
+// The request of Later, gone with it (W1398): no method takes it any more, but the journal of a wish exported from
+// v0.3.0 to v0.5.0 holds it, and a JSON export opens only when each request it carries has its type.
 message QuestionServiceLaterRequest {
-  // The question to put off: its code, like Q03, or its identifier.
-  QuestionRef question = 1 [(buf.validate.field).required = true];
-  // Wish of the question, needed only when its code exists in several wishes.
-  string wish_id = 2 [
-    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
-    (buf.validate.field).string.uuid = true
-  ];
-  // Take the date off instead: the question goes back to its place, by when it was asked.
+  // The question put off: its code, like Q03, or its identifier.
+  QuestionRef question = 1;
+  // Wish of the question, when its code exists in several wishes.
+  string wish_id = 2;
+  // The date taken off instead: the question went back to its place.
   bool clear = 3;
-}
-
-message QuestionServiceLaterResponse {
-  // The question, put off or back in its place.
-  Question question = 1;
 }
 
 message QuestionServiceSleepRequest {
