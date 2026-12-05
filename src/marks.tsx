@@ -9,6 +9,7 @@ import {
   MarkKind,
   type Task,
 } from "../gen/ts/plan/v1/plan_pb";
+import { sendAnswer } from "./data/answer";
 import { message } from "./data/client";
 import { useClients, useStore } from "./data/djinn";
 import { t } from "./i18n";
@@ -47,24 +48,16 @@ export function useWrites(onToast: (text: string) => void) {
     [],
   );
 
+  // answer shows the question answered at once, before djinn has it; refused, it comes back in its place, and the
+  // toast says why (sendAnswer).
   const answer = useCallback(
     (wishId: string, id: string, choice: Choice, note: string) =>
       act(
         wishId,
-        async () => {
-          const res = await clients.questions.answer({
-            question: { ref: { case: "id", value: id } },
-            choice,
-            note,
-            wishId,
-            by: Closer.DEVELOPER,
-          });
-          // The card turns answered now, whatever the reads that follow take.
-          if (res.question) store.putQuestion(res.question);
-        },
+        () => sendAnswer(store, wishId, id, choice, note),
         QUESTIONS_CHANGES,
       ),
-    [act, clients.questions, store],
+    [act, store],
   );
 
   const enlighten = useCallback(
