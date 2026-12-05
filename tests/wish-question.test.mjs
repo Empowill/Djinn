@@ -609,6 +609,58 @@ test("a gesture presses its button and the card answers back in its colour", asy
   assert.doesNotMatch(refused.html(), /gesture-|is-pressed|question-wisp/);
 });
 
+test("a refused answer brings the card back on the option picked and the note written, not on the recommended one", async () => {
+  // The card leaves the open ones as the answer leaves (sendAnswer): the one a refusal brings back is a new card.
+  const question = {
+    id: "q-refused",
+    code: "Q04",
+    text: "Which oil?",
+    options: ["Olive", "Paraffin"],
+    recommendation: "A: it smells good.",
+  };
+  const sent = [];
+  const first = live(s.WishQuestion, {
+    question,
+    onAnswer: async (choice, note) => {
+      sent.push({ choice, note });
+      throw new Error("refused");
+    },
+  });
+  first.all("option")[1].props.onClick();
+  first.one(s.TextField).onText("Paraffin burns longer ");
+  first.one("lamp-rub").onClick();
+  await first.settle();
+  assert.deepEqual(sent, [
+    { choice: s.Choice.B, note: "Paraffin burns longer" },
+  ]);
+
+  const back = live(s.WishQuestion, {
+    question,
+    onAnswer: async (choice, note) => {
+      sent.push({ choice, note });
+    },
+  });
+  assert.match(
+    back.html(),
+    /<div class="option selected" role="button" tabindex="0" aria-pressed="true"[^>]*><strong class="option-letter">B</,
+  );
+  assert.equal(back.one(s.TextField).text, "Paraffin burns longer ");
+  back.one("lamp-rub").onClick();
+  await back.settle();
+  assert.deepEqual(sent[1], {
+    choice: s.Choice.B,
+    note: "Paraffin burns longer",
+  });
+
+  // Once djinn has it, the next card of that question opens on the recommended option and an empty note.
+  const after = live(s.WishQuestion, { question, onAnswer: async () => {} });
+  assert.match(
+    after.html(),
+    /<div class="option selected" role="button" tabindex="0" aria-pressed="true"[^>]*><strong class="option-letter">A</,
+  );
+  assert.equal(after.one(s.TextField).text, "");
+});
+
 test("Later sits before Move in a question's top right corner, pressed while the question is put off", () => {
   const question = {
     id: "q1",
