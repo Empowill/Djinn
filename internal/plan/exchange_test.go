@@ -592,3 +592,34 @@ func TestSnapshotLeavesEventsOut(t *testing.T) {
 		t.Errorf("export = %d events (%v), want 400", len(exp.GetEvents()), err)
 	}
 }
+
+// TestImportOldJSONExport: a JSON export written before Later went (v0.3.0 to v0.5.0) still opens, and travels on as
+// JSON: its journal holds a Later request, its question the date it was put off to.
+func TestImportOldJSONExport(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	c := serve(t)
+	wishID, questionID := store.NewID(), store.NewID()
+	old := fmt.Sprintf(`{
+  "version": 1,
+  "wish": {"id": %[1]q, "title": "Old wish"},
+  "questions": [{"id": %[2]q, "wish_id": %[1]q, "code": "Q01", "text": "Which store?",
+    "later_time": "2026-10-01T09:00:00Z"}],
+  "commands": [{"id": %[3]q, "actor": "lead", "at": "2026-09-30T09:00:00Z",
+    "method": "/plan.v1.QuestionService/Later",
+    "request": {"@type": "type.googleapis.com/plan.v1.QuestionServiceLaterRequest",
+      "question": {"code": "Q01"}, "wish_id": %[1]q}}]
+}
+`, wishID, questionID, store.NewID())
+	_, err := c.wishes.ImportData(ctx, connect.NewRequest(&planv1.WishServiceImportDataRequest{Data: []byte(old)}))
+	if err != nil {
+		t.Fatalf("import of an old JSON export: %v", err)
+	}
+	again := export(t, c, wishID, filepath.Join(t.TempDir(), "again.json"))
+	if !bytes.Contains(again, []byte("QuestionServiceLaterRequest")) {
+		t.Errorf("the Later command is lost on the way:\n%s", again)
+	}
+	if _, err := decode(again); err != nil {
+		t.Errorf("the export of the imported wish does not open: %v", err)
+	}
+}
