@@ -120,6 +120,10 @@ const OPTIONS = ".question-options .option";
 const SELECTED = `${OPTIONS}[aria-pressed="true"]`;
 export const NOTE_KEY = "e";
 
+// The pick and the note of an answer djinn has not taken yet, by question: the card leaves the open ones at once
+// (sendAnswer), and the one a refusal brings back opens on them, not on the recommended option and an empty note.
+const unsent = new Map<string, { choice: Choice; note: string }>();
+
 // choiceIn is where the focus goes on a question of the column: its option selected (the recommended one until you
 // pick another), else the question itself.
 export function choiceIn(question: HTMLElement): HTMLElement {
@@ -169,7 +173,7 @@ export const WishQuestion = memo(function WishQuestion({
   // The wish has no lead session: no lead is told the answer, it waits in the wish's brief.
   noLead?: boolean;
   // Answers the question; resolves once djinn has it. The question shows answered before (sendAnswer); a rejection
-  // brings the card back open.
+  // brings the card back open, on the pick and the note it sent.
   onAnswer: (
     choice: Choice,
     note: string,
@@ -209,10 +213,11 @@ export const WishQuestion = memo(function WishQuestion({
   const folded = digging && !peek;
   // The recommended option is selected until you pick one: a revision that recommends another moves it. With no
   // option named, nothing is selected: rubbing the lamp waits for your pick.
-  const [picked, setPicked] = useState<Choice>();
+  const draft = answered || withdrawn ? undefined : unsent.get(q.id);
+  const [picked, setPicked] = useState<Choice | undefined>(draft?.choice);
   const choice = picked ?? (q.options.length ? recommended : Choice.YES);
   // The note is the field's own: a key renders the card only when it turns the plan over to the lead (W526).
-  const typed = useTyped(noteShape);
+  const typed = useTyped(noteShape, draft?.note);
   const note = typed.text;
   const [sending, setSending] = useState(false);
   const [unpicked, setUnpicked] = useState(false);
@@ -295,7 +300,12 @@ export const WishQuestion = memo(function WishQuestion({
       setUnpicked(true);
       return;
     }
-    void play("rub", () => onAnswer(choice, typed.read().trim(), q));
+    const written = typed.read();
+    unsent.set(q.id, { choice, note: written });
+    void play("rub", async () => {
+      await onAnswer(choice, written.trim(), q);
+      unsent.delete(q.id);
+    });
   };
 
   const triggerEnlighten = () => {

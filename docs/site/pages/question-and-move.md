@@ -140,8 +140,8 @@ a mockup option is selected), which grows as you write up to 8,000 characters, w
   why if you like. It shows as **Withdrawn**, and is no decision.
 
 Your answer shows at once: the question leaves the column as you answer, without waiting for Djinn, and the next one
-opens, so you can go on. Should Djinn refuse the answer, the question comes back in its place, as it was, and a short
-message says why.
+opens, so you can go on. Should Djinn refuse the answer, the question comes back in its place, as it was, with the
+option you picked and the note you wrote, and a short message says why.
 
 ### Where your answer goes
 
