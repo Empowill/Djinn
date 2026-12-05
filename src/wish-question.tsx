@@ -121,7 +121,8 @@ const SELECTED = `${OPTIONS}[aria-pressed="true"]`;
 export const NOTE_KEY = "e";
 
 // The pick and the note of an answer djinn has not taken yet, by question: the card leaves the open ones at once
-// (sendAnswer), and the one a refusal brings back opens on them, not on the recommended option and an empty note.
+// (sendAnswer), and the one a refusal brings back opens on them, not on the recommended option and an empty note. An
+// answer or an Enlighten me djinn takes drops them.
 const unsent = new Map<string, { choice: Choice; note: string }>();
 
 // choiceIn is where the focus goes on a question of the column: its option selected (the recommended one until you
@@ -313,6 +314,8 @@ export const WishQuestion = memo(function WishQuestion({
     void play("enlighten", async () => {
       await onEnlighten(typed.read().trim(), q);
       typed.set("");
+      // The lead revises the question: a pick and a note a refused answer left are not for the version coming back.
+      unsent.delete(q.id);
     });
   };
 
