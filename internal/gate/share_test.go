@@ -16,14 +16,72 @@ import (
 	machinev1 "github.com/empowill/djinn/gen/go/machine/v1"
 	"github.com/empowill/djinn/internal/machine"
 	djinnserver "github.com/empowill/djinn/internal/server"
+	"github.com/empowill/djinn/locales"
 )
 
-// TestShare: dolmen's recette (L126, Q788 B) holds the stack alone while it rebuilds it, then its script calls djinn
+// TestShare: Gates.Share, djinn gate share, makes a hold of a gate alone that runs the caller shared, keeping its
+// place; any other call is refused, saying why in the developer's language.
+func TestShare(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		run  func(t *testing.T)
+	}{
+		{"declared gate, readers pass", shareRecette},
+		{"undeclared gate", shareUndeclared},
+		{"refused", shareRefused},
+		{"refused in French", shareRefusedFrench},
+		{"nearest hold", shareNearestHold},
+		{"tasks read outside the lock", shareWorksOutsideLock},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			c.run(t)
+		})
+	}
+}
+
+// TestServiceShare: the service finds the caller among the real processes, and a refusal is a failed precondition
+// whose message is the reason.
+func TestServiceShare(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("the process tree is read from /proc here; machine.Within is tested on each system")
+	}
+	for _, c := range []struct {
+		name string
+		run  func(t *testing.T)
+	}{
+		{"ancestors", serviceShareAncestors},
+		{"peer pid", serviceSharePeer},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			c.run(t)
+		})
+	}
+}
+
+// shareRefusedFrench: a refusal is in the developer's language.
+func shareRefusedFrench(t *testing.T) {
+	g := New(calm(), peaks{}, nil)
+	g.lang = "fr"
+	_, _, _, err := g.Share(t.Context(), "", "codegen", 4242)
+	var refused *RefusedError
+	if !errors.As(err, &refused) {
+		t.Fatalf("Share = %v", err)
+	}
+	if want := locales.T("fr", "gate.share_none", map[string]string{"gate": "codegen", "pid": "4242", "name": "codegen"}); refused.Reason != want ||
+		want == locales.T(locales.Source, "gate.share_none", map[string]string{"gate": "codegen", "pid": "4242", "name": "codegen"}) {
+		t.Errorf("refused because %q, want the French %q", refused.Reason, want)
+	}
+}
+
+// shareRecette: dolmen's recette (L126, Q788 B) holds the stack alone while it rebuilds it, then its script calls djinn
 // gate share. The readers pass at once, even one that came behind another recette that waits to hold the stack alone;
 // that recette stays behind until the first is given back and the readers end. The hold is found by the script's
 // process, run by the holder's; a process it does not run is refused, saying who holds the gate.
-func TestShare(t *testing.T) {
-	t.Parallel()
+func shareRecette(t *testing.T) {
 	const script = 4242 // The recette's script, which djinn gate run (this test's process) runs.
 	f := &tasks{rank: map[string]int{"W1": 0, "W2": 0, "W3": 0, "W4": 0}}
 	g := New(calm(), peaks{}, f)
@@ -92,11 +150,10 @@ func TestShare(t *testing.T) {
 	}
 }
 
-// TestShareUndeclared: a gate no project declares, codegen, held alone by a command that says not what it runs, then
+// shareUndeclared: a gate no project declares, codegen, held alone by a command that says not what it runs, then
 // shared by djinn gate share (PR #57, Greptile): a light command passes at once, but another that would hold it alone
 // waits for the shared hold, saying so, and goes once it is given back, not later for the light one.
-func TestShareUndeclared(t *testing.T) {
-	t.Parallel()
+func shareUndeclared(t *testing.T) {
 	const script = 4242 // The script, which djinn gate run (this test's process) runs.
 	g := New(calm(), peaks{}, &tasks{rank: map[string]int{"W1": 0, "W2": 0, "W3": 0}})
 	g.tick = 10 * time.Millisecond
@@ -121,10 +178,9 @@ func TestShareUndeclared(t *testing.T) {
 	light()
 }
 
-// TestShareRefused: djinn gate share needs a hold of the gate alone that runs the caller: none held, one held shared
+// shareRefused: djinn gate share needs a hold of the gate alone that runs the caller: none held, one held shared
 // from the start, or one of another task, are refused, saying why.
-func TestShareRefused(t *testing.T) {
-	t.Parallel()
+func shareRefused(t *testing.T) {
 	g := New(calm(), peaks{}, &tasks{rank: map[string]int{"W1": 0}})
 	g.tick = 10 * time.Millisecond
 	g.within = func(pid, ancestor int) bool { return pid == 4242 && ancestor == os.Getpid() }
@@ -162,13 +218,9 @@ func TestShareRefused(t *testing.T) {
 	give()
 }
 
-// TestShareService: djinn gate share's call finds the hold among the real ancestors of the calling process, and a
+// serviceShareAncestors: djinn gate share's call finds the hold among the real ancestors of the calling process, and a
 // refusal is a failed precondition whose message is the reason.
-func TestShareService(t *testing.T) {
-	t.Parallel()
-	if runtime.GOOS != "linux" {
-		t.Skip("the process tree is read from /proc here; machine.Within is tested on each system")
-	}
+func serviceShareAncestors(t *testing.T) {
 	g := New(calm(), peaks{}, nil)
 	g.tick = 10 * time.Millisecond
 	client := server(t, g)
@@ -203,11 +255,10 @@ func TestShareService(t *testing.T) {
 	}
 }
 
-// TestShareNearestHold (PR #57, Greptile): outside a task, a command holds stack in project A and runs one that holds
+// shareNearestHold (PR #57, Greptile): outside a task, a command holds stack in project A and runs one that holds
 // stack in project B; djinn gate share stack, called within the second, shares B's hold, the nearest ancestor's, and
 // never A's, whatever order the holds are read in.
-func TestShareNearestHold(t *testing.T) {
-	t.Parallel()
+func shareNearestHold(t *testing.T) {
 	const outer, inner, script = 4100, 4200, 4300 // A's djinn gate run runs B's, which runs the script.
 	// The holds sit in a map: read in another order each time.
 	for i := range 20 {
@@ -253,10 +304,9 @@ func (w *worksHeld) Works(id string) bool {
 	return w.tasks.Works(id)
 }
 
-// TestShareWorksOutsideLock (PR #57, Greptile): Share reads whether the hold's task runs without the gates' lock, or a
+// shareWorksOutsideLock (PR #57, Greptile): Share reads whether the hold's task runs without the gates' lock, or a
 // scheduler pass asking what a task holds, its own lock taken, and the share would wait for each other forever.
-func TestShareWorksOutsideLock(t *testing.T) {
-	t.Parallel()
+func shareWorksOutsideLock(t *testing.T) {
 	const script = 4242
 	f := &tasks{rank: map[string]int{"W1": 0}, works: map[string]bool{"W1": true}}
 	w := &worksHeld{tasks: f}
@@ -281,14 +331,10 @@ func TestShareWorksOutsideLock(t *testing.T) {
 	give() // Not deferred: a share that never ends keeps the lock, and give would wait for it too.
 }
 
-// TestShareServicePeer (PR #57, Greptile): the service takes the caller for the process at the other end of the
+// serviceSharePeer (PR #57, Greptile): the service takes the caller for the process at the other end of the
 // socket, not the pid the request claims: a process the hold does not run cannot share it by naming one it does, and
 // the one it runs can, whatever pid it claims.
-func TestShareServicePeer(t *testing.T) {
-	t.Parallel()
-	if runtime.GOOS != "linux" {
-		t.Skip("the process tree is read from /proc here; machine.Within is tested on each system")
-	}
+func serviceSharePeer(t *testing.T) {
 	g := New(calm(), peaks{}, nil)
 	g.tick = 10 * time.Millisecond
 	s := &service{g: g}

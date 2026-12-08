@@ -29,6 +29,8 @@ const helperEnv = "DJINN_GATE_HELPER"
 func TestMain(m *testing.M) {
 	switch os.Getenv(helperEnv) {
 	case "":
+		// The reasons a person reads are in their language (Gates.lang): English here, whatever the machine's.
+		_ = os.Setenv("LC_ALL", "en")
 		cleanup := testx.Guard()
 		code := m.Run()
 		cleanup()
