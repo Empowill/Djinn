@@ -242,7 +242,7 @@ func byHead(all []*machinev1.CommandCost, key string) (Cost, int) {
 // once: their peaks and CPU times add up; the pipes of a ; or a && run one after the other: the chain costs its
 // heaviest step, the highest peak and the highest CPU time, each kept on its own so that a step heavy in CPU only still
 // counts. What a & puts in the background, its heaviest pipe, runs beside every step after it, past the ; and && that
-// follow, until a wait: two scripts of 1 200 MiB in python3 gen.py & cd sub && python3 import.py cost 2 400 (PR 53).
+// follow, until a wait outside a pipe: two scripts of 1 200 MiB in python3 gen.py & cd sub && python3 import.py cost 2 400 (PR 53).
 // Head names the heaviest part of the step of the highest peak (else CPU time), its head, else its key, as Head
 // gives it. The parts come from command itself, not its key, which a long chain cuts before its last parts; the ones
 // its key leaves out (cd, printf, a filter) cost nothing but keep their operators. Zero when command is one command,
@@ -282,8 +282,11 @@ func byParts(all []*machinev1.CommandCost, command, dir string) Cost {
 			endPipe()
 			endList(p.op == "&")
 		}
+		// A wait in a pipe runs in a subshell, which has no job to wait for: it returns at once (PR 53).
 		if path.Base(p.words[0]) == "wait" && len(p.words) == 1 {
-			back = load{}
+			if p.op != "|" && (i+1 == len(parts) || parts[i+1].op != "|") {
+				back = load{}
+			}
 			continue
 		}
 		if p.dropped {
