@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -484,5 +485,81 @@ func TestFileBlocksOfWorkers(t *testing.T) {
 	}
 	if blocks, err := fileBlocks(ctx, c.store, home, id); err != nil || len(blocks) != 1 || blocks[0].GetId() == kept[0].GetId() {
 		t.Errorf("file blocks after a worker changed Djinn's: %v, %v", blocks, err)
+	}
+}
+
+// TestAnswerFiles: the files handed with an answer (W1570) are kept as a message's, in the wish's folder with a block
+// of kind file, and not in the journal; the answer names each in a line "Files: <path> (<type>, <size>)", which the
+// lead reads under the answer's line, in its digest too; the same answer with one more file adds it.
+func TestAnswerFiles(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	home := t.TempDir()
+	c := serve(t, WithLeads(&fakeLeads{}), WithHome(home))
+	wishID := c.wish(t)
+	q := c.ask(t, wishID, "Olive", "Paraffin")
+	shot := []byte("\x89PNG\r\n\x1a\n")
+	answer := func(files ...*planv1.LeadFile) *planv1.Question {
+		t.Helper()
+		res, err := c.questions.Answer(ctx, connect.NewRequest(&planv1.QuestionServiceAnswerRequest{
+			Question: &planv1.QuestionRef{Ref: &planv1.QuestionRef_Id{Id: q.GetId()}}, Choice: planv1.Choice_CHOICE_A,
+			By: planv1.Closer_CLOSER_DEVELOPER, Files: files,
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Msg.GetQuestion()
+	}
+	got := answer(&planv1.LeadFile{Name: "shot.png", Type: "image/png", Data: shot}).GetAnswer().GetFiles()
+	folder := filepath.Join(home, "wishes", wishID, "files")
+	if len(got) != 1 {
+		t.Fatalf("the answer's files %q, want one line", got)
+	}
+	m := filesLines.FindStringSubmatch(got[0])
+	if m == nil || filepath.Dir(m[1]) != folder || !strings.HasSuffix(m[1], "-shot.png") || m[2] != "image/png, 8 B" {
+		t.Fatalf("line %q, want Files: %s/<time>-shot.png (image/png, 8 B)", got[0], folder)
+	}
+	if data, err := os.ReadFile(m[1]); err != nil || !bytes.Equal(data, shot) {
+		t.Errorf("file kept: %q, %v", data, err)
+	}
+	blocks, err := store.List[*planv1.Block](ctx, c.store, store.Where{"wish_id": wishID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(blocks, func(b *planv1.Block) bool { return b.GetKind() == fileKind }) {
+		t.Errorf("no file block among %v", blocks)
+	}
+	commands, err := store.Commands(ctx, c.store, func(cmd store.Command) bool {
+		return cmd.Method == planv1connect.QuestionServiceAnswerProcedure
+	})
+	if err != nil || len(commands) == 0 {
+		t.Fatal(commands, err)
+	}
+	for _, cmd := range commands {
+		if bytes.Contains(cmd.Request, shot) {
+			t.Errorf("the journal holds the file's bytes")
+		}
+	}
+
+	events, err := waitingEvents(ctx, c.store)
+	if err != nil || len(events) != 1 {
+		t.Fatal(events, err)
+	}
+	if events[0].GetDetail() != got[0] {
+		t.Errorf("detail %q, want the file's line %q", events[0].GetDetail(), got[0])
+	}
+	digest := (&Wishes{Store: c.store}).digest(ctx, events, "", time.Second)
+	if !strings.Contains(digest, "\n  "+got[0]+"\n") {
+		t.Errorf("digest lacks the file's line under the answer:\n%s", digest)
+	}
+
+	log := []byte("line one\n")
+	again := answer(&planv1.LeadFile{Name: "notes.log", Data: log}).GetAnswer().GetFiles()
+	if len(again) != 2 || again[0] != got[0] || !strings.Contains(again[1], "-notes.log (") {
+		t.Errorf("the same answer with one more file: %q", again)
+	}
+	events, err = waitingEvents(ctx, c.store)
+	if err != nil || len(events) != 1 || events[0].GetDetail() != strings.Join(again, "\n") {
+		t.Errorf("the answer's event after one more file: %v, %v", events, err)
 	}
 }

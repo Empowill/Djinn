@@ -1,6 +1,7 @@
 // Drafts belong to the connected store, so moving between wishes, or folding the pill, never loses a word.
 import { useSyncExternalStore } from "react";
 
+import { createQueue, type PastedFile } from "./attachments";
 import { type Store } from "./data/store";
 
 export interface InstructionDraft {
@@ -12,20 +13,6 @@ export interface InstructionDraft {
   // Files pasted into the box (Ctrl+V), dropped on it or chosen, sent with the text (LeadService.Tell files), in the
   // order they came.
   files: readonly PastedFile[];
-}
-
-// A file joined to the message: the file (an image the agents do not read made a PNG), the sha256 of its content, and
-// for an image a small thumbnail (a data URL), its size in pixels, and the same image made smaller for the agents
-// when it is larger than they read.
-export interface PastedFile {
-  id: string;
-  file: File;
-  sha?: string;
-  thumb?: string;
-  dims?: string;
-  width?: number;
-  height?: number;
-  agent?: Uint8Array;
 }
 
 const empty: InstructionDraft = {
@@ -43,9 +30,8 @@ const drafts = new WeakMap<
 export function createDraft() {
   let state = empty;
   const listeners = new Set<() => void>();
-  // The files being prepared to join the draft, one after the other, and how many such runs are not done.
-  let queued: Promise<void> = Promise.resolve();
-  let preparing = 0;
+  // The files being prepared to join the draft, one after the other.
+  const queue = createQueue();
   return {
     get: () => state,
     subscribe(listener: () => void) {
@@ -70,27 +56,17 @@ export function createDraft() {
       else state = { ...state, text };
     },
     // after runs work, files to prepare and join, once the work queued before it is done: one image decoded at a
-    // time, and a send waits for them all (settled).
-    after(work: () => Promise<void>): Promise<void> {
-      preparing++;
-      const run = queued.then(work).finally(() => {
-        preparing--;
-      });
-      queued = run.catch(() => {});
-      return run;
-    },
-    // settled waits for the work queued (after), that queued meanwhile too.
-    async settled() {
-      for (let last: Promise<void> | undefined; last !== queued;) {
-        last = queued;
-        await last;
-      }
-    },
+    // time, and a send waits for them all (settled, that queued meanwhile too).
+    after: queue.after,
+    settled: queue.settled,
     // begin locks the draft and gives the text to send, trimmed; nothing while a send runs, or for a blank text
     // with no file, joined or being prepared.
     begin() {
       const text = state.text.trim();
-      if (state.busy || (!text && state.files.length === 0 && preparing === 0))
+      if (
+        state.busy ||
+        (!text && state.files.length === 0 && queue.preparing() === 0)
+      )
         return;
       this.set({ busy: true, error: "", notice: "" });
       return text;

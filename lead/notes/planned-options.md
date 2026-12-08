@@ -1,6 +1,6 @@
 ---
 name: planned-options
-description: Plan each option's task when you ask (--plan-file); a one-click answer launches it, a note or a dependency comes back as a revision you settle with djinn question launch; a mockup option iterates, within its rounds; a linked tilasm's comments go with the answer, and its Launch answers the question
+description: Plan each option's task when you ask (--plan-file); a one-click answer launches it, a note, a file or a dependency comes back as a revision you settle with djinn question launch; a mockup option iterates, within its rounds; a linked tilasm's comments go with the answer, and its Launch answers the question
 type: feedback
 ---
 
@@ -29,9 +29,12 @@ decision already taken.
 **How to apply:**
 - An answer without a note, on a plan with no `after` and no `blocks`: Djinn launches it at once, its decision the
   question, and your watch says `Q12 answered A — "…". W40 launched as planned.` Nothing to do but follow it.
-- A note, or a plan with `after` or `blocks`: nothing launches. The event's lines under it give the question, the
-  answer and its note, the plan, and how each task it names stands now (done, failed, cancelled, running, changed
-  since the question). Read the note against the plan, then settle it in one command: `djinn question launch Q12` as
+- A note, a file, or a plan with `after` or `blocks`: nothing launches. An answer that hands a file (a screenshot the
+  developer pasted, dropped or chose in the note) counts as one with a note, even in one click on Build (W1570). The
+  event's lines under it give the question, the answer and its note, the files, a line `Files: <path> (<type>,
+  <size>)` each, the plan, and how each task it names stands now (done, failed, cancelled, running, changed since the
+  question). Open each file as a message's (Open every file a message names) before you read the note against the
+  plan; name its path in the prompt when the worker needs it. Read the note against the plan, then settle it in one command: `djinn question launch Q12` as
   it is, or with spawn's flags in place of the plan's (`--prompt "…"`, `--after W41`, `--after ""` for none). When the
   note changes the work beyond flags, ask again rather than guess (Understand an answer before you act on it).
 - A plan that no longer holds (its azima closed, a task it comes after cancelled, a task it blocks started) never

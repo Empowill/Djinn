@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -29,19 +30,37 @@ const (
 	fileKind = "file"
 )
 
-// keepFiles writes the files of a message to the lead about wishID in its folder (media.Keep), and puts a block of
-// kind "file" on the wish for each new one. A content the folder holds already is not kept again: its line names the
-// file there, with the description its block holds. It returns the lines that name them, one per content.
+// keepFiles writes the files of a message to the lead about wishID (KeepFiles), and returns the lines that name them,
+// one per content.
 func (w *Wishes) keepFiles(ctx context.Context, wishID string, files []*planv1.LeadFile) (string, error) {
 	if len(files) == 0 {
 		return "", nil
 	}
-	home := w.home()
+	var lines []string
+	err := Status(w.Store.Tx(ctx, func(tx *store.Tx) error {
+		var err error
+		lines, err = KeepFiles(ctx, tx, w.home(), w.now(), wishID, files)
+		return err
+	}))
+	return strings.Join(lines, "\n"), err
+}
+
+// KeepFiles is the one service of the files the window hands the lead, with a message (LeadService.Tell) or with an
+// answer (QuestionService.Answer): it writes them in the folder of wishID in Djinn's data folder home (media.Keep),
+// stamped with now, and puts a block of kind "file" on the wish in tx for each new one. A content the folder holds
+// already is not kept again: its line names the file there, with the description its block holds. It returns the
+// lines that name them, "Files: <path> (<type>, <size>)", one per content.
+func KeepFiles(
+	ctx context.Context, tx *store.Tx, home string, now time.Time, wishID string, files []*planv1.LeadFile,
+) ([]string, error) {
+	if len(files) == 0 {
+		return nil, nil
+	}
 	if home == "" {
-		return "", connect.NewError(connect.CodeFailedPrecondition, errors.New("this server keeps no files: it has no data folder"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("this server keeps no files: it has no data folder"))
 	}
 	dir := media.Folder(home, wishID)
-	stamp := w.now().Format("2006-01-02-150405")
+	stamp := now.Format("2006-01-02-150405")
 	kept := make([]media.Media, 0, len(files))
 	for _, f := range files {
 		m, err := media.Keep(dir, stamp, media.Input{
@@ -49,47 +68,41 @@ func (w *Wishes) keepFiles(ctx context.Context, wishID string, files []*planv1.L
 			Width: int(f.GetWidth()), Height: int(f.GetHeight()),
 		})
 		if err != nil {
-			return "", connect.NewError(connect.CodeInternal, err)
+			return nil, connect.NewError(connect.CodeInternal, err)
 		}
 		if !slices.ContainsFunc(kept, func(k media.Media) bool { return k.Path == m.Path }) {
 			kept = append(kept, m)
 		}
 	}
 	if wishID != "" {
-		err := Status(w.Store.Tx(ctx, func(tx *store.Tx) error {
-			blocks, err := fileBlocks(ctx, tx, home, wishID)
-			if err != nil {
-				return err
-			}
-			for i, m := range kept {
-				if b := blockOf(blocks, m.Path); b != nil && m.Kept {
-					// The block says one thing more than the folder: the description the lead wrote. The rest, the
-					// paths first, is what the folder holds now.
-					kept[i].Description = media.Parse(b.GetContent()).Description
-					continue
-				}
-				req := &planv1.BlockServicePutRequest{
-					WishId: wishID, Kind: fileKind, Title: m.Name, Icon: "📎", MediaType: "text/markdown",
-					Content: media.Content(m),
-				}
-				if err := tx.Journal(CallerActor(ctx), planv1connect.BlockServicePutProcedure, req); err != nil {
-					return err
-				}
-				if _, err := PutBlock(ctx, tx, req); err != nil {
-					return err
-				}
-			}
-			return nil
-		}))
+		blocks, err := fileBlocks(ctx, tx, home, wishID)
 		if err != nil {
-			return "", err
+			return nil, err
+		}
+		for i, m := range kept {
+			if b := blockOf(blocks, m.Path); b != nil && m.Kept {
+				// The block says one thing more than the folder: the description the lead wrote. The rest, the paths
+				// first, is what the folder holds now.
+				kept[i].Description = media.Parse(b.GetContent()).Description
+				continue
+			}
+			req := &planv1.BlockServicePutRequest{
+				WishId: wishID, Kind: fileKind, Title: m.Name, Icon: "📎", MediaType: "text/markdown",
+				Content: media.Content(m),
+			}
+			if err := tx.Journal(CallerActor(ctx), planv1connect.BlockServicePutProcedure, req); err != nil {
+				return nil, err
+			}
+			if _, err := PutBlock(ctx, tx, req); err != nil {
+				return nil, err
+			}
 		}
 	}
 	lines := make([]string, len(kept))
 	for i, m := range kept {
 		lines[i] = media.Line(m)
 	}
-	return strings.Join(lines, "\n"), nil
+	return lines, nil
 }
 
 // fileBlocks are the blocks of kind "file" of the wish wishID that Djinn wrote, of files in its folder of Djinn's data

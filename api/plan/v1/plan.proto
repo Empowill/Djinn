@@ -2663,6 +2663,10 @@ message Answer {
   // tilasm the question links, then launched it. Its note cites the send, and its plan launches as an answer without
   // a note does, the comments in its prompt. Empty for any other answer.
   string send_id = 6;
+  // The files handed with the answer (QuestionServiceAnswerRequest.files), a line each as a message to the lead names
+  // them: "Files: <path> (<type>, <size>)". An answer with a file is one with a note: its option's plan is the lead's
+  // to launch, never launched with the answer.
+  repeated string files = 7;
 }
 
 // The withdrawal of an open question: closed without an answer, not a decision.
@@ -3007,6 +3011,12 @@ message QuestionServiceAnswerRequest {
     (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
     (djinn.v1.env) = "DJINN_LEAD"
   ];
+  // Files handed with the answer, a screenshot or a log, up to 10 of 20 MB each, as with a message to the lead
+  // (LeadServiceTellRequest.files): each is kept in the wish's folder with a block of kind "file", and the answer
+  // names it in a line "Files: <path> (<type>, <size>)" that the lead reads under the answer's line. A file counts as
+  // a note: the chosen option's plan goes to the lead, it does not launch with the answer. Give a file's path,
+  // repeated for more.
+  repeated LeadFile files = 8 [(buf.validate.field).repeated.max_items = 10];
 }
 
 message QuestionServiceAnswerResponse {
@@ -5064,7 +5074,8 @@ message LeadServiceTellRequest {
   repeated LeadFile files = 3 [(buf.validate.field).repeated.max_items = 10];
 }
 
-// A file given to the lead with a message (LeadServiceTellRequest.files).
+// A file given to the lead with a message (LeadServiceTellRequest.files) or with an answer
+// (QuestionServiceAnswerRequest.files).
 message LeadFile {
   // Its name, as pasted: Djinn keeps it, made safe, after the time it came.
   string name = 1 [(buf.validate.field).string.max_len = 255];

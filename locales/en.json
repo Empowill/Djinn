@@ -2140,5 +2140,6 @@
   "lead_message.drop_images.one": "{count} image",
   "lead_message.drop_images.other": "{count} images",
   "lead_message.file_already": "Already attached: {names} (same content).",
-  "lead_message.files_count": "{count} / {max} · up to {size} MB each"
+  "lead_message.files_count": "{count} / {max} · up to {size} MB each",
+  "question.files": "Files sent with the answer"
 }

@@ -430,6 +430,11 @@ folder's own path holds a space. An agent that cannot open an image acts on that
 is none. The files live and die with the wish: deleting the wish removes its files folder. From the command line,
 djinn lead tell takes the same files, a path each.
 
+The note of a question's answer takes files the same way, with the same chips, veil and paper clip, and Djinn keeps
+them alike: the line of the answer the Djinn reads has a Files: line under it for each. An answer with a file is one
+with a note: a planned option goes to the Djinn instead of launching at once. From the command line, djinn question
+answer takes them too, a path each.
+
 ## Keys
 
 | Keys | What they do |
