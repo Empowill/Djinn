@@ -409,6 +409,13 @@ the code does not say by itself; remove one when a change makes it false.
   WebKit2 4.0 in a `Gtk.OffscreenWindow`, `register_uri_scheme("wails", …)` serving the CSP header, console messages
   to stdout, `get_snapshot`. For the native window itself, a throwaway test in `e2e/native`
   (`go tool task e2e-native -- -run TestX -v`). *Where:* `tilasmPolicy` in `internal/plan/tilasm_files.go`.
+- **WebKitGTK plays no media of a custom scheme.** An `<audio>` or `new Audio()` at `wails://` fails at once with the
+  error 4 (`MEDIA_ERR_SRC_NOT_SUPPORTED`, `play()` refused "NotSupportedError"), whatever the format, the type or the
+  ranges: GStreamer's `isProtocolAllowed` refuses the scheme, and allowed (`WEBKIT_GST_ALLOWED_URI_PROTOCOLS=wails`), it
+  has no source for it ("No URI handler implemented for wails"). The same file plays at http:// and as data: (W1554). *Sign:*
+  `GST_DEBUG=webkitcommon:7` prints "Requested protocol: wails (allowed: no)". *Where:* the window frames each tilasm
+  from its own loopback server on Linux (`server.TilasmFrames`, `framesFrom` in `cmd/djinn/window_frames.go`);
+  `TestNativeTilasmSound` plays one in the window.
 - **Some animations burn a core in WebKit.** At 4K, an infinite `box-shadow` animation cost ~40 % of a core, the same
   pulse by `transform`/`opacity` ~0; SVG child animations are not composited (~40 %) (W513). *Do:* animate
   `transform` and `opacity` only; measure in WebKit, not Chromium.

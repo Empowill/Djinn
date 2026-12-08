@@ -602,7 +602,8 @@ func runUp(args []string) (restart bool, err error) {
 	// The pages of the synced wishes follow every change, until djinn up stops.
 	pages := plan.NewPages(db, home, version)
 	go pages.Run(ctx)
-	// The http server's origin and token, once it listens: a tilasm's local address, for a browser or an agent.
+	// The http server's origin and token, once it listens, or the window's tilasm server's on Linux: a tilasm's local
+	// address, for the window's frame, a browser or an agent.
 	var httpOrigin, httpToken string
 	tilasmURL := func(id string) string {
 		if httpToken == "" {
@@ -713,6 +714,26 @@ func runUp(args []string) (restart bool, err error) {
 		addr = url
 		h = server.Guard(h, token, origin)
 	}
+	// On Linux the window frames each tilasm from a loopback server of its own, which serves the tilasms' files only:
+	// WebKitGTK plays no sound nor video of a page at wails:// (W1554, server.TilasmFrames). Without it, the tilasms
+	// show at wails:// all the same, silent.
+	var framesOrigin string
+	if transport == server.Wails && runtime.GOOS == "linux" {
+		if frames, err := net.Listen("tcp", "127.0.0.1:0"); err != nil {
+			logx.L().Warn("tilasm server: the window frames the tilasms at wails://, their media do not play", "err", err)
+		} else {
+			token := server.NewToken()
+			framesOrigin = "http://" + frames.Addr().String()
+			httpOrigin, httpToken = framesOrigin, token // Before the server serves, as above.
+			files := server.TilasmFrames(svc[server.TilasmPrefix], token, server.WindowOrigin)
+			go func() {
+				defer logx.Crash("serve tilasms")
+				if err := server.Serve(ctx, frames, files); err != nil {
+					logx.L().Warn("tilasm server", "err", err)
+				}
+			}()
+		}
+	}
 	remove, err := server.WriteAddr(home, addr)
 	if err != nil {
 		ln.Close()
@@ -794,7 +815,7 @@ func runUp(args []string) (restart bool, err error) {
 	default:
 		cfg := windowConfig{raise: raise, notices: notices, shortcuts: shortcuts, links: openLinks, quit: stop, back: workers.Back}
 		if transport == server.Wails {
-			cfg.assets = ui.FromWindow(server.WholeWrites(h))
+			cfg.assets = framesFrom(ui.FromWindow(server.WholeWrites(h)), framesOrigin)
 			// When the web process of the window's page ends (W353, W366), on Linux, it is logged with WebKit's state
 			// and the kernel's GPU hangs, told here and by a notification, loaded again, then given a new view
 			// (software rendering after a GPU hang only). A page that makes no call window.Silence after its load

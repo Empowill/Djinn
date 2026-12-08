@@ -352,6 +352,72 @@ test("a tilasm over a view is the same frame, full size from the start, with no 
   assert.equal(closed, 1);
 });
 
+test("a tilasm's frame opens at the url TilasmService.Get gives, asked once per tilasm, else at its own address", async () => {
+  const container = setupMockDom();
+  // On Linux the window's tilasm server on the loopback, where WebKitGTK plays the tilasm's sounds (W1554).
+  // Identifiers of this test's own: the addresses are kept for the page's life, across the tests of this file.
+  const served = "01a1223a-ae45-728f-8c37-c005eee91ef0";
+  const url = `http://127.0.0.1:4100/tilasm/${served}/@0123456789abcdef0123456789abcdef/`;
+  const asked = [];
+  const transport = s.createRouterTransport(({ service }) => {
+    service(s.WishService, {
+      list: () => ({ wishes: [] }),
+      watch: async function* () {},
+    });
+    service(s.TaskService, { list: () => ({ tasks: [] }) });
+    service(s.QuestionService, { list: () => ({ questions: [] }) });
+    service(s.BlockService, { list: () => ({ blocks: [] }) });
+    service(s.TilasmService, {
+      get: (req) => {
+        asked.push(req.tilasm.ref.value);
+        return { url: req.tilasm.ref.value === served ? url : "" };
+      },
+    });
+  });
+  const djinn = s.createDjinn(transport, 10);
+  const settle = async () => {
+    for (let i = 0; i < 5; i++)
+      await s.act(() => new Promise((r) => setTimeout(r, 0)));
+  };
+  const frameOf = (id) =>
+    h(
+      s.DjinnProvider,
+      { djinn },
+      h(s.TilasmFrame, {
+        tilasm: tilasm(id, "L01", "Sounds"),
+        full: false,
+        onFull() {},
+        onClose() {},
+      }),
+    );
+  const src = () =>
+    container.children[0].children.find((el) => el.nodeName === "IFRAME")
+      .attributes.src;
+  const root = s.createRoot(container);
+  try {
+    // Blank until Get answers: the frame never loads at an address it leaves.
+    s.act(() => root.render(frameOf(served)));
+    assert.equal(src(), undefined);
+    await settle();
+    assert.equal(src(), url);
+    // Opened again: at once, Get not asked again.
+    s.act(() => root.render(h("div")));
+    s.act(() => root.render(frameOf(served)));
+    assert.equal(src(), url);
+    // Get gives no url (macOS): the tilasm's address on the page's own server.
+    const other = "01a1223a-ae45-728f-8c37-c005eee91ef1";
+    s.act(() => root.render(frameOf(other)));
+    await settle();
+    assert.equal(src(), `/tilasm/${other}/`);
+    assert.deepEqual(asked, [served, other]);
+  } finally {
+    s.act(() => root.unmount());
+    await new Promise((r) => setTimeout(r, 30));
+    for (const handle of process._getActiveHandles())
+      if (handle?.constructor?.name === "MessagePort") handle.unref();
+  }
+});
+
 test("a tilasm link in a question opens over the view; elsewhere it opens its wish's tab", () => {
   const href = "djinn://tilasm/01a1223a-ae45-728f-8c37-c005eee91edb";
   const asked = [];
