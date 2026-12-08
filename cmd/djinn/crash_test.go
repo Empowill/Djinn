@@ -22,6 +22,7 @@ import (
 	terminalv1 "github.com/empowill/djinn/gen/go/terminal/v1"
 	uiv1 "github.com/empowill/djinn/gen/go/ui/v1"
 	"github.com/empowill/djinn/internal/cli"
+	"github.com/empowill/djinn/internal/server"
 )
 
 // running is a djinn up a test started, which it stops by its PID.
@@ -35,6 +36,10 @@ type running struct {
 // test stops it, if it still runs.
 func startUp(t *testing.T, home string, env []string, flags ...string) (*running, string) {
 	t.Helper()
+	var not []string
+	if stale, err := server.ReadAddr(home); err == nil && !strings.HasPrefix(stale, "unix://") {
+		not = append(not, stale)
+	}
 	r := &running{cmd: exec.Command(os.Args[0], append([]string{"up"}, flags...)...), errs: &buffer{}, exited: make(chan struct{})}
 	r.cmd.Env = env
 	r.cmd.Stdout, r.cmd.Stderr = &buffer{}, r.errs
@@ -43,7 +48,7 @@ func startUp(t *testing.T, home string, env []string, flags ...string) (*running
 	}
 	go func() { _ = r.cmd.Wait(); close(r.exited) }()
 	t.Cleanup(func() { r.stop(t, syscall.SIGINT) })
-	return r, answering(t, home, r.errs.String)
+	return r, answering(t, home, r.errs.String, not...)
 }
 
 // stop sends sig to the djinn, and waits until it exits; SIGKILL after 15 s.
