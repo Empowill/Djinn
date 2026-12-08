@@ -195,8 +195,15 @@ func (n *Notices) Run(ctx context.Context) {
 	changes := make(chan proto.Message, 256)
 	n.mu.Lock()
 	n.changes = changes
+	if n.Store != nil {
+		n.Store.OnCommit(n.committed)
+	}
 	n.mu.Unlock()
-	n.Store.OnCommit(n.committed)
+	defer func() {
+		n.mu.Lock()
+		n.changes = nil
+		n.mu.Unlock()
+	}()
 	for {
 		select {
 		case <-ctx.Done():
