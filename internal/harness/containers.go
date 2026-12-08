@@ -67,7 +67,7 @@ func (h *Harness) containerCaps(project *planv1.Project) wrap.Caps {
 }
 
 // wrapperEnv is what a worker's environment gets for the wrappers first on its path: docker for all, bounding its
-// containers, and the heavy heads for an agent without a hook (heads), which wait for their admission. None without
+// containers, gh for all, marking the comments it posts (wrap.GitHub), and the heavy heads for an agent without a hook (heads), which wait for their admission. None without
 // djinn's path (WithAdmit), for a read-only worker, or on Windows, which runs no sh.
 func (h *Harness) wrapperEnv(spec Spec, heads bool) ([]string, error) {
 	if h.admit == "" || h.home == "" || spec.ReadOnly || runtime.GOOS == "windows" {

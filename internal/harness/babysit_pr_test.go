@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	planv1 "github.com/empowill/djinn/gen/go/plan/v1"
+	"github.com/empowill/djinn/internal/wrap"
 )
 
 // fakeGh is a gh for the tests: it records each call's first words in $GH_DATA/calls, and answers for the look it is
@@ -381,6 +383,63 @@ func TestWatch_BabysitPR(t *testing.T) {
 			"PR #43 · new comment by nyhu on " + path + ":56: " + pull + "discussion_r4643700001\n> Not quite: the user guide still says admit at the top.\n\n"
 		if string(out) != want {
 			t.Errorf("watch.sh said:\n%s\nwant:\n%s", out, want)
+		}
+	})
+
+	// PR #57, 08/12/2026: W1569 answered three Greptile threads under nyhu's login and wrote no mark; the watcher said
+	// the first answer as a new comment by nyhu and woke W1571 for nothing. The mark is no longer the worker's to
+	// remember: Djinn's gh, first on its path, adds it to the body the worker wrote (wrap.GitHub), and the watcher says
+	// nothing of the answer; the same answer posted without it would still be said.
+	t.Run("never says an answer posted through Djinn's gh", func(t *testing.T) {
+		t.Parallel()
+		const pull = "https://github.com/o/r/pull/57#"
+		const path = "internal/harness/babysit.go"
+		const view = `{"state":"OPEN","mergeable":"MERGEABLE","reviewDecision":"","headRefOid":"5c0ffee1"}`
+		// What W1569 ran, its body without the mark.
+		posted := []string{"api", "repos/{owner}/{repo}/pulls/57/comments/4842476061/replies", "-f", "body=Done in 5c0ffee1: the lock is taken first."}
+		marked, _, err := wrap.GitHub(posted, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		thread := func(review, at, comment, login, body string) string {
+			b, _ := json.Marshal(body)
+			return fmt.Sprintf(`{"url":"%spullrequestreview-%s","author":{"login":%q},"state":"COMMENTED","submittedAt":%q,"body":"",`+
+				`"comments":{"nodes":[{"url":"%sdiscussion_r%s","author":{"login":%q},"path":%q,"line":12,"originalLine":12,"body":%s}]}}`,
+				pull, review, login, at, pull, comment, login, path, b)
+		}
+		asked := thread("1", "2026-12-08T14:00:00Z", "4842476061", "greptile-apps", "The lock is released before the write.")
+		said := func(body string) string {
+			dir, bin, data, home := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+			if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(fakeGh), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			answered := thread("2", "2026-12-08T14:42:00Z", "4842476999", "nyhu", body)
+			notes := func(reviews ...string) string {
+				return fmt.Sprintf(`{"data":{"repository":{"pullRequest":{"comments":{"nodes":[]},"reviews":{"nodes":[%s]}}}}}`, strings.Join(reviews, ","))
+			}
+			for name, b := range map[string]string{
+				"view-1.json": view, "checks-1.json": `[]`, "notes-1.json": notes(asked), "notes-2.json": notes(asked, answered),
+			} {
+				if err := os.WriteFile(filepath.Join(data, name), []byte(b), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.CommandContext(t.Context(), "sh", script, "57", "0", "2")
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "GH_DATA="+data,
+				"DJINN_HOME="+home, "DJINN_TASK_ID=w1528")
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("watch.sh: %v", err)
+			}
+			return string(out)
+		}
+		first := "PR #57 · new comment by greptile-apps on " + path + ":12: " + pull + "discussion_r4842476061\n> The lock is released before the write.\n\n"
+		if got := said(marked[3][len("body="):]); got != first {
+			t.Errorf("answer through Djinn's gh, watch.sh said:\n%s\nwant:\n%s", got, first)
+		}
+		if got := said(posted[3][len("body="):]); !strings.Contains(got, "new comment by nyhu") {
+			t.Errorf("answer without the mark, watch.sh said:\n%s\nwant it said: the case no longer reproduces", got)
 		}
 	})
 

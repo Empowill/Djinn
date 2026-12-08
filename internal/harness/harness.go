@@ -1832,7 +1832,7 @@ func (h *Harness) start(r *run, provider Provider, spec Spec, text string) error
 		"DJINN_WORKER_TOKEN=" + r.token,
 	}, guard...)
 	spec.Env = append(spec.Env, plan.AccountEnv(account)...)
-	// Djinn's docker first on its path bounds its containers; without a hook, its heavy commands wait their turn.
+	// Djinn's docker first on its path bounds its containers, its gh marks the comments it posts; without a hook, its heavy commands wait their turn.
 	wrappers, err := h.wrapperEnv(spec, !r.watcher && !spec.unadmitted && agentOf(t) != planv1.Provider_PROVIDER_CLAUDE)
 	if err != nil {
 		return fmt.Errorf("wrappers: %w", err)
