@@ -338,9 +338,13 @@ test("an image dropped on the pill is joined once, as a PNG with a copy for the 
       "files",
     );
     const kept = fs.readdirSync(files).sort();
-    expect(kept).toHaveLength(2);
+    expect(kept).toHaveLength(3);
     expect(kept[0]).toMatch(/-scan-agent\.png$/);
     expect(kept[1]).toMatch(/-scan\.png$/);
+    expect(kept[2]).toBe("index.json");
+    expect(
+      JSON.parse(fs.readFileSync(path.join(files, "index.json"), "utf8")),
+    ).toMatchObject({ [kept[1]]: { agent: kept[0] } });
     // A PNG's width and height are in its header, after its signature and the IHDR chunk's length and type.
     const pixels = (name: string) => {
       const head = fs.readFileSync(path.join(files, name)).subarray(16, 24);
