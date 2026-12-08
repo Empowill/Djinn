@@ -94,7 +94,7 @@ func TestPeaks_CompoundBorrowsItsHeaviestPart(t *testing.T) {
 		t.Errorf("a script in the background beside a pipe costs %+v, not both peaks", got)
 	}
 	// PR 53: what a & puts in the background runs beside every step after it, past a ; or a && and the parts the key
-	// drops, until a wait; a && list in the background costs its heaviest pipe.
+	// drops, until a wait outside a pipe, which a subshell runs with no job to wait for; a && list in the background costs its heaviest pipe.
 	for _, c := range []struct {
 		command string
 		peak    uint64
@@ -104,6 +104,8 @@ func TestPeaks_CompoundBorrowsItsHeaviestPart(t *testing.T) {
 		{`python3 prep.py & cargo build --release ; python3 consume.py`, 2400 << 20, 150},
 		{`python3 prep.py && python3 gen.py & python3 consume.py`, 4272 << 20, 70},
 		{`python3 prep.py & wait ; python3 consume.py`, 1200 << 20, 30},
+		{`python3 prep.py & wait | python3 consume.py`, 2400 << 20, 50},
+		{`python3 prep.py & printf '%s\n' input | wait ; python3 consume.py`, 2400 << 20, 50},
 	} {
 		t.Run(c.command, func(t *testing.T) {
 			if got := peaks.Cost(ctx, "", r.dir, c.command); got.Peak != c.peak || got.CPU.Seconds() != c.cpu {
