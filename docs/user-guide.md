@@ -820,7 +820,8 @@ commands (`gofmt -l . ; go build`, `mv a b && pnpm build`) has no head either an
 measured as a whole it borrows its parts' cost: each part's own, else its head's, the parts read from the
 command, not its key, which a long chain cuts (W1271: a chain ending in a jest measured at 9 GiB was admitted at no
 cost), never its key's head. Steps after `;` or `&&` count the highest peak and the highest CPU time among them; the
-sides of a pipe, and a command a `&` leaves in the background, add up (PR 53). A cost
+sides of a pipe add up, and a command a `&` leaves in the background adds to every step after it, past the `;` and
+`&&` that follow, until a `wait` (PR 53). A cost
 kept under a command from before the keys were normalized is found too, and takes its key once counted again.
 
 A gate or an admission is never taken back from a holder that lives: it goes back when its holder gives it, its

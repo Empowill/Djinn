@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -237,33 +238,56 @@ func byHead(all []*machinev1.CommandCost, key string) (Cost, int) {
 }
 
 // byParts is what a command of several commands (a ; b, a && b, a | b) costs when it was never measured as a whole.
-// Each part costs its own measured cost, else what the others of its head cost (byHead). The parts of a pipe, or
-// those a & puts in the background, run at once: their peaks and CPU times add up; the steps of a ; or a && run one
-// after the other: the chain costs its heaviest step, the highest peak and the highest CPU time, each kept on its own
-// so that a step heavy in CPU only still counts. Head names the step of the highest peak (else CPU time), its part's
-// head, else its key, in Head. The parts come from command itself, not its key, which a long chain cuts before its
-// last parts. Zero when command is one command, or none of its parts has a cost: the gates admitted a chain ending in
-// a jest measured at 9 GiB at no cost (W1271, Q756 A).
+// Each part costs its own measured cost, else what the others of its head cost (byHead). The parts of a pipe run at
+// once: their peaks and CPU times add up; the pipes of a ; or a && run one after the other: the chain costs its
+// heaviest step, the highest peak and the highest CPU time, each kept on its own so that a step heavy in CPU only still
+// counts. What a & puts in the background, its heaviest pipe, runs beside every step after it, past the ; and && that
+// follow, until a wait: two scripts of 1 200 MiB in python3 gen.py & cd sub && python3 import.py cost 2 400 (PR 53).
+// Head names the heaviest part of the step of the highest peak (else CPU time), its head, else its key, as Head
+// gives it. The parts come from command itself, not its key, which a long chain cuts before its last parts; the ones
+// its key leaves out (cd, printf, a filter) cost nothing but keep their operators. Zero when command is one command,
+// or none of its parts has a cost: the gates admitted a chain ending in a jest measured at 9 GiB at no cost (W1271,
+// Q756 A).
 func byParts(all []*machinev1.CommandCost, command, dir string) Cost {
-	parts := keyParts(command, []string{dir}, 0)
-	if len(parts) < 2 {
+	parts := shellParts(command, []string{dir}, 0)
+	if kept := slices.DeleteFunc(slices.Clone(parts), func(p part) bool { return p.dropped }); len(kept) < 2 {
 		return Cost{}
 	}
 	idx := newCostIndex(all)
 	known := map[string]Cost{}
-	var out, step Cost
-	var stepPeak uint64
-	stepHead := ""
-	end := func() {
-		if step.Peak > out.Peak || step.Peak == out.Peak && out.Peak == 0 && step.CPU > out.CPU {
-			out.Peak, out.Head = step.Peak, stepHead
+	// back is what runs in the background, list the heaviest pipe of the list running now (up to its ; or &), pipe the
+	// pipe running now; each with its heaviest part.
+	var out, back, list, pipe load
+	endPipe := func() {
+		step := back.plus(pipe)
+		if heavier(step.Cost, out.Cost) {
+			out.Peak, out.top, out.head = step.Peak, step.top, step.head
 		}
 		out.CPU = max(out.CPU, step.CPU)
-		step, stepPeak, stepHead = Cost{}, 0, ""
+		list = list.or(pipe)
+		pipe = load{}
+	}
+	endList := func(background bool) {
+		if background {
+			back = back.plus(list)
+		}
+		list = load{}
 	}
 	for i, p := range parts {
-		if i > 0 && (!together(p.op) || p.after) {
-			end()
+		switch {
+		case i == 0 || p.op == "|":
+		case p.op == "&&" || p.op == "||":
+			endPipe()
+		default:
+			endPipe()
+			endList(p.op == "&")
+		}
+		if path.Base(p.words[0]) == "wait" && len(p.words) == 1 {
+			back = load{}
+			continue
+		}
+		if p.dropped {
+			continue
 		}
 		words := make([]string, len(p.words))
 		for i, w := range p.words {
@@ -282,22 +306,51 @@ func byParts(all []*machinev1.CommandCost, command, dir string) Cost {
 		if c == (Cost{}) {
 			continue
 		}
-		if stepHead == "" || c.Peak > stepPeak || c.Peak == stepPeak && stepPeak == 0 && c.CPU > step.CPU {
-			stepPeak, stepHead = c.Peak, cmp.Or(Head(key), key)
-		}
-		step.Peak += c.Peak
-		step.CPU += c.CPU
+		pipe = pipe.plus(load{Cost: c, top: c, head: cmp.Or(Head(key), key)})
 	}
-	end()
+	endPipe()
 	if out.Peak == 0 && out.CPU == 0 {
 		return Cost{}
 	}
-	return out
+	return Cost{Peak: out.Peak, CPU: out.CPU, Head: out.head}
 }
 
-// together says whether a part after the operator op runs at the same time as the one before it: a pipe hands it on,
-// a & left the one before in the background. A part whose ; or && went with a dropped part (part.after) does not.
-func together(op string) bool { return op == "|" || op == "&" }
+// load is what parts running at once cost, for byParts: their peaks and CPU times added up, and their heaviest part,
+// its cost (top) and its head.
+type load struct {
+	Cost
+	top  Cost
+	head string
+}
+
+// heavier says whether a part costing a weighs more than one costing b: a higher peak, else, when neither has one,
+// more CPU time.
+func heavier(a, b Cost) bool {
+	return a.Peak > b.Peak || a.Peak == b.Peak && b.Peak == 0 && a.CPU > b.CPU
+}
+
+// plus is l and o running at once.
+func (l load) plus(o load) load {
+	sum := l
+	if sum.head == "" || o.head != "" && heavier(o.top, l.top) {
+		sum.top, sum.head = o.top, o.head
+	}
+	sum.Peak += o.Peak
+	sum.CPU += o.CPU
+	return sum
+}
+
+// or is l and o running one after the other: the highest peak and the highest CPU time, the heaviest part of the
+// heavier one.
+func (l load) or(o load) load {
+	out := l
+	if out.head == "" || o.head != "" && heavier(o.Cost, l.Cost) {
+		out.top, out.head = o.top, o.head
+	}
+	out.Peak = max(l.Peak, o.Peak)
+	out.CPU = max(l.CPU, o.CPU)
+	return out
+}
 
 // costIndex is a project's costs read once by command, by key and by head, for byParts: each part of a chain is then
 // a lookup, not a parse of the whole table, which no cap bounds. A chain of 2 000 parts over a table of thousands of

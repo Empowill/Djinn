@@ -93,6 +93,24 @@ func TestPeaks_CompoundBorrowsItsHeaviestPart(t *testing.T) {
 	if got := peaks.Cost(ctx, "", r.dir, `python3 prep.py & printf '%s\n' input | python3 consume.py`); got.Peak != 2400<<20 {
 		t.Errorf("a script in the background beside a pipe costs %+v, not both peaks", got)
 	}
+	// PR 53: what a & puts in the background runs beside every step after it, past a ; or a && and the parts the key
+	// drops, until a wait; a && list in the background costs its heaviest pipe.
+	for _, c := range []struct {
+		command string
+		peak    uint64
+		cpu     float64
+	}{
+		{`python3 prep.py & cd sub && printf '%s\n' input | python3 consume.py`, 2400 << 20, 50},
+		{`python3 prep.py & cargo build --release ; python3 consume.py`, 2400 << 20, 150},
+		{`python3 prep.py && python3 gen.py & python3 consume.py`, 4272 << 20, 70},
+		{`python3 prep.py & wait ; python3 consume.py`, 1200 << 20, 30},
+	} {
+		t.Run(c.command, func(t *testing.T) {
+			if got := peaks.Cost(ctx, "", r.dir, c.command); got.Peak != c.peak || got.CPU.Seconds() != c.cpu {
+				t.Errorf("costs %+v, not %d MiB and %v s of CPU", got, c.peak>>20, c.cpu)
+			}
+		})
+	}
 	// PR 53: the heaviest step in CPU still counts beside the heaviest in memory.
 	if got := peaks.Cost(ctx, "", r.dir, "cargo build --release && go test ./internal/gate"); got.Peak != 700<<20 || got.CPU.Seconds() != 120 || got.Head != "go test" {
 		t.Errorf("a chain of a CPU-heavy step and a memory-heavy one costs %+v, not both highs", got)
