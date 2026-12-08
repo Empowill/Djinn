@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -17,7 +18,9 @@ import (
 	"github.com/empowill/djinn/internal/gate"
 	"github.com/empowill/djinn/internal/machine"
 	"github.com/empowill/djinn/internal/plan"
+	"github.com/empowill/djinn/internal/render"
 	"github.com/empowill/djinn/internal/store"
+	"github.com/empowill/djinn/locales"
 )
 
 // machineServer serves the gates and the commands' costs of a store of its own, as djinn up does, holding one project
@@ -105,8 +108,10 @@ func TestRunGateShare(t *testing.T) {
 		{name: "no name", args: []string{"--addr", addr}, code: 2, errs: "a gate name is required"},
 		{name: "a wrong name", args: []string{"123bad", "--task-id", "", "--addr", "http://127.0.0.1:1"}, code: 2, errs: "name:"},
 		{name: "a wrong task", args: []string{"stack", "--task-id", "W12", "--addr", "http://127.0.0.1:1"}, code: 2, errs: "task_id:"},
+		// The gates refuse in the machine's language (gate.New): the reason expected is read in it too (PR #57, Greptile).
 		{name: "refused", args: []string{"stack", "--task-id", "", "--addr", addr}, code: 1,
-			errs: "gate stack: no hold of it alone runs this process"},
+			errs: locales.T(render.SystemLanguage(), "gate.share_none",
+				map[string]string{"gate": "stack", "pid": strconv.Itoa(os.Getpid()), "name": "stack"})},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
