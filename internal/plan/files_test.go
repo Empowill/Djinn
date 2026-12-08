@@ -563,3 +563,23 @@ func TestAnswerFiles(t *testing.T) {
 		t.Errorf("the answer's event after one more file: %v, %v", events, err)
 	}
 }
+
+// TestKeepFilesDeletedWish: a wish deleted keeps no file handed to it after: the folder its deletion removed is not
+// made again, and the call is refused (W1584, PR #59).
+func TestKeepFilesDeletedWish(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	home := t.TempDir()
+	c := serve(t, WithHome(home))
+	gone := "0198c0de-0000-7000-8000-000000000000"
+	err := c.store.Tx(ctx, func(tx *store.Tx) error {
+		_, err := KeepFiles(ctx, tx, home, time.Now(), gone, []*planv1.LeadFile{{Name: "a.log", Data: []byte("a")}})
+		return err
+	})
+	if connect.CodeOf(Status(err)) != connect.CodeNotFound {
+		t.Errorf("files handed to a deleted wish: %v, want not found", err)
+	}
+	if _, err := os.Stat(media.Folder(home, gone)); !os.IsNotExist(err) {
+		t.Errorf("the deleted wish's folder is made again: %v", err)
+	}
+}

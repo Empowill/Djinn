@@ -98,6 +98,7 @@ import {
   type LeadFileInit,
   leadFiles,
   maxFiles,
+  type PastedFile,
   pasteFiles,
   useAttachments,
   useFileDrop,
@@ -129,10 +130,13 @@ const OPTIONS = ".question-options .option";
 const SELECTED = `${OPTIONS}[aria-pressed="true"]`;
 export const NOTE_KEY = "e";
 
-// The pick and the note of an answer djinn has not taken yet, by question: the card leaves the open ones at once
-// (sendAnswer), and the one a refusal brings back opens on them, not on the recommended option and an empty note. An
-// answer or an Enlighten me djinn takes drops them.
-const unsent = new Map<string, { choice: Choice; note: string }>();
+// The pick, the note and the files of an answer djinn has not taken yet, by question: the card leaves the open ones at
+// once (sendAnswer), and the one a refusal brings back opens on them, not on the recommended option, an empty note and
+// no file. An answer or an Enlighten me djinn takes drops them.
+const unsent = new Map<
+  string,
+  { choice: Choice; note: string; files?: readonly PastedFile[] }
+>();
 
 // choiceIn is where the focus goes on a question of the column: its option selected (the recommended one until you
 // pick another), else the question itself.
@@ -228,7 +232,7 @@ export const WishQuestion = memo(function WishQuestion({
   const typed = useTyped(noteShape, draft?.note);
   const note = typed.text;
   // The files joined to the note, sent with the answer: pasted, dropped on the note or chosen.
-  const { attachments, state: joined } = useAttachments();
+  const { attachments, state: joined } = useAttachments(draft?.files);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -329,7 +333,9 @@ export const WishQuestion = memo(function WishQuestion({
     void play("rub", async () => {
       // A file still being prepared, a screenshot pasted just before Enter, goes with the answer.
       await attachments.settled();
-      const files = await leadFiles(attachments.get().files);
+      const kept = attachments.get().files;
+      unsent.set(q.id, { choice, note: written, files: kept });
+      const files = await leadFiles(kept);
       await onAnswer(choice, written.trim(), q, files);
       unsent.delete(q.id);
       attachments.clear();

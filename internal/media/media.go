@@ -286,6 +286,8 @@ func Drop(home, wishID string) error {
 		return nil
 	}
 	dir := Folder(home, wishID)
+	folders.Lock() // Not while Keep writes in it: a file kept there would stay.
+	defer folders.Unlock()
 	if err := os.RemoveAll(dir); err != nil {
 		return err
 	}
