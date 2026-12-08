@@ -683,11 +683,11 @@ function clockOf(d: Date): string {
 function agentName(provider: Provider): string {
   switch (provider) {
     case Provider.CODEX:
-      return "Codex";
+      return t("signed_out.agent_codex");
     case Provider.ANTIGRAVITY:
-      return "Antigravity";
+      return t("signed_out.agent_antigravity");
     default:
-      return "Claude Code";
+      return t("signed_out.agent_claude");
   }
 }
 
