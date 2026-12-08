@@ -26,6 +26,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +38,8 @@ import (
 	"github.com/empowill/djinn/internal/harness"
 	"github.com/empowill/djinn/internal/logx"
 	"github.com/empowill/djinn/internal/machine"
+	"github.com/empowill/djinn/internal/render"
+	"github.com/empowill/djinn/locales"
 )
 
 // Tasks is what the gates need from the tasks: to name a holder, to rank waiters by their wish and their azima, to know
@@ -160,6 +163,7 @@ type Gates struct {
 	granted func() time.Time                    // the time of a grant; nil: now (tests fix it)
 	track   func(pid int, taskID string) func() // told of a worker's command holding a gate (Track); nil: none
 	within  func(pid, ancestor int) bool        // whether ancestor runs pid, at any depth: machine.Within; tests fake it
+	lang    string                              // the language of the reasons a person reads (Share's refusals)
 
 	projectResolver func(taskID, dir string) string
 	declared        func(taskID, dir string) Declared // the gates a project declares (Declare); nil: none
@@ -225,7 +229,7 @@ func New(m Machine, costs Costs, tasks Tasks) *Gates {
 		shared: map[*waiter]bool{}, minLong: MinLongHold, noLong: UnmeasuredLong, memWait: MemoryWait,
 		log:    &memoryLog{},
 		heavy:  machine.Cost{Peak: DefaultHeavyMemory, CPU: DefaultHeavyCPU},
-		within: machine.Within,
+		within: machine.Within, lang: render.SystemLanguage(),
 	}
 }
 
@@ -1344,16 +1348,16 @@ func (g *Gates) Share(ctx context.Context, taskID, name string, pid int) (full, 
 			g.mu.Unlock()
 			return full, who, true, nil
 		case own != nil && own.shared:
-			why := fmt.Sprintf("gate %s: %s holds it shared already, not alone: there is nothing to share", own.name, own.who)
+			why := locales.T(g.lang, "gate.share_shared", map[string]string{"gate": own.name, "holder": own.who})
 			g.mu.Unlock()
 			return "", "", false, &RefusedError{Reason: why}
 		case own == nil:
-			why := fmt.Sprintf("gate %s: no hold of it alone runs this process (%d) nor one of its ancestors", name, pid)
+			params := map[string]string{"gate": name, "pid": strconv.Itoa(pid), "name": name}
+			key := "gate.share_none"
 			if other != nil {
-				why = fmt.Sprintf("gate %s: held alone by %s, which does not run this process (%d) nor one of its ancestors",
-					other.name, other.who, pid)
+				key, params["gate"], params["holder"] = "gate.share_other", other.name, other.who
 			}
-			why += ": run djinn gate share from within the command that djinn gate run " + name + " -- <command> runs"
+			why := locales.T(g.lang, key, params)
 			g.mu.Unlock()
 			return "", "", false, &RefusedError{Reason: why}
 		}
