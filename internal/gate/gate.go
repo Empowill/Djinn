@@ -966,8 +966,15 @@ func (g *Gates) pass(ctx context.Context) {
 			h = nil
 		}
 		var sharer, ahead *waiter
-		if h == nil && w.exclusive {
+		switch {
+		case h == nil && w.exclusive:
 			sharer = g.sharer(w)
+		case h == nil && !w.shared && w.name != Commands:
+			// A gate no project declares, held alone then shared by djinn gate share: one that would hold it alone
+			// still waits for that hold, as under a declared gate, not for the light commands that share it (PR #57).
+			if o := g.opened(w.name); o != nil && (w.taskID == "" || o.taskID != w.taskID) {
+				sharer = o
+			}
 		}
 		if a := aloneNext[w.name]; h == nil && a != nil && a != w && (at[a] < at[w] || a.seq < w.seq) && (!prior(w) || prior(a)) {
 			ahead = a
