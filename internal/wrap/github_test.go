@@ -16,6 +16,7 @@ const mark = "\n\n" + ReplyMark
 // TestGitHub: Djinn's gh ends every comment a worker posts on a pull request with the mark, whatever way the worker
 // gives its body, and leaves every other command, an edit and a body already marked as they are.
 func TestGitHub(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	file := filepath.Join(dir, "body.md")
 	if err := os.WriteFile(file, []byte("Done in 1a2b3c4: from a file.\n"), 0o600); err != nil {
@@ -72,10 +73,22 @@ func TestGitHub(t *testing.T) {
 			"", []string{"pr", "review", "57", "--comment", "-b", "Answered." + mark}, ""},
 		{"edit last", []string{"pr", "comment", "57", "--edit-last", "--body", "Typo."},
 			"", []string{"pr", "comment", "57", "--edit-last", "--body", "Typo."}, ""},
+		// PR #66, Greptile: the body read before --edit-last left the real gh an empty standard input.
+		{"edit last, piped body", []string{"pr", "comment", "57", "--body-file", "-", "--edit-last"},
+			"Correction", []string{"pr", "comment", "57", "--body-file", "-", "--edit-last"}, ""},
+		// PR #66, Greptile: the mark went between the first two quotes of a block string.
+		{"graphql block string", []string{"api", "graphql", "-f", `query=mutation{addComment(input:{subjectId:"P1",body:"""Done "x".` + "\n" + `"""}){clientMutationId}}`},
+			"", []string{"api", "graphql", "-f", `query=mutation{addComment(input:{subjectId:"P1",body:"""Done "x".` + mark + `"""}){clientMutationId}}`}, ""},
+		// PR #66, Greptile: an edit beside a posting field in the same mutation may be the developer's comment.
+		{"graphql edit beside", []string{"api", "graphql", "-f", `query=mutation{a:updateIssueComment(input:{id:"C1",body:"Typo addComment(x)."}){clientMutationId} b:addComment(input:{subjectId:"P1",body:"Done."}){clientMutationId}}`},
+			"", []string{"api", "graphql", "-f", `query=mutation{a:updateIssueComment(input:{id:"C1",body:"Typo addComment(x)."}){clientMutationId} b:addComment(input:{subjectId:"P1",body:"Done.\n\n` + ReplyMark + `"}){clientMutationId}}`}, ""},
+		{"graphql edit variable beside", []string{"api", "graphql", "-f", `query=mutation($body:String!){updateIssueComment(input:{id:"C1",body:$body}){clientMutationId} addComment(input:{subjectId:"P1",body:"Done."}){clientMutationId}}`, "-f", "body=Typo."},
+			"", []string{"api", "graphql", "-f", `query=mutation($body:String!){updateIssueComment(input:{id:"C1",body:$body}){clientMutationId} addComment(input:{subjectId:"P1",body:"Done.\n\n` + ReplyMark + `"}){clientMutationId}}`, "-f", "body=Typo."}, ""},
 		{"other command", []string{"pr", "view", "57", "--json", "body"},
 			"", []string{"pr", "view", "57", "--json", "body"}, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			got, input, err := GitHub(c.args, strings.NewReader(c.stdin))
 			if err != nil {
 				t.Fatal(err)
@@ -93,23 +106,48 @@ func TestGitHub(t *testing.T) {
 	}
 }
 
-// TestGitHubGraphQLPayload: a GraphQL payload gets the mark in its body variable, its input's, and its query's.
+// TestGitHubGraphQLPayload: a GraphQL payload gets the mark in the variables a posting field takes, as its body or as
+// its input object, and not in the ones an edit takes.
 func TestGitHubGraphQLPayload(t *testing.T) {
-	payload := `{"query":"mutation($in:AddCommentInput!){addComment(input:$in){clientMutationId}}","variables":{"in":{"body":"x"},"input":{"body":"Done."}}}`
-	_, input, err := GitHub([]string{"api", "graphql", "--input", "-"}, strings.NewReader(payload))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got struct {
-		Variables struct{ Input struct{ Body string } }
-	}
-	if err := json.Unmarshal(input, &got); err != nil || got.Variables.Input.Body != "Done."+mark {
-		t.Errorf("payload %s, %v", input, err)
+	t.Parallel()
+	for _, c := range []struct {
+		name, payload string
+		want          map[string]string // variable path: body
+	}{
+		{"input object",
+			`{"query":"mutation($in:AddCommentInput!){addComment(input:$in){clientMutationId}}","variables":{"in":{"body":"Done."},"input":{"body":"x"}}}`,
+			map[string]string{"in": "Done." + mark, "input": "x"}},
+		{"body variable, edit beside",
+			`{"query":"mutation($b:String!,$e:String!){addComment(input:{subjectId:\"P1\",body:$b}){clientMutationId} updateIssueComment(input:{id:\"C1\",body:$e}){clientMutationId}}","variables":{"b":"Done.","e":"Typo."}}`,
+			map[string]string{"b": "Done." + mark, "e": "Typo."}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			_, input, err := GitHub([]string{"api", "graphql", "--input", "-"}, strings.NewReader(c.payload))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got struct{ Variables map[string]any }
+			if err := json.Unmarshal(input, &got); err != nil {
+				t.Fatalf("payload %s: %v", input, err)
+			}
+			for v, want := range c.want {
+				body, _ := got.Variables[v].(string)
+				if m, ok := got.Variables[v].(map[string]any); ok {
+					body, _ = m["body"].(string)
+				}
+				if body != want {
+					t.Errorf("%s: body %q, want %q", v, body, want)
+				}
+			}
+		})
 	}
 }
 
 // TestMain_GitHub: Djinn's gh asks no admission, runs the real gh in its place with the body marked, and feeds a
 // marked payload to the real gh on its standard input.
+//
+// Not parallel: it sets PATH and GH_PAYLOAD (t.Setenv), which a parallel test may not.
 func TestMain_GitHub(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no wrapper on Windows")
