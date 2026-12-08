@@ -20730,8 +20730,8 @@ type LeadFile struct {
 	// Its bytes, at most 20 MB.
 	Data []byte `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
 	// For an image larger than agents read it, the same image made smaller for them, a PNG of at most 1568 pixels on
-	// its longer side: Djinn keeps it beside the original, as <name>-agent.png, and the line that names the file cites
-	// it. Empty: the agents read the original.
+	// its longer side: Djinn keeps it beside the original, as <name>-agent.png, linked to it in the folder's index, and
+	// the line that names the file cites it. Empty: the agents read the original.
 	Agent []byte `protobuf:"bytes,4,opt,name=agent,proto3" json:"agent,omitempty"`
 	// The image's width and height in pixels, as the window read them; 0 when it is no image or they are unknown.
 	Width         int32 `protobuf:"varint,5,opt,name=width,proto3" json:"width,omitempty"`
@@ -20915,7 +20915,7 @@ func (x *LeadServiceDescribeRequest) GetText() string {
 
 type LeadServiceDescribeResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The file's block, with its description.
+	// The file's block, with its description; none for a file handed about no wish, which has no block.
 	Block         *Block `protobuf:"bytes,1,opt,name=block,proto3" json:"block,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

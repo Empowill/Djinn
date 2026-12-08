@@ -10343,8 +10343,8 @@ export type LeadFile = Message<"plan.v1.LeadFile"> & {
 
   /**
    * For an image larger than agents read it, the same image made smaller for them, a PNG of at most 1568 pixels on
-   * its longer side: Djinn keeps it beside the original, as <name>-agent.png, and the line that names the file cites
-   * it. Empty: the agents read the original.
+   * its longer side: Djinn keeps it beside the original, as <name>-agent.png, linked to it in the folder's index, and
+   * the line that names the file cites it. Empty: the agents read the original.
    *
    * @generated from field: bytes agent = 4;
    */
@@ -10422,7 +10422,7 @@ export const LeadServiceDescribeRequestSchema: GenMessage<LeadServiceDescribeReq
  */
 export type LeadServiceDescribeResponse = Message<"plan.v1.LeadServiceDescribeResponse"> & {
   /**
-   * The file's block, with its description.
+   * The file's block, with its description; none for a file handed about no wish, which has no block.
    *
    * @generated from field: plan.v1.Block block = 1;
    */
@@ -18240,9 +18240,10 @@ export const LeadService: GenService<{
   },
   /**
    * Describe in one line a file handed to the lead with a message, once opened: an image's description is what an
-   * agent that cannot see it acts on. Djinn writes it in the file's block, and adds it to the line "Files: <path>"
-   * of the prompts that name the file afterwards. Takes the path of a file kept in a wish's folder (the one its line
-   * names); a second description replaces the first.
+   * agent that cannot see it acts on. Djinn writes it in the file's block, or for a file handed about no wish in the
+   * index of the lead's folder, and adds it to the line "Files: <path>" of the prompts that name the file afterwards.
+   * Takes the path of a file kept in a wish's folder or the lead's (the one its line names); a second description
+   * replaces the first.
    *
    * @generated from rpc plan.v1.LeadService.Describe
    */

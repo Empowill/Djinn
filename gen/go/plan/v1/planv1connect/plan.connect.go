@@ -2371,9 +2371,10 @@ type LeadServiceClient interface {
 	// it.
 	Say(context.Context, *connect.Request[v1.LeadServiceSayRequest]) (*connect.Response[v1.LeadServiceSayResponse], error)
 	// Describe in one line a file handed to the lead with a message, once opened: an image's description is what an
-	// agent that cannot see it acts on. Djinn writes it in the file's block, and adds it to the line "Files: <path>"
-	// of the prompts that name the file afterwards. Takes the path of a file kept in a wish's folder (the one its line
-	// names); a second description replaces the first.
+	// agent that cannot see it acts on. Djinn writes it in the file's block, or for a file handed about no wish in the
+	// index of the lead's folder, and adds it to the line "Files: <path>" of the prompts that name the file afterwards.
+	// Takes the path of a file kept in a wish's folder or the lead's (the one its line names); a second description
+	// replaces the first.
 	Describe(context.Context, *connect.Request[v1.LeadServiceDescribeRequest]) (*connect.Response[v1.LeadServiceDescribeResponse], error)
 	// The lead's journal while Djinn drives it: a paragraph per batch, the latest last, saying who led it (agent, model,
 	// session), the events it took, the commands it ran, the text that ended its turn and what it cost. Each batch's
@@ -2856,9 +2857,10 @@ type LeadServiceHandler interface {
 	// it.
 	Say(context.Context, *connect.Request[v1.LeadServiceSayRequest]) (*connect.Response[v1.LeadServiceSayResponse], error)
 	// Describe in one line a file handed to the lead with a message, once opened: an image's description is what an
-	// agent that cannot see it acts on. Djinn writes it in the file's block, and adds it to the line "Files: <path>"
-	// of the prompts that name the file afterwards. Takes the path of a file kept in a wish's folder (the one its line
-	// names); a second description replaces the first.
+	// agent that cannot see it acts on. Djinn writes it in the file's block, or for a file handed about no wish in the
+	// index of the lead's folder, and adds it to the line "Files: <path>" of the prompts that name the file afterwards.
+	// Takes the path of a file kept in a wish's folder or the lead's (the one its line names); a second description
+	// replaces the first.
 	Describe(context.Context, *connect.Request[v1.LeadServiceDescribeRequest]) (*connect.Response[v1.LeadServiceDescribeResponse], error)
 	// The lead's journal while Djinn drives it: a paragraph per batch, the latest last, saying who led it (agent, model,
 	// session), the events it took, the commands it ran, the text that ended its turn and what it cost. Each batch's

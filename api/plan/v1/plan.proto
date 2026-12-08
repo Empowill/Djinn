@@ -4780,9 +4780,10 @@ service LeadService {
     option (djinn.v1.writes) = WRITES_CHANGE;
   }
   // Describe in one line a file handed to the lead with a message, once opened: an image's description is what an
-  // agent that cannot see it acts on. Djinn writes it in the file's block, and adds it to the line "Files: <path>"
-  // of the prompts that name the file afterwards. Takes the path of a file kept in a wish's folder (the one its line
-  // names); a second description replaces the first.
+  // agent that cannot see it acts on. Djinn writes it in the file's block, or for a file handed about no wish in the
+  // index of the lead's folder, and adds it to the line "Files: <path>" of the prompts that name the file afterwards.
+  // Takes the path of a file kept in a wish's folder or the lead's (the one its line names); a second description
+  // replaces the first.
   rpc Describe(LeadServiceDescribeRequest) returns (LeadServiceDescribeResponse) {
     option (djinn.v1.visibility) = VISIBILITY_PUBLIC;
     option (djinn.v1.writes) = WRITES_CHANGE;
@@ -5075,8 +5076,8 @@ message LeadFile {
     (buf.validate.field).bytes.max_len = 20971520
   ];
   // For an image larger than agents read it, the same image made smaller for them, a PNG of at most 1568 pixels on
-  // its longer side: Djinn keeps it beside the original, as <name>-agent.png, and the line that names the file cites
-  // it. Empty: the agents read the original.
+  // its longer side: Djinn keeps it beside the original, as <name>-agent.png, linked to it in the folder's index, and
+  // the line that names the file cites it. Empty: the agents read the original.
   bytes agent = 4 [(buf.validate.field).bytes.max_len = 20971520];
   // The image's width and height in pixels, as the window read them; 0 when it is no image or they are unknown.
   int32 width = 5 [(buf.validate.field).int32.gte = 0];
@@ -5104,7 +5105,7 @@ message LeadServiceDescribeRequest {
 }
 
 message LeadServiceDescribeResponse {
-  // The file's block, with its description.
+  // The file's block, with its description; none for a file handed about no wish, which has no block.
   Block block = 1;
 }
 

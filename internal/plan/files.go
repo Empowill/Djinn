@@ -138,8 +138,9 @@ func fileWish(home, path string) string {
 // wishFolder is the name of a wish's folder: its identifier.
 var wishFolder = regexp.MustCompile(`^[0-9a-fA-F-]{36}$`)
 
-// Describe writes the line the lead wrote of a file handed to it, once opened, in the file's block: what a worker
-// that cannot see an image acts on (FileContext).
+// Describe writes the line the lead wrote of a file handed to it, once opened: what a worker that cannot see an image
+// acts on (FileContext). A wish's file keeps it in its block; a file handed about no wish, which has none, in the
+// index of the lead's folder (media.Describe), and the response holds no block.
 func (s *LeadService) Describe(
 	ctx context.Context, req *connect.Request[planv1.LeadServiceDescribeRequest],
 ) (*connect.Response[planv1.LeadServiceDescribeResponse], error) {
@@ -147,15 +148,23 @@ func (s *LeadService) Describe(
 	if text == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("text: nothing to describe"))
 	}
+	home := s.Wishes.home()
 	path := filepath.Clean(req.Msg.GetPath())
-	wishID := fileWish(s.Wishes.home(), path)
-	if wishID == "" {
+	wishID := fileWish(home, path)
+	if wishID == "" && !leadFile(home, path) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf(
-			"%s is no file handed to the lead about a wish: give the path its line \"Files: <path>\" names", path))
+			"%s is no file handed to the lead: give the path its line \"Files: <path>\" names", path))
 	}
 	var block *planv1.Block
 	err := write(ctx, s.Wishes.Store, req.Spec(), req.Msg, func(tx *store.Tx) error {
-		blocks, err := fileBlocks(ctx, tx, s.Wishes.home(), wishID)
+		if wishID == "" {
+			_, err := media.Describe(media.Folder(home, ""), path, text)
+			if errors.Is(err, media.ErrUnknown) {
+				return connect.NewError(connect.CodeNotFound, fmt.Errorf("the lead's folder keeps no file %s", path))
+			}
+			return err
+		}
+		blocks, err := fileBlocks(ctx, tx, home, wishID)
 		if err != nil {
 			return err
 		}
@@ -176,6 +185,11 @@ func (s *LeadService) Describe(
 	return connect.NewResponse(&planv1.LeadServiceDescribeResponse{Block: block}), nil
 }
 
+// leadFile says whether path is a file of the lead's folder of Djinn's data folder home: one handed about no wish.
+func leadFile(home, path string) bool {
+	return home != "" && filepath.Dir(filepath.Clean(path)) == media.Folder(home, "")
+}
+
 // filesContextHead opens what a worker's first prompt holds of the files handed to the lead that its words name.
 const filesContextHead = "# Files given as context\n"
 
@@ -188,14 +202,14 @@ func LeadWords(prompt string) string {
 	return prompt
 }
 
-// filePaths are the paths in a prompt of files kept in a wish's folder of Djinn's data folder home, each found whole:
-// home may hold spaces (macOS's Application Support), a kept file's name never does (media.SafeName), so a path ends
-// at the first character no name holds: a space, a quote, a backtick, a bracket, an asterisk. A path inside a longer
-// one is not one.
+// filePaths are the paths in a prompt of files kept in a wish's folder of Djinn's data folder home, or in the lead's
+// folder, each found whole: home may hold spaces (macOS's Application Support), a kept file's name never does
+// (media.SafeName), so a path ends at the first character no name holds: a space, a quote, a backtick, a bracket, an
+// asterisk. A path inside a longer one is not one.
 func filePaths(home, prompt string) []string {
 	sep := regexp.QuoteMeta(string(filepath.Separator))
-	re := regexp.MustCompile(regexp.QuoteMeta(filepath.Clean(home)) + sep + `wishes` + sep + `[0-9a-fA-F-]{36}` + sep +
-		`files` + sep + `[A-Za-z0-9._-]+`)
+	re := regexp.MustCompile(regexp.QuoteMeta(filepath.Clean(home)) + sep + `(?:wishes` + sep + `[0-9a-fA-F-]{36}|lead)` +
+		sep + `files` + sep + `[A-Za-z0-9._-]+`)
 	var paths []string
 	for _, at := range re.FindAllStringIndex(prompt, -1) {
 		if at[0] > 0 && pathByte(prompt[at[0]-1]) {
@@ -214,9 +228,10 @@ func pathByte(c byte) bool {
 }
 
 // FileContext is what a worker's first prompt holds of the files handed to the lead that prompt names, kept in a
-// wish's folder of Djinn's data folder home: a line "Files: <path>" for each, with its type, size, pixels and the
-// description the lead wrote, which an agent that cannot open an image acts on. "" when the prompt names none. A path
-// counts wherever it stands: in quotes, backticks, a Markdown link or emphasis (filePaths).
+// wish's folder of Djinn's data folder home or in the lead's: a line "Files: <path>" for each, with its type, size,
+// pixels and the description the lead wrote (its block's, or the lead's folder index's), which an agent that cannot
+// open an image acts on. "" when the prompt names none. A path counts wherever it stands: in quotes, backticks, a
+// Markdown link or emphasis (filePaths).
 func FileContext(ctx context.Context, r store.Reader, home, prompt string) (string, error) {
 	if home == "" {
 		return "", nil
@@ -225,24 +240,36 @@ func FileContext(ctx context.Context, r store.Reader, home, prompt string) (stri
 	blocksOf := map[string][]*planv1.Block{}
 	var seen []string
 	for _, path := range filePaths(home, prompt) {
-		wishID := fileWish(home, path)
-		if wishID == "" {
-			continue
-		}
-		blocks, ok := blocksOf[wishID]
-		if !ok {
+		var m media.Media
+		if wishID := fileWish(home, path); wishID != "" {
+			blocks, ok := blocksOf[wishID]
+			if !ok {
+				var err error
+				if blocks, err = fileBlocks(ctx, r, home, wishID); err != nil {
+					return "", err
+				}
+				blocksOf[wishID] = blocks
+			}
+			b := blockOf(blocks, path)
+			if b == nil {
+				continue
+			}
+			m = media.Parse(b.GetContent())
+		} else if leadFile(home, path) {
 			var err error
-			if blocks, err = fileBlocks(ctx, r, home, wishID); err != nil {
+			if m, err = media.Lookup(media.Folder(home, ""), path); errors.Is(err, media.ErrUnknown) {
+				continue
+			} else if err != nil {
 				return "", err
 			}
-			blocksOf[wishID] = blocks
-		}
-		b := blockOf(blocks, path)
-		if b == nil || slices.Contains(seen, b.GetId()) {
+		} else {
 			continue
 		}
-		seen = append(seen, b.GetId())
-		lines = append(lines, media.Line(media.Parse(b.GetContent())))
+		if slices.Contains(seen, m.Path) {
+			continue
+		}
+		seen = append(seen, m.Path)
+		lines = append(lines, media.Line(m))
 	}
 	if len(lines) == 0 {
 		return "", nil
