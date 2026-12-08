@@ -538,9 +538,10 @@ export interface Attachments {
 const none: Attachments = { files: [], error: "" };
 
 // createAttachments keeps the files joined to a text (a FileHolder), for a component to follow
-// (useSyncExternalStore): keep joins more, remove takes one out, clear empties it once sent.
-export function createAttachments() {
-  let state = none;
+// (useSyncExternalStore): keep joins more, remove takes one out, clear empties it once sent. It starts on files, those
+// of a text sent that did not go (a refused answer), or none.
+export function createAttachments(files: readonly PastedFile[] = []) {
+  let state = files.length ? { ...none, files } : none;
   const listeners = new Set<() => void>();
   const queue = createQueue();
   const set = (patch: Partial<Attachments>) => {
@@ -568,9 +569,9 @@ export function createAttachments() {
   };
 }
 
-// useAttachments keeps the files joined to a component's text, as long as it lives.
-export function useAttachments() {
-  const [attachments] = useState(createAttachments);
+// useAttachments keeps the files joined to a component's text, as long as it lives, starting on files.
+export function useAttachments(files?: readonly PastedFile[]) {
+  const [attachments] = useState(() => createAttachments(files));
   const state = useSyncExternalStore(
     attachments.subscribe,
     attachments.get,

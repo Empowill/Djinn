@@ -181,7 +181,8 @@ away the work that follows, it asks you a **blocking question**, and stops:
 3. You answer it. The task goes back in line: it starts again as soon as a slot is free, never before, its branch
    first brought up to date with the wish's.
 4. Its worker goes on in its own conversation, told the decision in a line: "Decision Q51: Drop the cache (B), keep it
-   small. Go on with your task."
+   small. Go on with your task." The files you joined to your answer follow, a line each naming its path, for it
+   to read.
 
 The Djinn hears of each blocking question. It answers one itself only when a decision of the wish or its plan already
 settles it, saying so in the note; it may enrich the question for you; a new choice stays yours. A restart of Djinn

@@ -59,6 +59,13 @@ func KeepFiles(
 	if home == "" {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("this server keeps no files: it has no data folder"))
 	}
+	if wishID != "" {
+		// A wish deleted already keeps no file: its folder is gone (media.Drop), and a file written now would stay.
+		// Its deletion, in a transaction of its own, comes before this one or after it, with its Drop.
+		if _, err := store.Get[*planv1.Wish](ctx, tx, wishID); err != nil {
+			return nil, err
+		}
+	}
 	dir := media.Folder(home, wishID)
 	stamp := now.Format("2006-01-02-150405")
 	kept := make([]media.Media, 0, len(files))

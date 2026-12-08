@@ -1794,3 +1794,54 @@ test("W1570: files joined to the note go with the answer, which goes to the lead
     await card.settle();
   assert.doesNotMatch(card.html(), /lead-files/);
 });
+
+// W1584 (PR #59, Greptile): a refused answer brings its card back with the files it carried, not only its pick and
+// note: sent again, the answer carries them.
+test("W1584: a refused answer brings the card back with its files", async () => {
+  const question = {
+    id: "q1584",
+    code: "Q84",
+    text: "Which oil?",
+    options: ["Olive", "Paraffin"],
+    recommendation: "A: it smells good.",
+    rounds: [],
+  };
+  const sent = [];
+  const first = live(s.WishQuestion, {
+    question,
+    onAnswer: async (choice, note, _q, files) => {
+      sent.push(files.map((f) => f.name));
+      throw new Error("refused");
+    },
+  });
+  first
+    .one(s.AttachButton)
+    .onFiles([new File(["line one\n"], "build.log", { type: "text/plain" })]);
+  for (let i = 0; i < 20 && !/build\.log/.test(first.html()); i++)
+    await first.settle();
+  first.one("lamp-rub").onClick();
+  for (let i = 0; i < 100 && sent.length === 0; i++)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  await first.settle();
+  assert.deepEqual(sent, [["build.log"]]);
+
+  const back = live(s.WishQuestion, {
+    question,
+    onAnswer: async (choice, note, _q, files) => {
+      sent.push(files.map((f) => f.name));
+    },
+  });
+  assert.match(
+    back.html(),
+    /class="lead-file-name" title="build\.log">build\.log/,
+  );
+  back.one("lamp-rub").onClick();
+  for (let i = 0; i < 100 && sent.length === 1; i++)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(sent[1], ["build.log"]);
+  await back.settle();
+
+  // Once djinn has it, the next card of that question has no file.
+  const after = live(s.WishQuestion, { question, onAnswer: async () => {} });
+  assert.doesNotMatch(after.html(), /lead-files/);
+});
