@@ -43,7 +43,8 @@ const soundPage = `<!doctype html><html><head><title>Sounds</title></head><body>
 
 // TestNativeTilasmSound: a tilasm's sound plays in the window as from any http server (W1554). On Linux the window's
 // engine, WebKitGTK, refused every sound of a tilasm framed at wails:// with the error 4 (MEDIA_ERR_SRC_NOT_SUPPORTED):
-// its media player takes no custom scheme. Muted: the test makes no sound.
+// its media player takes no custom scheme. Muted: the test makes no sound. Not parallel, like the other native tests:
+// each opens a real window on the one display, and two at once would share its focus and the machine's WebKit.
 func TestNativeTilasmSound(t *testing.T) {
 	binary := os.Getenv("DJINN_E2E_NATIVE")
 	if binary == "" {

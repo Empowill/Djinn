@@ -149,10 +149,10 @@ test("a djinn:// link in Markdown stays a link that opens what it names in place
     ),
   );
   assert.match(view, /id="view-tab-tilasms" aria-selected="true"/);
-  // Its frame, its address asked of TilasmService.Get once mounted (tilasms.test.mjs).
+  // Its frame, at its address on the page's own server outside the window (tilasms.test.mjs).
   assert.match(
     view,
-    /<iframe class="tilasm-frame" title="L01 · Model" sandbox="allow-scripts"/,
+    /<iframe class="tilasm-frame" title="L01 · Model" src="\/tilasm\/[^"]+\/" sandbox="allow-scripts"/,
   );
   assert.match(view, /<section class="tilasm-view" aria-label="Model">/);
 });
