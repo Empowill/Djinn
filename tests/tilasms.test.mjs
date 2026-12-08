@@ -354,6 +354,8 @@ test("a tilasm over a view is the same frame, full size from the start, with no 
 
 test("a tilasm's frame opens at the url TilasmService.Get gives, asked once per tilasm, else at its own address", async () => {
   const container = setupMockDom();
+  // In the window: its page is at wails://.
+  globalThis.location = { protocol: "wails:" };
   // On Linux the window's tilasm server on the loopback, where WebKitGTK plays the tilasm's sounds (W1554).
   // Identifiers of this test's own: the addresses are kept for the page's life, across the tests of this file.
   const served = "01a1223a-ae45-728f-8c37-c005eee91ef0";
@@ -410,7 +412,17 @@ test("a tilasm's frame opens at the url TilasmService.Get gives, asked once per 
     await settle();
     assert.equal(src(), `/tilasm/${other}/`);
     assert.deepEqual(asked, [served, other]);
+    // In a browser, Vite's page in go tool task dev among them: the address on the page's own server, Get not asked;
+    // the page frames its own origin only.
+    globalThis.location = { protocol: "http:" };
+    const browsed = "01a1223a-ae45-728f-8c37-c005eee91ef2";
+    s.act(() => root.render(frameOf(browsed)));
+    assert.equal(src(), `/tilasm/${browsed}/`);
+    await settle();
+    assert.equal(src(), `/tilasm/${browsed}/`);
+    assert.deepEqual(asked, [served, other]);
   } finally {
+    delete globalThis.location;
     s.act(() => root.unmount());
     await new Promise((r) => setTimeout(r, 30));
     for (const handle of process._getActiveHandles())

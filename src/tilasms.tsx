@@ -92,13 +92,17 @@ export const tilasmAddress = (id: string) => `/tilasm/${id}/`;
 // server: WebKitGTK plays no sound nor video of a page at wails:// (W1554).
 const frameAddresses = new Map<string, string>();
 
-// useFrameAddress is where a tilasm's frame opens: the url Get gives, else its address on the page's own server;
-// undefined until Get answers, the frame blank meanwhile.
+// useFrameAddress is where a tilasm's frame opens: in the window, the url Get gives, else its address on the page's
+// own server, undefined until Get answers, the frame blank meanwhile. In a browser, always its address on the page's
+// own server: djinn up --browser serves it, the Vite server of go tool task dev relays it, and the page's policy
+// frames its own origin only, never the djinn's behind Vite.
 function useFrameAddress(id: string): string | undefined {
   const djinn = useDjinn();
+  const window_ =
+    typeof window !== "undefined" && window.location?.protocol === "wails:";
   const [asked, setAsked] = useState<{ id: string; address: string }>();
   useEffect(() => {
-    if (!djinn || frameAddresses.has(id)) return;
+    if (!djinn || !window_ || frameAddresses.has(id)) return;
     let live = true;
     djinn.clients.tilasms
       .get({ tilasm: { ref: { case: "id", value: id } } })
@@ -114,8 +118,8 @@ function useFrameAddress(id: string): string | undefined {
     return () => {
       live = false;
     };
-  }, [djinn, id]);
-  if (!djinn) return tilasmAddress(id);
+  }, [djinn, window_, id]);
+  if (!djinn || !window_) return tilasmAddress(id);
   return (
     frameAddresses.get(id) ?? (asked?.id === id ? asked.address : undefined)
   );
