@@ -94,6 +94,7 @@ func TestRunGate(t *testing.T) {
 // TestRunGateShare covers runGateShare's exit codes, djinn gate share: 2 on a wrong argument, a name or a task the
 // request would refuse, said before any djinn is reached (PR #57, Greptile); 1 when the djinn refuses the share.
 func TestRunGateShare(t *testing.T) {
+	t.Parallel()
 	addr, _ := machineServer(t)
 	for _, c := range []struct {
 		name string
@@ -108,6 +109,7 @@ func TestRunGateShare(t *testing.T) {
 			errs: "gate stack: no hold of it alone runs this process"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			var out, errs bytes.Buffer
 			code := runGateShare(c.args, &out, &errs)
 			if code != c.code || !strings.Contains(errs.String(), c.errs) {

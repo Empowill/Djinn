@@ -92,6 +92,35 @@ func TestShare(t *testing.T) {
 	}
 }
 
+// TestShareUndeclared: a gate no project declares, codegen, held alone by a command that says not what it runs, then
+// shared by djinn gate share (PR #57, Greptile): a light command passes at once, but another that would hold it alone
+// waits for the shared hold, saying so, and goes once it is given back, not later for the light one.
+func TestShareUndeclared(t *testing.T) {
+	t.Parallel()
+	const script = 4242 // The script, which djinn gate run (this test's process) runs.
+	g := New(calm(), peaks{}, &tasks{rank: map[string]int{"W1": 0, "W2": 0, "W3": 0}})
+	g.tick = 10 * time.Millisecond
+	g.within = func(pid, ancestor int) bool { return pid == script && ancestor == os.Getpid() }
+
+	first := await(t, func() <-chan func() {
+		c, _ := ask(t, g, Request{Name: "codegen", TaskID: "W1", PID: os.Getpid()})
+		return c
+	}(), "W1's hold alone")
+	if full, _, _, err := g.Share(t.Context(), "W1", "codegen", script); err != nil || full != "codegen" {
+		t.Fatalf("Share = %q, %v", full, err)
+	}
+	alone, aloneWaits := run(t, g, "codegen", "W2", "")
+	if why := times(await(t, aloneWaits, "W2 waits")); why != "shared by W1, for Ns" {
+		t.Errorf("W2 waits because %q", why)
+	}
+	light := await(t, func() <-chan func() { c, _ := run(t, g, "codegen", "W3", "make gen"); return c }(), "W3's light command")
+	notGranted(t, alone, "W2's hold alone while W1's shared hold runs")
+
+	first()
+	await(t, alone, "W2's hold alone once W1's is given back")()
+	light()
+}
+
 // TestShareRefused: djinn gate share needs a hold of the gate alone that runs the caller: none held, one held shared
 // from the start, or one of another task, are refused, saying why.
 func TestShareRefused(t *testing.T) {
