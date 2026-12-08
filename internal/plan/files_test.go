@@ -218,8 +218,8 @@ func TestLeadTellFilesOnce(t *testing.T) {
 	if again := filesLines.FindAllStringSubmatch(second, -1); len(again) != 1 || again[0][1] != path {
 		t.Errorf("the same content in a second message: %q, want %s", second, path)
 	}
-	if entries, _ := os.ReadDir(filepath.Dir(path)); len(entries) != 1 {
-		t.Errorf("%d files kept, want 1", len(entries))
+	if entries, _ := os.ReadDir(filepath.Dir(path)); len(entries) != 2 {
+		t.Errorf("%d files kept, want 1 and the folder's index", len(entries))
 	}
 	blocks, err := fileBlocks(ctx, c.store, home, id)
 	if err != nil || len(blocks) != 1 || !strings.Contains(blocks[0].GetContent(), "- sha256: `") {
@@ -261,6 +261,77 @@ func TestLeadTellFilesOnce(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
 		t.Errorf("the wish's files stay after it: %v", err)
+	}
+}
+
+// TestLeadFilesDescribed: a file handed to the lead about no wish, which has no block, is described too (PR #59): the
+// description ends the line of the next message that hands it and the first prompt of a worker that names it, by the
+// file or its copy for agents; a path the lead's folder does not keep is refused.
+func TestLeadFilesDescribed(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	home := t.TempDir()
+	c := serve(t, WithHome(home))
+	DriveLead(c.store, func() {})
+	t.Cleanup(func() { leadDrives.Delete(c.store) })
+	pngOf := func(w, h int) []byte {
+		var b bytes.Buffer
+		if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, w, h))); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	shot, small := pngOf(3000, 2000), pngOf(1568, 1045)
+	tell := func() string {
+		t.Helper()
+		if _, err := c.lead.Tell(ctx, connect.NewRequest(&planv1.LeadServiceTellRequest{
+			Text: "Look", Files: []*planv1.LeadFile{{Name: "shot.png", Data: shot, Agent: small}},
+		})); err != nil {
+			t.Fatal(err)
+		}
+		events, err := store.List[*planv1.LeadEvent](ctx, c.store, store.Where{"ack_session_id": ""})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return events[len(events)-1].GetText()
+	}
+	lines := filesLines.FindAllStringSubmatch(tell(), -1)
+	if len(lines) != 1 {
+		t.Fatalf("files lines: %q", lines)
+	}
+	folder := filepath.Join(home, "lead", "files")
+	m, err := media.Lookup(folder, lines[0][1])
+	if err != nil || m.Agent == "" {
+		t.Fatalf("the lead's file: %+v, %v", m, err)
+	}
+	res, err := c.lead.Describe(ctx, connect.NewRequest(&planv1.LeadServiceDescribeRequest{
+		Path: m.Agent, Text: "The board, its third column empty",
+	}))
+	if err != nil || res.Msg.GetBlock() != nil {
+		t.Fatalf("Describe a file about no wish: %v, %v", res, err)
+	}
+	const described = " \u2014 The board, its third column empty"
+	if again := tell(); !strings.HasSuffix(again, m.Path+")"+described) {
+		t.Errorf("the same content sent again: %q", again)
+	}
+	for _, path := range []string{m.Path, m.Agent} {
+		got, err := FileContext(ctx, c.store, home, "Fix what `"+path+"` shows.")
+		if err != nil || strings.Count(got, "Files: ") != 1 || !strings.Contains(got, "\nFiles: "+m.Agent+" (image/png") ||
+			!strings.Contains(got, described+"\n") {
+			t.Errorf("FileContext of %s: %v\n%s", path, err, got)
+		}
+	}
+	if got := ReadDirs(home, "Fix "+m.Path); !slices.Contains(got, folder) {
+		t.Errorf("ReadDirs = %q, want %s", got, folder)
+	}
+	for _, bad := range []string{filepath.Join(folder, "none.png"), filepath.Join(folder, "index.json")} {
+		_, err := c.lead.Describe(ctx, connect.NewRequest(&planv1.LeadServiceDescribeRequest{Path: bad, Text: "x"}))
+		if code(err) != connect.CodeNotFound {
+			t.Errorf("Describe %s: %v, want not found", bad, err)
+		}
+		if got, _ := FileContext(ctx, c.store, home, "See "+bad); got != "" {
+			t.Errorf("FileContext of %s: %q", bad, got)
+		}
 	}
 }
 

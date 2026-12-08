@@ -3,13 +3,17 @@
 // message by a line "Files: <path> (<type>, <size>)": every agent follows that, opening it with its own file tool, and
 // a worker gets the folder to read when its prompt names it (plan.FileDirs). The driver writes the file once per
 // content (its sha256), keeps beside it the image the window made smaller for the agents, says it in that line and in
-// the content of the file's block, and drops the folder with its wish.
+// the content of the file's block, and drops the folder with its wish. The folder's index (index.json) links each
+// original to its copy for agents, and keeps the description the lead wrote of a file handed about no wish, which has
+// no block.
 package media
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -23,6 +27,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 const (
@@ -37,7 +42,16 @@ const (
 	LinePrefix = "Files: "
 	// agentSuffix ends the name of the image made smaller for agents, beside its original.
 	agentSuffix = "-agent.png"
+	// indexName is the folder's index: a kept file's name never is (it starts with the time it came).
+	indexName = "index.json"
 )
+
+// ErrUnknown says a path names no file the folder keeps.
+var ErrUnknown = errors.New("no file kept in its folder")
+
+// folders serializes what reads and writes a folder's files and index: two messages at once keep a content once, and
+// no index update is lost.
+var folders sync.Mutex
 
 // Media is a file handed to the lead, as kept in Djinn's data folder: what the line that names it and its block say.
 // The sizes and dimensions are text, as a person reads them: Djinn computes nothing on them.
@@ -76,26 +90,31 @@ type Input struct {
 }
 
 // Keep writes in into the folder dir, under stamp (the time it came) and its safe name, unless dir holds its content
-// already: then it names the file there (Kept). The image made smaller for agents is written beside it as
-// <name>-agent.png; a file is never left half written.
+// already: then it names the file there (Kept), with its copy for agents and its description as the index keeps them.
+// The image made smaller for agents is written beside it as <name>-agent.png (-agent-2.png when that is taken), and
+// the index links the two; a file is never left half written.
 func Keep(dir, stamp string, in Input) (Media, error) {
 	sum := sha256.Sum256(in.Data)
 	m := Media{
 		Name: SafeName(in.Name), Type: fileType(in.Name, in.Type, in.Data), Size: SizeText(len(in.Data)),
 		Sha: hex.EncodeToString(sum[:]), Dims: dims(in.Data, in.Width, in.Height),
 	}
+	folders.Lock()
+	defer folders.Unlock()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return Media{}, err
 	}
-	if path, err := find(dir, sum, int64(len(in.Data))); err != nil {
+	idx, err := readIndex(dir)
+	if err != nil {
+		return Media{}, err
+	}
+	if path, err := find(dir, idx, sum, int64(len(in.Data))); err != nil {
 		return Media{}, err
 	} else if path != "" {
 		m.Path, m.Name, m.Kept = path, filepath.Base(path), true
-		if agent := agentPath(path); fileExists(agent) {
-			m.Agent = agent
-			if data, err := os.ReadFile(agent); err == nil {
-				m.AgentSize, m.AgentDims = SizeText(len(data)), dims(data, 0, 0)
-			}
+		if e, ok := idx[m.Name]; ok {
+			m.Agent, m.AgentSize, m.AgentDims = e.agentPath(dir), e.AgentSize, e.AgentDims
+			m.Description = e.Description
 		}
 		return m, nil
 	}
@@ -105,14 +124,159 @@ func Keep(dir, stamp string, in Input) (Media, error) {
 	}
 	m.Path = path
 	if agentDims := pngDims(in.Agent); agentDims != "" && strings.HasPrefix(m.Type, "image/") {
-		agent, err := writeNew(dir, filepath.Base(agentPath(path)), in.Agent)
+		agent, err := writeNew(dir, agentName(filepath.Base(path)), in.Agent)
 		if err != nil {
 			_ = os.Remove(path)
 			return Media{}, err
 		}
 		m.Agent, m.AgentSize, m.AgentDims = agent, SizeText(len(in.Agent)), agentDims
 	}
+	idx[filepath.Base(path)] = entryOf(m)
+	if err := writeIndex(dir, idx); err != nil {
+		_ = os.Remove(path)
+		if m.Agent != "" {
+			_ = os.Remove(m.Agent)
+		}
+		return Media{}, err
+	}
 	return m, nil
+}
+
+// Lookup is the Media of the file kept in the folder dir that path names, the original or its copy for agents, as
+// its index keeps it; ErrUnknown when none.
+func Lookup(dir, path string) (Media, error) {
+	folders.Lock()
+	defer folders.Unlock()
+	idx, err := readIndex(dir)
+	if err != nil {
+		return Media{}, err
+	}
+	name, ok := idx.named(dir, path)
+	if !ok {
+		return Media{}, ErrUnknown
+	}
+	return idx[name].media(dir, name), nil
+}
+
+// Describe writes text, the line the lead wrote of a file once opened, in the index of the folder dir, for the file
+// that path names, the original or its copy for agents: what a worker that cannot see it acts on when the file has no
+// block. It returns the file's Media; ErrUnknown when the folder keeps no file at path.
+func Describe(dir, path, text string) (Media, error) {
+	folders.Lock()
+	defer folders.Unlock()
+	idx, err := readIndex(dir)
+	if err != nil {
+		return Media{}, err
+	}
+	name, ok := idx.named(dir, path)
+	if !ok {
+		return Media{}, ErrUnknown
+	}
+	e := idx[name]
+	e.Description = OneLine(text)
+	idx[name] = e
+	if err := writeIndex(dir, idx); err != nil {
+		return Media{}, err
+	}
+	return e.media(dir, name), nil
+}
+
+// entry is what the index of a folder keeps of an original, under its name: what its line says, and the name of its
+// copy for agents beside it, the one link between them.
+type entry struct {
+	// Name is the safe name the file came with, before its time (Media.Name).
+	Name        string `json:"name,omitempty"`
+	Type        string `json:"type,omitempty"`
+	Size        string `json:"size,omitempty"`
+	Dims        string `json:"dims,omitempty"`
+	Sha         string `json:"sha256,omitempty"`
+	Agent       string `json:"agent,omitempty"`
+	AgentSize   string `json:"agent_size,omitempty"`
+	AgentDims   string `json:"agent_dims,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+// index is a folder's index: the entry of each original, by its name.
+type index map[string]entry
+
+func entryOf(m Media) entry {
+	e := entry{Name: m.Name, Type: m.Type, Size: m.Size, Dims: m.Dims, Sha: m.Sha, AgentSize: m.AgentSize, AgentDims: m.AgentDims}
+	if m.Agent != "" {
+		e.Agent = filepath.Base(m.Agent)
+	}
+	return e
+}
+
+// agentPath is the path of the copy for agents of e in the folder dir, "" when it has none.
+func (e entry) agentPath(dir string) string {
+	if e.Agent == "" {
+		return ""
+	}
+	return filepath.Join(dir, e.Agent)
+}
+
+// media is the Media of e, the original name in the folder dir.
+func (e entry) media(dir, name string) Media {
+	return Media{
+		Path: filepath.Join(dir, name), Name: cmp.Or(e.Name, name), Type: e.Type, Size: e.Size, Dims: e.Dims, Sha: e.Sha,
+		Agent: e.agentPath(dir), AgentSize: e.AgentSize, AgentDims: e.AgentDims, Description: e.Description,
+	}
+}
+
+// named is the name of the original that path names in the folder dir, itself or by its copy for agents.
+func (idx index) named(dir, path string) (string, bool) {
+	if filepath.Clean(filepath.Dir(path)) != filepath.Clean(dir) {
+		return "", false
+	}
+	base := filepath.Base(path)
+	if _, ok := idx[base]; ok {
+		return base, true
+	}
+	for name, e := range idx {
+		if e.Agent == base {
+			return name, true
+		}
+	}
+	return "", false
+}
+
+// readIndex reads the index of the folder dir: empty when it has none.
+func readIndex(dir string) (index, error) {
+	data, err := os.ReadFile(filepath.Join(dir, indexName))
+	if errors.Is(err, os.ErrNotExist) {
+		return index{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	idx := index{}
+	if err := json.Unmarshal(data, &idx); err != nil {
+		return nil, fmt.Errorf("%s: %w", filepath.Join(dir, indexName), err)
+	}
+	return idx, nil
+}
+
+// writeIndex writes idx as the index of the folder dir, whole or not at all.
+func writeIndex(dir string, idx index) error {
+	data, err := json.MarshalIndent(idx, "", "  ")
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, "."+indexName+"-*")
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(append(data, '\n'))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), filepath.Join(dir, indexName))
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+	}
+	return err
 }
 
 // Drop removes the files handed to the lead about the wish wishID: they live and die with it. The wish's folder goes
@@ -235,20 +399,22 @@ func OneLine(text string) string {
 	return strings.Join(strings.Fields(text), " ")
 }
 
-// find is the file of dir, other than an image made smaller for agents, whose content has the sha256 sum and is size
-// bytes long; "" when there is none. Such an image is <name>-agent.png beside its original <name>.<ext>: a file the
-// developer gave, named so with no original beside it, is an original.
-func find(dir string, sum [sha256.Size]byte, size int64) (string, error) {
+// find is the original of dir, as its index has it, whose content has the sha256 sum and is size bytes long; "" when
+// there is none. A copy for agents the index links, the index and what is hidden are no original; a file the developer
+// gave named like a copy is one.
+func find(dir string, idx index, sum [sha256.Size]byte, size int64) (string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return "", err
 	}
 	copies := map[string]bool{}
-	for _, e := range entries {
-		copies[agentPath(e.Name())] = true
+	for _, e := range idx {
+		if e.Agent != "" {
+			copies[e.Agent] = true
+		}
 	}
 	for _, e := range entries {
-		if !e.Type().IsRegular() || copies[e.Name()] {
+		if !e.Type().IsRegular() || copies[e.Name()] || e.Name() == indexName || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
 		info, err := e.Info()
@@ -277,14 +443,10 @@ func hasSum(path string, sum [sha256.Size]byte) (bool, error) {
 	return [sha256.Size]byte(h.Sum(nil)) == sum, nil
 }
 
-// agentPath is the path of the image made smaller for agents beside the file at path.
-func agentPath(path string) string {
-	return strings.TrimSuffix(path, filepath.Ext(path)) + agentSuffix
-}
-
-func fileExists(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
+// agentName is the name the image made smaller for agents takes beside the original name, when it is free: the
+// index, not the name, links the two.
+func agentName(name string) string {
+	return strings.TrimSuffix(name, filepath.Ext(name)) + agentSuffix
 }
 
 // dims are an image's pixels, 1920×1080: read from its bytes when Go decodes its header (PNG, JPEG, GIF), else those

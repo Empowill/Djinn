@@ -412,8 +412,8 @@ while a file is still being prepared, a screenshot pasted just before Enter, wai
 
 Before an image leaves the window, Djinn prepares it for the agents. An image they do not read as it is (BMP, TIFF,
 whatever the window decodes beyond PNG, JPEG, WebP and GIF) becomes a PNG. An image larger than they read gets a copy
-of at most 1568 pixels on its longer side, kept beside the original with -agent.png at the end of its name: the agents
-read the copy, which costs fewer tokens, and the original stays whole. An image the window cannot read goes as it is.
+of at most 1568 pixels on its longer side, kept beside the original with -agent.png at the end of its name, and linked
+to it in the folder's index: the agents read the copy, which costs fewer tokens, and the original stays whole. An image the window cannot read goes as it is.
 The window prepares one file at a time, and none past the tenth: a large drop decodes no image it leaves out.
 
 Djinn keeps each file in the wish, in the files folder of the wish in its data folder (the lead's own files folder for a
@@ -422,7 +422,8 @@ the file already there. A block of kind file on the wish names each: its path, t
 agents, the sha256 of its content, and the Djinn's description once written. The Djinn's message then ends with a line
 per file, Files: the path to read, its type, its size and its pixels; whatever its agent, the Djinn opens it with its
 own file tool. Once it opened an image, it writes what the image shows in one line (djinn lead describe, with the path
-and the text), for an agent that cannot see it. It names the path in a worker's prompt when the worker needs it: the
+and the text), for an agent that cannot see it: in the file's block, or in the index of the lead's files folder for a
+file sent about no wish. It names the path in a worker's prompt when the worker needs it: the
 worker is given that folder to read, and its first prompt ends with the files given as context, each line with the
 Djinn's description; the path counts wherever it stands in the prompt, in quotes, a link or bold, even when the data
 folder's own path holds a space. An agent that cannot open an image acts on that description, and says so in its note when there

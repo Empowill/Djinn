@@ -2,6 +2,7 @@ package media
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/png"
 	"os"
@@ -58,8 +59,8 @@ func TestKeep(t *testing.T) {
 				if !m.Kept || m.Path != before[0].Path || m.Agent != before[0].Agent || m.Sha != before[0].Sha {
 					t.Errorf("the same content again: %+v, want the file kept at %s", m, before[0].Path)
 				}
-				if entries, _ := os.ReadDir(dir); len(entries) != 2 {
-					t.Errorf("%d files in the folder, want the original and its image for agents", len(entries))
+				if entries, _ := os.ReadDir(dir); len(entries) != 3 {
+					t.Errorf("%d files in the folder, want the original, its image for agents and the index", len(entries))
 				}
 			},
 		},
@@ -71,8 +72,30 @@ func TestKeep(t *testing.T) {
 				if !m.Kept || m.Path != before[0].Path {
 					t.Errorf("the same content again: %+v, want the file kept at %s", m, before[0].Path)
 				}
-				if entries, _ := os.ReadDir(dir); len(entries) != 1 {
-					t.Errorf("%d files in the folder, want the one original", len(entries))
+				if entries, _ := os.ReadDir(dir); len(entries) != 2 {
+					t.Errorf("%d files in the folder, want the one original and the index", len(entries))
+				}
+			},
+		},
+		{
+			// PR #59: two images of one message whose names differ by their extension, the second's copy written as
+			// -agent-2.png; the second sent again names its own copy, never the first's.
+			name: "two originals of one name but their extension each keep their copy",
+			before: []Input{
+				{Name: "shot.png", Data: shot, Agent: small},
+				{Name: "shot.jpg", Data: pngOf(t, 3000, 1999), Agent: pngOf(t, 1568, 1044)},
+			},
+			in: Input{Name: "again.jpg", Data: pngOf(t, 3000, 1999), Agent: pngOf(t, 1568, 1044)},
+			check: func(t *testing.T, dir string, before []Media, m Media) {
+				if before[0].Agent == before[1].Agent || filepath.Base(before[1].Agent) != stamp+"-shot-agent-2.png" {
+					t.Fatalf("the copies: %s and %s", before[0].Agent, before[1].Agent)
+				}
+				if !m.Kept || m.Path != before[1].Path || m.Agent != before[1].Agent || m.AgentDims != "1568\u00d71044" {
+					t.Errorf("the second sent again: %+v, want %s and its copy %s", m, before[1].Path, before[1].Agent)
+				}
+				if again, err := Keep(dir, "2026-12-04-121212", Input{Name: "x.png", Data: shot}); err != nil ||
+					again.Path != before[0].Path || again.Agent != before[0].Agent {
+					t.Errorf("the first sent again: %+v, %v", again, err)
 				}
 			},
 		},
@@ -151,6 +174,40 @@ func TestLineContentParse(t *testing.T) {
 	}
 	if !m.Names("/d/wishes/w/files/a-agent.png") || !m.Names("/d/wishes/w/files/./a.png") || m.Names("/d/x") {
 		t.Error("Names")
+	}
+}
+
+// TestLookupDescribe: the index gives back a kept file by its path or its copy's, with the description written of it,
+// which the same content sent again carries; a path the folder does not keep is unknown.
+func TestLookupDescribe(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "files")
+	kept, err := Keep(dir, "t", Input{Name: "shot.png", Data: pngOf(t, 3000, 2000), Agent: pngOf(t, 1568, 1045)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Describe(dir, kept.Agent, "The board,\n its third column empty"); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{kept.Path, kept.Agent} {
+		got, err := Lookup(dir, path)
+		want := kept
+		want.Description = "The board, its third column empty"
+		if err != nil || got != want {
+			t.Errorf("Lookup(%s) = %+v, %v\nwant %+v", path, got, err, want)
+		}
+	}
+	if again, err := Keep(dir, "u", Input{Name: "b.png", Data: pngOf(t, 3000, 2000)}); err != nil ||
+		again.Description != "The board, its third column empty" || again.Agent != kept.Agent {
+		t.Errorf("the same content again: %+v, %v", again, err)
+	}
+	for _, bad := range []string{filepath.Join(dir, "none.png"), filepath.Join(dir, indexName), "/elsewhere/" + kept.Name} {
+		if _, err := Lookup(dir, bad); !errors.Is(err, ErrUnknown) {
+			t.Errorf("Lookup(%s): %v", bad, err)
+		}
+		if _, err := Describe(dir, bad, "x"); !errors.Is(err, ErrUnknown) {
+			t.Errorf("Describe(%s): %v", bad, err)
+		}
 	}
 }
 
