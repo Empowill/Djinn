@@ -1,11 +1,12 @@
 package wrap
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
+	osexec "os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -31,12 +32,16 @@ const (
 	EnvAdmitted = "DJINN_ADMITTED"
 )
 
+// Every are the commands wrapped for every worker, in their folder (DockerDir): docker, bound and bounded, and gh,
+// which marks the comments the worker posts (GitHub).
+var Every = []string{"docker", "gh"}
+
 // Heads are the heavy commands wrapped for an agent without a hook (G1 of L04): builds, tests, package managers.
-// docker is wrapped for every worker, in a folder of its own (DockerDir).
+// Every command is wrapped for every worker, in a folder of their own (DockerDir).
 var Heads = []string{"go", "npm", "npx", "pnpm", "task", "make", "golangci-lint"}
 
-// DockerDir and HeadsDir are the wrappers' folders, under root (Root): docker alone, for every worker; the heavy
-// heads, for the agents without a hook.
+// DockerDir and HeadsDir are the wrappers' folders, under root (Root): docker and gh (Every), for every worker; the
+// heavy heads, for the agents without a hook.
 func DockerDir(root string) string { return filepath.Join(root, "docker") }
 
 // HeadsDir is the folder of the heavy heads' wrappers, under root.
@@ -64,8 +69,10 @@ func Write(root, djinn string) error {
 		}
 		return fsx.WriteAtomic(file, []byte(body), 0o755)
 	}
-	if err := write(DockerDir(root), "docker"); err != nil {
-		return err
+	for _, head := range Every {
+		if err := write(DockerDir(root), head); err != nil {
+			return err
+		}
 	}
 	for _, head := range Heads {
 		if err := write(HeadsDir(root), head); err != nil {
@@ -75,7 +82,7 @@ func Write(root, djinn string) error {
 	return nil
 }
 
-// Path is the PATH of a worker: the docker wrapper first, after the heavy heads' when heads, then path.
+// Path is the PATH of a worker: the wrappers of every worker first (docker, gh), after the heavy heads' when heads, then path.
 func Path(root, path string, heads bool) string {
 	dirs := []string{DockerDir(root)}
 	if heads {
@@ -96,7 +103,8 @@ var ErrNotAdmitted = errors.New("not run")
 type Exec func(path string, args, env []string) error
 
 // Main runs head with args as djinn gate wrap does, root being the wrappers' folder: it finds the real head on the
-// path without the wrappers, binds and bounds docker's containers (Docker), has the command wait for its admission
+// path without the wrappers, binds and bounds docker's containers (Docker), marks the comments gh posts (GitHub), has
+// any other command wait for its admission
 // when the environment asks it (EnvAdmit), then runs it in its place (exec). It returns an exit code only when it
 // does not run the command.
 func Main(root, head string, args []string, stderr io.Writer, admit Admit, exec Exec) int {
@@ -124,7 +132,15 @@ func Main(root, head string, args []string, stderr io.Writer, admit Admit, exec 
 			}
 		}
 	}
-	if os.Getenv(EnvAdmit) == "1" && os.Getenv(EnvAdmitted) == "" && admit != nil {
+	var input []byte
+	if head == "gh" {
+		args, input, err = GitHub(args, os.Stdin)
+		if err != nil {
+			fmt.Fprintln(stderr, "djinn:", err)
+			return 1
+		}
+	}
+	if head != "gh" && os.Getenv(EnvAdmit) == "1" && os.Getenv(EnvAdmitted) == "" && admit != nil {
 		// The command is found under the process that ran this one: this process becomes it.
 		run := strings.Join(append([]string{head}, args...), " ")
 		waited, err := admit(command, run, os.Getppid())
@@ -137,9 +153,28 @@ func Main(root, head string, args []string, stderr io.Writer, admit Admit, exec 
 		}
 		env = append(env, EnvAdmitted+"=1")
 	}
+	if input != nil {
+		// gh reads its payload, marked, on its standard input: it runs as a child fed with it.
+		return child(found, args, env, input, stderr)
+	}
 	err = exec(found, append([]string{head}, args...), env)
 	fmt.Fprintf(stderr, "djinn: run %s: %v\n", found, err)
 	return 126
+}
+
+// child runs the command found with args and env, input on its standard input, and returns its exit code.
+func child(found string, args, env []string, input []byte, stderr io.Writer) int {
+	cmd := osexec.Command(found, args...)
+	cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = env, bytes.NewReader(input), os.Stdout, stderr
+	err := cmd.Run()
+	if exit, ok := errors.AsType[*osexec.ExitError](err); ok {
+		return exit.ExitCode()
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "djinn: run %s: %v\n", found, err)
+		return 126
+	}
+	return 0
 }
 
 // capsFrom reads the ceilings of a worker's containers from its environment; false when Djinn set none.
@@ -172,7 +207,7 @@ func lookPath(head, path, root string) (string, error) {
 			return file, nil
 		}
 	}
-	return "", exec.ErrNotFound
+	return "", osexec.ErrNotFound
 }
 
 // Env is what a worker's environment tells the wrappers: its path, its containers' ceilings and Djinn's data folder,
@@ -194,4 +229,4 @@ func Env(root, home, path string, caps Caps, heads bool) []string {
 }
 
 // wrapped says whether head is one of the wrapped commands.
-func wrapped(head string) bool { return head == "docker" || slices.Contains(Heads, head) }
+func wrapped(head string) bool { return slices.Contains(Every, head) || slices.Contains(Heads, head) }

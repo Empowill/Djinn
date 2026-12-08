@@ -82,7 +82,7 @@ news; handle them all, the conflict first.
    `gh pr view` does not show); `gh pr checks <pr>`, and for a failed check `gh run view <run-id> --log-failed`.
 2. Decide what to do. A failed check, a review comment to address, a conflict with the base branch: each is a task
    for a worker (`djinn task spawn`), with the failing log or the comment in its prompt. Group what touches the same
-   files into one task. A task that will answer a thread is told to end its answer with the mark (step 4).
+   files into one task.
    - `mergeable: CONFLICTING` gets its resolution task in the same pass (decision Q407, lead note `babysit-conflict`):
      `--part-of` the pull request's azima, it merges the base branch (`gh pr view <pr> --json baseRefName`) into the
      branch and resolves; a merge, never a rebase. One at a time per pull request: one already open is the answer.
@@ -96,13 +96,17 @@ news; handle them all, the conflict first.
    `git fetch`) contains it (`git merge-base --is-ancestor <commit> <head>`), answer citing the commit, then resolve
    the thread if it is yours to resolve; never before, or an auto-merge takes the request without the fix. A thread
    answered with no fix may resolve at once.
-   Every comment Djinn posts on the pull request, yours or a worker's, an answer in a thread, a comment of the
-   conversation or a review's body, ends with the mark `<!-- djinn:reply -->` on a line of its own. GitHub shows
-   nothing of it; the watcher, which reads the comments under the developer's login too, says none that holds it.
-   Without it, Djinn's answer wakes you as a new comment by the developer and a task runs for nothing (PR #43,
-   20/11/2026: W199's answer started W200). An answer in a thread, for example:
-   `gh api repos/{owner}/{repo}/pulls/<pr>/comments/<id>/replies -f body="Done in <commit>: ..."`, the body ending
-   with an empty line, then the mark. Never put the mark on a comment the developer wrote: it would never be said.
+   Every comment Djinn posts on the pull request, an answer in a thread, a comment of the conversation or a review's
+   body, ends with the mark `<!-- djinn:reply -->` on a line of its own. GitHub shows nothing of it; the watcher,
+   which reads the comments under the developer's login too, says none that holds it. Without it, Djinn's answer
+   wakes you as a new comment by the developer and a task runs for nothing (PR #43, W199's answer started W200; PR
+   #57, W1569's three answers woke W1571). No worker writes it: Djinn's `gh`, first on each worker's path, adds it to
+   the body of every comment `gh` posts (`gh pr comment`, `gh pr review`, `gh issue comment`, `gh api` to a comment's
+   endpoint or a GraphQL mutation that posts one), whether the body comes inline, from a file or as a JSON payload;
+   it leaves an edit alone. An answer in a thread, for example:
+   `gh api repos/{owner}/{repo}/pulls/<pr>/comments/<id>/replies -f body="Done in <commit>: ..."`. Post only through
+   `gh`: `curl` to GitHub's API gets no mark. A worker on Windows, or read-only, has no such `gh`: there, end the body
+   with an empty line, then the mark. Never edit the mark into a comment the developer wrote: it would never be said.
 5. Nothing to do (`all checks pass` while a review is awaited): wait for the next line. A comment that needs the
    developer is a question in the wish (`djinn question ask`); say nothing in your terminal. Never poll the checks yourself: the watcher speaks when they fail or all pass.
 
