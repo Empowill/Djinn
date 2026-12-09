@@ -4,14 +4,20 @@
 #   - a check that newly fails, by name, at the head commit, with its job's link: once per failure, again only after
 #     a new push or a re-run;
 #   - all checks passing, at the head commit, once per push, and again after a failure: the lead waits for it before
-#     merging;
+#     merging. With it, the review threads still open, of every author, counted: a thread fixed but neither answered
+#     nor resolved is work left, and the lead must not take the green for the end (PR #56, 04/12/2026: 4 threads
+#     of Greptile fixed, left unanswered; decision Q843);
 #   - each new comment, one paragraph each, with its author, its link and its first line: a comment of the
 #     conversation, a review (approved, changes requested, or commented with a body), a comment on a line of the diff;
-#     never twice the same, known by its link. Its first look says only the latest one there. A comment whose last
-#     non-empty line is Djinn's signature, 🧞 Posted by a Djinn minion, alone on it, is Djinn's own answer, posted
-#     under the developer's login too: never said (PR #43, 20/11/2026: W199's answer in a thread woke the lead as a
-#     new comment by nyhu, and W200 ran for nothing). The hidden mark <!-- djinn:reply --> it replaced (Q892) still
-#     counts, for the comments posted before; a comment that quotes the signature or names it in a sentence is said;
+#     never twice the same, known by its link. Its first line is text: a badge image says its alt text in brackets
+#     ([P1]), other HTML tags and bold marks go, so a thread of Greptile is cited by its title. Only the first 1000
+#     characters of a line are read, up to the first line with text: the patterns take a time square in a line's
+#     length, and a comment of 64k without a closing --> held jq 49 s (PR #69). Its first look says only the latest
+#     one there. A comment whose last non-empty line is Djinn's signature, 🧞 Posted by a Djinn minion, alone on it,
+#     is Djinn's own answer, posted under the developer's login too: never said (PR #43, 20/11/2026: W199's answer in
+#     a thread woke the lead as a new comment by nyhu, and W200 ran for nothing). The hidden mark <!-- djinn:reply -->
+#     it replaced (Q892) still counts, for the comments posted before; a comment that quotes the signature or names it
+#     in a sentence is said;
 #   - a review decision that turns to CHANGES_REQUESTED;
 #   - the pull request no longer mergeable (CONFLICTING; UNKNOWN is GitHub still computing, and says nothing);
 #   - MERGED, then it exits; CLOSED, without a merge, then it exits.
@@ -34,23 +40,30 @@ pr=${1:?usage: watch.sh <pr> [seconds] [looks]}
 prs=$(printf '%s' "$pr" | tr ',' ' ')
 every=${2:-60}
 looks=${3:-0}
-# The comments of the pull request: of its conversation, its reviews, and theirs on lines of the diff.
+# The comments of the pull request: of its conversation, its reviews, and theirs on lines of the diff; and whether
+# each review thread is resolved, the same reviewThreads the skill lists.
 query='query($owner: String!, $repo: String!, $pr: Int!) {
 	repository(owner: $owner, name: $repo) {
 		pullRequest(number: $pr) {
 			comments(last: 100) { nodes { url createdAt body author { login } } }
 			reviews(last: 100) { nodes { url state submittedAt body author { login }
 				comments(first: 100) { nodes { url body path line originalLine author { login } } } } }
+			reviewThreads(first: 100) { nodes { isResolved } }
 		}
 	}
 }'
 notes_jq='def who: .author.login // "ghost";
 	def ours: (.body // "") | [splits("\n")] | map(select(test("\\S"))) | (last // "")
 		| test("^\\s*(🧞 Posted by a Djinn minion|<!-- djinn:reply -->)\\s*$");
-	def first_line: .body | gsub("\r"; "") | [splits("\n")]
-		| map(select(test("\\S") and (test("^\\s*```") | not))) | (first // "") | .[0:120];
+	def text: gsub("<!--.*?-->"; "")
+		| gsub("<img[^>]*?\\balt=\"(?<alt>[^\"]*)\"[^>]*>"; "[\(.alt)]")
+		| gsub("</?(a|b|i|em|strong|p|br|h[1-6]|img|details|summary|sub|sup|span|div)\\b[^>]*>"; "")
+		| gsub("\\*\\*"; "") | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "");
+	def first_line: .body | gsub("\r"; "")
+		| first((splits("\n") | select(test("^\\s*```") | not) | .[0:1000] | text | select(. != "")), "") | .[0:120];
 	.data.repository.pullRequest as $pr
-	| [($pr.comments.nodes[] | select(ours | not) | {at: .createdAt, url, what: "new comment by \(who)", text: first_line}),
+	| ([($pr.reviewThreads.nodes // [])[] | select(.isResolved | not)] | length),
+	  ([($pr.comments.nodes[] | select(ours | not) | {at: .createdAt, url, what: "new comment by \(who)", text: first_line}),
 	   ($pr.reviews.nodes[] | select(.state != "PENDING")
 	    | (select(ours | not) | select(.body != "" or .state == "APPROVED" or .state == "CHANGES_REQUESTED")
 	       | {at: .submittedAt, url, text: first_line,
@@ -59,7 +72,7 @@ notes_jq='def who: .author.login // "ghost";
 	       | {at: $at, url, text: first_line,
 	          what: "new comment by \(who) on \(.path)\(.line // .originalLine | if . then ":\(.)" else "" end)"}))]
 	| sort_by(.at)[]
-	| [.url, .what, .text] | join("\u001f")'
+	| [.url, .what, .text] | join("\u001f"))'
 tab=$(printf '\t')
 us=$(printf '\037')
 nl='
@@ -131,8 +144,9 @@ EOF
 look() {
 	curr=$1
 	load_state "$curr"
-	# The comments, one line each in the order they showed: link, what it is, first line. A review's comments on the
-	# diff show with it, at its time; a review still pending shows to its author only, and is not said.
+	# The number of review threads open, on the first line; then the comments, one line each in the order they showed:
+	# link, what it is, first line. A review's comments on the diff show with it, at its time; a review still pending
+	# shows to its author only, and is not said.
 	if ! view=$(gh pr view "$curr" --json state,mergeable,reviewDecision,headRefOid --jq '
 		[.state, .mergeable, (.reviewDecision // ""), .headRefOid] | join("\u001f")' 2>"$errors") ||
 		! now_notes=$(gh api graphql -F owner='{owner}' -F repo='{repo}' -F pr="$curr" -f query="$query" \
@@ -146,6 +160,14 @@ look() {
 		return 0
 	fi
 	broken=""
+	open_threads=${now_notes%%"$nl"*}
+	case $now_notes in
+	*"$nl"*) now_notes=${now_notes#*"$nl"} ;;
+	*) now_notes="" ;;
+	esac
+	case $open_threads in
+	"" | *[!0-9]*) open_threads=0 ;;
+	esac
 	case " $looked " in
 	*" $curr "*) ;;
 	*)
@@ -216,6 +238,11 @@ EOF
 		failed=$names
 		if [ "$all" = true ] && [ "$total" -gt 0 ] && [ "$green" != yes ]; then
 			news="$news · all checks pass at $short ($total)"
+			case $open_threads in
+			0) ;;
+			1) news="$news · 1 review thread open" ;;
+			*) news="$news · $open_threads review threads open" ;;
+			esac
 			green=yes
 		fi
 	fi
