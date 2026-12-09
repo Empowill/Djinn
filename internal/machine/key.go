@@ -46,7 +46,8 @@ func KeyArgs(args []string, dirs ...string) string {
 // playwright test; python3 for an inline script (python3 - <<…). A command never measured is given the cost of the
 // others of its head in its project (Peaks.Cost). "" when the key has no word, holds more than one command (gofmt -l .
 // ; go build: its peak is the heavier one's, which no other command of its first word has), or starts with a light
-// program (Light: sed -i, mv, cat): such a key neither lends its cost nor borrows one (W139).
+// program (Light: sed -i, mv, cat): such a key lends its cost to none (W139). A key of several commands borrows its
+// parts' cost instead (byParts, W1271); a light one borrows none.
 func Head(key string) string {
 	parts := keyParts(key, nil, 0)
 	if len(parts) != 1 {
@@ -114,10 +115,13 @@ func cut(key string) string {
 	return key
 }
 
-// part is a simple command of a shell line: its words, and the operator before it ("" for the first).
+// part is a simple command of a shell line: its words, and the operator before it ("" for the first). dropped is set by
+// shellParts on a part the key leaves out (keyParts): byParts still reads the operators around it, which tell what
+// runs at once (PR 53).
 type part struct {
-	op    string
-	words []string
+	op      string
+	words   []string
+	dropped bool
 }
 
 // keyWords is the key of command as words, its operators among them.
@@ -136,6 +140,22 @@ func keyWords(command string, dirs []string, depth int) []string {
 
 // keyParts is the simple commands of command that tell what it costs, normalized as Key says.
 func keyParts(command string, dirs []string, depth int) []part {
+	var kept []part
+	for _, p := range shellParts(command, dirs, depth) {
+		if p.dropped {
+			continue
+		}
+		if len(kept) == 0 {
+			p.op = ""
+		}
+		kept = append(kept, p)
+	}
+	return kept
+}
+
+// shellParts is every simple command of command, normalized as Key says, with its operator as the shell reads it; the
+// ones the key leaves out are marked dropped (keyParts).
+func shellParts(command string, dirs []string, depth int) []part {
 	var all []part
 	for _, p := range tokens(command, dirs) {
 		words := setUp(p.words)
@@ -143,7 +163,7 @@ func keyParts(command string, dirs []string, depth int) []part {
 			continue
 		}
 		if inner, ok := shellC(words); ok && depth < 3 {
-			sub := keyParts(inner, dirs, depth+1)
+			sub := shellParts(inner, dirs, depth+1)
 			if len(sub) > 0 {
 				sub[0].op = p.op
 			}
@@ -156,26 +176,26 @@ func keyParts(command string, dirs []string, depth int) []part {
 		all = append(all, part{op: p.op, words: words})
 	}
 	// What only sets the shell up, or tells, goes; a filter at the end of a pipe too, and a here-document written out
-	// by cat or tee, a script before the command that runs it, unless a pipe hands it on. All of it when nothing else is
-	// left: the command is then its own key.
-	var kept []part
-	for i, p := range all {
+	// by cat or tee, a script before the command that runs it, unless a pipe hands it on. None of it when nothing else
+	// is left: the command is then its own key.
+	dropped := 0
+	for i := range all {
+		p := &all[i]
 		head := path.Base(p.words[0])
 		piped := i+1 < len(all) && all[i+1].op == "|"
 		written := (head == "cat" || head == "tee") && !piped &&
 			slices.ContainsFunc(p.words, func(w string) bool { return strings.HasPrefix(w, "<<") })
 		if p.op == "|" && filters[head] || !assignment(p.words[0]) && setUps[head] || onlyAssignments(p.words) || written {
-			continue
+			p.dropped = true
+			dropped++
 		}
-		if len(kept) == 0 {
-			p.op = ""
+	}
+	if dropped == len(all) {
+		for i := range all {
+			all[i].dropped = false
 		}
-		kept = append(kept, p)
 	}
-	if len(kept) == 0 {
-		return all
-	}
-	return kept
+	return all
 }
 
 // setUps are the commands that only set the shell up or tell something: they cost nothing.

@@ -1,6 +1,7 @@
 // The Tilasms tab of a wish: the material that explains it (T25), an .html file or a folder with an index.html kept in
 // Djinn's data folder. A regular card list in a single left column, newest first: its title, who made it, when, what it
-// cites. One opens in a frame of its own, served by Djinn at /tilasm/<id>/ with a policy of its own
+// cites. One opens in a frame of its own, served by Djinn at /tilasm/<id>/, or at the url TilasmService.Get gives (on
+// Linux, the window's tilasm server on the loopback, where its sounds play), with a policy of its own
 // (internal/plan/tilasm_files.go): its scripts run, it reaches no network and nothing of Djinn. A search finds words in
 // the titles and the text, within the wish; "talisman" finds them all. A row's history restores an earlier version; its
 // export writes a .zip to the Downloads folder. An .html file, a folder or a .zip dropped on the tab or chosen in the
@@ -49,7 +50,7 @@ import {
   versionFor,
 } from "./data/comments";
 import { later } from "./data/decisions";
-import { useClients, useStore } from "./data/djinn";
+import { useClients, useDjinn, useStore } from "./data/djinn";
 import { compareCodes } from "./data/flight";
 import { when } from "./data/format";
 import {
@@ -85,6 +86,44 @@ import "./tilasms.css";
 
 // tilasmAddress is where Djinn serves a tilasm's latest version.
 export const tilasmAddress = (id: string) => `/tilasm/${id}/`;
+
+// frameAddresses are the addresses the tilasms' frames open, by their identifiers: the url TilasmService.Get gives, on
+// a server of the loopback, the same for each version while this Djinn runs. On Linux it is the window's tilasm
+// server: WebKitGTK plays no sound nor video of a page at wails:// (W1554).
+const frameAddresses = new Map<string, string>();
+
+// useFrameAddress is where a tilasm's frame opens: in the window, the url Get gives, else its address on the page's
+// own server, undefined until Get answers, the frame blank meanwhile. In a browser, always its address on the page's
+// own server: djinn up --browser serves it, the Vite server of go tool task dev relays it, and the page's policy
+// frames its own origin only, never the djinn's behind Vite.
+function useFrameAddress(id: string): string | undefined {
+  const djinn = useDjinn();
+  const window_ =
+    typeof window !== "undefined" && window.location?.protocol === "wails:";
+  const [asked, setAsked] = useState<{ id: string; address: string }>();
+  useEffect(() => {
+    if (!djinn || !window_ || frameAddresses.has(id)) return;
+    let live = true;
+    djinn.clients.tilasms
+      .get({ tilasm: { ref: { case: "id", value: id } } })
+      .then(
+        (res) => {
+          const address = res.url || tilasmAddress(id);
+          frameAddresses.set(id, address);
+          if (live) setAsked({ id, address });
+        },
+        // Not cached: the next opening asks again.
+        () => live && setAsked({ id, address: tilasmAddress(id) }),
+      );
+    return () => {
+      live = false;
+    };
+  }, [djinn, window_, id]);
+  if (!djinn || !window_) return tilasmAddress(id);
+  return (
+    frameAddresses.get(id) ?? (asked?.id === id ? asked.address : undefined)
+  );
+}
 
 const latest = (tilasm: Tilasm) => tilasm.versions.at(-1)?.number ?? 0;
 
@@ -672,6 +711,7 @@ export function TilasmFrame({
   const enabled = comments !== undefined;
   const column = enabled && commenting;
   const frame = useRef<HTMLIFrameElement>(null);
+  const address = useFrameAddress(tilasm.id);
   const version = latest(tilasm);
   // Its comments in the page, drafts and sent alike: highlighted, placed again in a new version, dotted in the margin.
   const all = cards(drafts, sent);
@@ -855,7 +895,7 @@ export function TilasmFrame({
         ref={frame}
         className="tilasm-frame"
         title={`${tilasm.code} · ${tilasm.title}`}
-        src={tilasmAddress(tilasm.id)}
+        src={address}
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
       />

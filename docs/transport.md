@@ -10,12 +10,17 @@ fastest path their webview and kernel allow; Windows gets a path that works.
 | Window                  | Wails asset server (`wails://`), in process, no port  | loopback HTTP/1.1, token, Origin  |
 | Command line, agents    | Unix socket `$DJINN_HOME/djinn.sock` (0600), HTTP/1.1 | loopback HTTP/1.1, bearer token   |
 | Also on the Unix socket | h2c (HTTP/2 without TLS, prior knowledge)             | —                                 |
+| Tilasms' frames (Linux) | loopback HTTP/1.1, the tilasms' files only, key each  | the server's loopback, key each   |
 | Format                  | binary Protobuf (window and command line)             | binary Protobuf                   |
 | Compression             | none                                                  | none                              |
 
 - **`wails://` on macOS and Linux.** WebKit hands each chunk of a custom-scheme response to the page as it comes:
   a stream reaches the window message by message, with no port to guard. WebView2 delivers a custom-scheme
   response only once complete, so Windows goes through loopback HTTP (`server.TransportFor`).
+- **The tilasms' frames on Linux.** WebKitGTK's media player reads no custom scheme (W1554): a tilasm framed at
+  `wails://` plays no sound. Linux's window frames each tilasm from a loopback server of its own,
+  `server.TilasmFrames`, which serves the tilasms' files at their keyed addresses (`server.TilasmAddress`) and the
+  bridge, nothing else; the window's page names it in `frame-src` (`framesFrom`). macOS keeps `wails://`.
 - **No compression.** connect-go compresses any response whose client accepts gzip, and both connect-go clients
   (the command line) and browsers (on every `fetch`) say they do. Every client is on the same machine: gzip only
   costs CPU on both ends. `server.Handler` hides `Accept-Encoding` and `Connect-Accept-Encoding` from the

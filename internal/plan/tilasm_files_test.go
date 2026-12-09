@@ -1,8 +1,10 @@
 package plan
 
 import (
+	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +14,7 @@ import (
 	"connectrpc.com/connect"
 
 	planv1 "github.com/empowill/djinn/gen/go/plan/v1"
+	"github.com/empowill/djinn/internal/server"
 )
 
 // fetch reads an address of the server without following a redirect: its status, headers and body.
@@ -52,7 +55,7 @@ func TestTilasmFilesServeTheLatestVersionWithTheirPolicy(t *testing.T) {
 	// The policy: its scripts and its own files, no network, no access to Djinn.
 	policy := res.Header.Get("Content-Security-Policy")
 	origin := strings.TrimSuffix(c.url, "/")
-	if policy != tilasmPolicy(strings.TrimPrefix(origin, "http://")) {
+	if policy != tilasmPolicy(strings.TrimPrefix(origin, "http://"), "") {
 		t.Fatalf("policy = %q, want TilasmPolicy for %s", policy, origin)
 	}
 	directives := map[string]string{}
@@ -148,7 +151,7 @@ func TestTilasmFilesEndEachPageWithTheBridge(t *testing.T) {
 	tilasm := putTilasm(t, c, &planv1.TilasmServicePutRequest{Wish: wish, Path: folder(t, files)}).GetTilasm()
 	base := c.url + "/tilasm/" + tilasm.GetId()
 	origin := strings.TrimSuffix(c.url, "/")
-	policy := tilasmPolicy(strings.TrimPrefix(origin, "http://"))
+	policy := tilasmPolicy(strings.TrimPrefix(origin, "http://"), "")
 	if !strings.HasSuffix(bridgeTag, "<script src=\"/tilasm/bridge.js\"></script>\n") {
 		t.Fatalf("bridgeTag = %q", bridgeTag)
 	}
@@ -271,7 +274,7 @@ func TestTilasmPolicy(t *testing.T) {
 		} {
 			t.Run(host, func(t *testing.T) {
 				t.Parallel()
-				policy := tilasmPolicy(host)
+				policy := tilasmPolicy(host, "")
 				if policy != strings.ReplaceAll(TilasmPolicy, "'self'", want) {
 					t.Errorf("tilasmPolicy(%q) = %q, want 'self' as %q", host, policy, want)
 				}
@@ -362,5 +365,73 @@ func TestTilasmPutData(t *testing.T) {
 	}
 	if got := res.Msg.GetTilasm(); got.GetCode() != "L04" || got.GetTitle() != "draft-notes" || got.GetVersions()[0].GetFiles() != 1 {
 		t.Fatalf("a dropped .htm without title = %v", res.Msg)
+	}
+}
+
+// TestTilasmFramedByTheWindowOnLinux: on Linux the window frames a tilasm from its tilasm server on the loopback
+// (server.TilasmFrames, W1554), where WebKitGTK plays its sounds: Get gives that address, its pages name the window's
+// origin as one that may frame them, and a sound is served by ranges, with its type, as the media player asks.
+func TestTilasmFramedByTheWindowOnLinux(t *testing.T) {
+	t.Parallel()
+	const token = "frames-token"
+	home := t.TempDir()
+	var files http.Handler
+	frames := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { files.ServeHTTP(w, r) }))
+	t.Cleanup(frames.Close)
+	c := serve(t, WithHome(home), WithTilasmURL(func(id string) string { return server.TilasmAddress(frames.URL, token, id) }))
+	files = server.TilasmFrames((&Tilasms{Store: c.store, Home: home}).Files(), token, server.WindowOrigin)
+	sound := "OggS" + strings.Repeat("\x00sound", 400)
+	put := putTilasm(t, c, &planv1.TilasmServicePutRequest{Wish: c.wish(t), Path: folder(t, map[string]string{
+		"index.html": page("Sounds", "listen"), "sons/chat.ogg": sound, "sons/chien.mp3": "ID3", "sons/vache.wav": "RIFF",
+	})})
+	address := getTilasm(t, c, put.GetTilasm().GetCode(), 0).GetUrl()
+	if want := server.TilasmAddress(frames.URL, token, put.GetTilasm().GetId()); address != want {
+		t.Fatalf("Get's url = %q, want the tilasm server's %q", address, want)
+	}
+
+	res, body := fetch(t, http.MethodGet, address)
+	host := strings.TrimPrefix(frames.URL, "http://")
+	if res.StatusCode != http.StatusOK || !strings.Contains(body, "<p>listen</p>") {
+		t.Fatalf("the page = %d %q", res.StatusCode, body)
+	}
+	policy := res.Header.Get("Content-Security-Policy")
+	if want := strings.Replace(tilasmPolicy(host, ""), "frame-ancestors 'self' http://"+host,
+		"frame-ancestors 'self' http://"+host+" "+server.WindowOrigin, 1); policy != want || policy == tilasmPolicy(host, "") {
+		t.Fatalf("the page's policy = %q, want %q", policy, want)
+	}
+	if !strings.Contains(policy, "media-src 'self' http://"+host+" data: blob:") || !strings.Contains(policy, "connect-src 'none'") {
+		t.Fatalf("the page's policy = %q: its media from its server, no network", policy)
+	}
+
+	// The media player reads the first bytes, then the rest, by ranges.
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, address+"sons/chat.ogg", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Range", "bytes=0-1445")
+	got, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	part, err := io.ReadAll(got.Body)
+	got.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.StatusCode != http.StatusPartialContent || string(part) != sound[:1446] ||
+		got.Header.Get("Content-Range") != fmt.Sprintf("bytes 0-1445/%d", len(sound)) ||
+		got.Header.Get("Content-Type") != "audio/ogg" || got.Header.Get("Accept-Ranges") != "bytes" {
+		t.Fatalf("a range of the sound = %d %v, %d bytes", got.StatusCode, got.Header, len(part))
+	}
+	for name, want := range map[string]string{"sons/chien.mp3": "audio/mpeg", "sons/vache.wav": "audio/wav"} {
+		if res, _ := fetch(t, http.MethodGet, address+name); res.Header.Get("Content-Type") != want {
+			t.Errorf("%s: type %q, want %q", name, res.Header.Get("Content-Type"), want)
+		}
+	}
+
+	// The main server's own frame names no other ancestor.
+	if res, _ := fetch(t, http.MethodGet, c.url+"/tilasm/"+put.GetTilasm().GetId()+"/"); strings.Contains(
+		res.Header.Get("Content-Security-Policy"), server.WindowOrigin) {
+		t.Errorf("the main server's page names the window: %q", res.Header.Get("Content-Security-Policy"))
 	}
 }
