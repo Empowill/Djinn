@@ -376,6 +376,84 @@ test("the wish's head says where its work lands, and a click changes the branch"
   );
 });
 
+test("the wish's rights are a chip in its head: the right its projects share or mixed, a popover sets them (L159 C)", () => {
+  const { Allowance } = s;
+  const projects = [
+    { id: "p1", name: "dolmen" },
+    { id: "p2", name: "terraform" },
+  ];
+  const allowances = (a, b) => [
+    { projectId: "p1", allowance: a },
+    { projectId: "p2", allowance: b },
+  ];
+  const asked = [];
+  const onAllow = (projectId, mode) => asked.push([projectId, mode]);
+
+  // Every project agrees: the chip says the right.
+  const agree = s.renderToStaticMarkup(
+    h(s.WishRights, {
+      wish: { allowances: allowances(Allowance.AUTO, Allowance.AUTO) },
+      projects,
+      onAllow,
+    }),
+  );
+  assert.match(
+    agree,
+    /<button type="button" class="wish-models" aria-haspopup="dialog" aria-expanded="false"[^>]*>.*<span>Rights:<\/span><b>Edit, in auto mode<\/b>/,
+  );
+
+  // They differ: mixed, in the waiting colour; no native select anywhere.
+  const chip = live(s.WishRights, {
+    wish: { allowances: allowances(Allowance.AUTO, Allowance.EDIT) },
+    projects,
+    onAllow,
+  });
+  assert.match(chip.html(), /class="wish-models mixed"[^>]*>.*<b>mixed<\/b>/);
+  assert.equal(chip.all("wish-rights-picker").length, 0);
+  chip.one("wish-models").onClick();
+  assert.equal(chip.one("wish-models")["aria-expanded"], true);
+  const open = chip.html();
+  assert.doesNotMatch(open, /<select/);
+  // All projects first, then a row per project, its right pressed; All projects has none pressed while mixed.
+  assert.deepEqual(
+    chip.all("strong").map((r) => r.props.children),
+    ["All projects", "dolmen", "terraform"],
+  );
+  assert.match(
+    open,
+    /aria-label="Rights in terraform"><button type="button" aria-pressed="false">The project decides<\/button><button type="button" class="active" aria-pressed="true">Edit the files<\/button>/,
+  );
+  assert.doesNotMatch(
+    open,
+    /aria-label="Rights in All projects">.*?class="active".*?aria-label="Rights in dolmen"/,
+  );
+  // A click on a project's choice sets that project; All projects sets those that differ.
+  const choice = (row, label) => {
+    const group = chip.all("segmented-switch")[row];
+    return group.props.children.find((b) => b.props.children === label);
+  };
+  choice(1, "Edit the files").props.onClick();
+  assert.deepEqual(asked, [["p1", Allowance.EDIT]]);
+  choice(0, "Edit, in auto mode").props.onClick();
+  assert.deepEqual(asked.slice(1), [["p2", Allowance.AUTO]]);
+
+  // One project: no All projects row; no project: no chip.
+  const single = live(s.WishRights, {
+    wish: { allowances: [] },
+    projects: projects.slice(0, 1),
+    onAllow,
+  });
+  single.one("wish-models").onClick();
+  assert.doesNotMatch(single.html(), /All projects/);
+  assert.match(single.html(), /<b>The project decides<\/b>/);
+  assert.equal(
+    s.renderToStaticMarkup(
+      h(s.WishRights, { wish: { allowances: [] }, projects: [], onAllow }),
+    ),
+    "",
+  );
+});
+
 test("seatName names a seat as the attention bar says it: the agent, then its account's label", () => {
   const accounts = [
     {
