@@ -104,15 +104,35 @@ says **waits for W5 to be committed**. That way it starts on top of W5's work. S
 ## Your checkout follows
 
 Djinn merges in its own integration worktree, under its data folder, never in your folder: it never checks out, resets
-or merges into your copy. One case touches it: the integration branch is the very branch your copy has checked out.
-Git's HEAD there is that branch, so Djinn cannot move it without your files following; moved alone, your copy would
-show the work undone, and your next commit would undo it. When the branch moves:
+or merges into your copy. Two cases touch it: the integration branch is the very branch your copy has checked out;
+and your main, which follows the remote's (below). Git's HEAD there is that branch, so Djinn cannot move it without your
+files following; moved alone, your copy would show the work undone, and your next commit would undo it. When the branch
+moves:
 
 - **Your checkout is on it and clean**: it follows, as a fast-forward would, and you see the new work in your folder.
 - **Your checkout is on it with changes not committed**: Djinn leaves your files alone, and the branch with them. Moved
   under you, the branch would have your next commit undo the work. The task waits, saying that your checkout has
   changes not committed, and the branch moves once you commit them or put them aside.
 - **Your checkout is on another branch**: nothing happens in your folder.
+
+### Your main follows the remote's
+
+Each time Djinn fetches the project's main branch, to start a worker, to keep a wish up with main, to find a merged pull
+request or to read the team's configuration, it brings your local main up to the remote's when it is behind, holding
+nothing the remote lacks: a fast-forward, the same moves and the same guards as above. You open your copy and main is
+up to date, without a pull of your own.
+
+- **Your checkout is on main and clean**: it follows, and the new commits show in your folder, in your editor too.
+- **Your checkout is on main with changes not committed**: main stays where it is, and your files with it, until you
+  commit them or put them aside; the next fetch tries again.
+- **Your main holds a commit of yours the remote lacks**: main stays where it is; Djinn never merges, rebases nor
+  resets it. Align them yourself, with Git.
+- **Your checkout is on another branch**: main moves, your folder does not.
+- **A wish lands its work in main**: the fetch leaves main to that wish, which brings it up to the remote's before
+  each merge, and tells the Djinn when it cannot: see
+  [When the remote moved on](#integration-branch-when-the-remote-moved-on).
+
+A refusal here is only written in Djinn's log: the Djinn is not told, since no work waits on your main.
 
 ## Keeping up with main
 
