@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -381,13 +382,8 @@ func TestProbeSignsOut(t *testing.T) {
 	}
 
 	// The probe at Djinn's start: its own sign-in, work, idle, then perso, in the order.
-	deadline := time.Now().Add(10 * time.Second)
-	for usageOf("perso").GetReadTime() == nil {
-		if time.Now().After(deadline) {
-			t.Fatalf("perso never read: %v", e.h.Usage())
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	eventually(t, func() bool { return usageOf("perso").GetReadTime() != nil },
+		func() string { return fmt.Sprintf("perso never read: %v", e.h.Usage()) })
 	if !e.h.isSignedOut(planv1.Provider_PROVIDER_CLAUDE, "work") {
 		t.Fatal("work found signed out by the probe, not set aside")
 	}

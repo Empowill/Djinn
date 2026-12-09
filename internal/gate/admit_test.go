@@ -377,8 +377,9 @@ func TestService_Admit(t *testing.T) {
 		}
 		t.Cleanup(func() { end(shell) })
 		found := func() bool {
-			deadline := time.Now().Add(5 * time.Second)
-			for time.Now().Before(deadline) {
+			tick := time.NewTicker(10 * time.Millisecond) // The gate's own tick: one look per pass.
+			defer tick.Stop()
+			for deadline := time.After(5 * time.Second); ; {
 				g.mu.Lock()
 				for w := range g.shared {
 					if w.taskID == task && w.pid == shell.Process.Pid {
@@ -387,9 +388,12 @@ func TestService_Admit(t *testing.T) {
 					}
 				}
 				g.mu.Unlock()
-				time.Sleep(10 * time.Millisecond)
+				select {
+				case <-tick.C:
+				case <-deadline:
+					return false
+				}
 			}
-			return false
 		}
 		if !found() {
 			t.Fatal("the admission did not find its command")
