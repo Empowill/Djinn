@@ -410,7 +410,10 @@ func TestAgyClosing429DoneAndMerges(t *testing.T) {
 			t.Fatal(err)
 		}
 		id := res.Msg.GetTask().GetId()
-		_ = e.until(t, id, isStatus(planv1.TaskStatus_TASK_STATUS_FAILED))
+		first := e.ended(t, id)
+		if first.GetStatus() != planv1.TaskStatus_TASK_STATUS_FAILED {
+			t.Fatalf("first run = %v, want FAILED", first)
+		}
 		contPrompt := "text All checks green and rebased onto feat/qol.\nerror " + w416Err + "\nexit 3"
 		if _, err := e.tasks.Continue(t.Context(), connect.NewRequest(&planv1.TaskServiceContinueRequest{
 			TaskId: id,
@@ -418,8 +421,8 @@ func TestAgyClosing429DoneAndMerges(t *testing.T) {
 		})); err != nil {
 			t.Fatal(err)
 		}
-		got := e.until(t, id, isStatus(planv1.TaskStatus_TASK_STATUS_DONE))
-		if got.GetError() != "" || got.GetExitCode() != 0 || got.GetHold() != planv1.TaskHold_TASK_HOLD_UNSPECIFIED {
+		got := e.ended(t, id)
+		if got.GetStatus() != planv1.TaskStatus_TASK_STATUS_DONE || got.GetError() != "" || got.GetExitCode() != 0 || got.GetHold() != planv1.TaskHold_TASK_HOLD_UNSPECIFIED {
 			t.Fatalf("task = %v, want DONE with no error, exit code 0, and no hold", got)
 		}
 		e.h.integratePass(t.Context())
