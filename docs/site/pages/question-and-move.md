@@ -127,7 +127,12 @@ another field. On a card outside the column, the arrows pick the options.
 ## Answering
 
 Under the options, one field takes your note, **Note with the answer** (or **What to change on the next version** when
-a mockup option is selected), which grows as you write up to 8,000 characters, with the gestures to answer:
+a mockup option is selected), which grows as you write up to 8,000 characters, with the gestures to answer. Files join
+the note as they join **Write to the Djinn** (see [Files joined to Write to the Djinn](#the-window)): paste a
+screenshot into it, drop files on it, or choose them with the paper clip beside it. Each becomes a chip above the note,
+up to 10 files of 20 MB each, and goes with your answer: Djinn keeps it in the wish, and the Djinn reads its path,
+Files: with its type and size, under the line of your answer. A file counts as a note: the answer goes to the Djinn,
+even on a planned build.
 
 - **The answer button** names the worker that starts, in its colour, for the option selected: **Build**,
   **Iterate · round 1/3**, **Investigate** or **To the lead** (and **Send to the lead** when a note on a planned build
@@ -149,7 +154,7 @@ Your answer goes to the Djinn, which turns it into tasks itself, placing them in
 it:
 
 - **A planned option.** On an option that says **Builds:** or **Investigates:**, picking it without a note launches
-  that task at once, if it waits on no other task and holds none back. A note, or such a link, goes to the Djinn first
+  that task at once, if it waits on no other task and holds none back. A note or a file, or such a link, goes to the Djinn first
   (**Send to the lead**), which launches the task as planned or adjusted to it. The decision then links the task it
   launched, on its own line: **Launched as planned**. It is given the tilasms of its plan at the version you saw when
   you answered, and the comments you left in draft on the tilasms the question links: your answer sends them with

@@ -10,7 +10,9 @@ import (
 	"connectrpc.com/connect"
 
 	planv1 "github.com/empowill/djinn/gen/go/plan/v1"
+	"github.com/empowill/djinn/internal/media"
 	"github.com/empowill/djinn/internal/plan"
+	"github.com/empowill/djinn/internal/store"
 )
 
 // TestSpawnTilasm: djinn task spawn --tilasm L01 opens the worker's first prompt with the tilasm's code, title, link,
@@ -101,5 +103,45 @@ func TestSpawnTilasm(t *testing.T) {
 		if _, err := spawn(req); connect.CodeOf(err) != connect.CodeInvalidArgument {
 			t.Errorf("--tilasm for %s: %v, want invalid argument", name, err)
 		}
+	}
+}
+
+// TestSpawnFiles: a worker's first prompt that names a file handed to the lead ends with the files given as context,
+// its line with the description the lead wrote; its folder is one the worker reads.
+func TestSpawnFiles(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	e := up(t, home)
+	wishID, _ := e.wish(t, t.TempDir())
+	shot := filepath.Join(home, "wishes", wishID, "files", "2026-12-04-101010-shot.png")
+	m := media.Media{Path: shot, Name: "shot.png", Type: "image/png", Size: "12 KB", Dims: "800×600",
+		Description: "The board, its third column empty"}
+	block := &planv1.Block{Id: store.NewID(), WishId: wishID, Kind: "file", Content: media.Content(m)}
+	if err := e.db.Tx(t.Context(), func(tx *store.Tx) error {
+		if err := tx.Journal("test", "test/put", block); err != nil {
+			return err
+		}
+		return tx.Put(block)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := e.tasks.Spawn(t.Context(), connect.NewRequest(&planv1.TaskServiceSpawnRequest{
+		WishId: wishID, Title: "Fix the board", Prompt: "Fix what " + shot + " shows.", Provider: planv1.Provider_PROVIDER_FAKE,
+		Later: true,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt, err := firstPrompt(e.db, res.Msg.GetTask().GetId())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "Fix what " + shot + " shows.\n\n# Files given as context\n"
+	line := "\nFiles: " + shot + " (image/png, 12 KB, 800×600) — The board, its third column empty\n"
+	if !strings.HasPrefix(prompt, want) || !strings.Contains(prompt, line) {
+		t.Errorf("the first prompt:\n%s\nwant %q then %q", prompt, want, line)
+	}
+	if dirs := plan.ReadDirs(home, prompt); !slices.Equal(dirs, []string{filepath.Dir(shot)}) {
+		t.Errorf("ReadDirs = %q", dirs)
 	}
 }

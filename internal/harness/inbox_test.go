@@ -230,12 +230,15 @@ func TestSend(t *testing.T) {
 		for s.Receive() {
 			events = append(events, s.Msg().GetEvent())
 		}
-		want := []string{"PROMPT", "STATUS", "STATUS", "TEXT", "MESSAGE", "TEXT", "USAGE", "RECEIVED", "TEXT", "TEXT", "STATUS"}
+		// The TEXT after turn2 is the Djinn paragraph every agent reads after its prompt (workerDjinnRule), said by Fake.
+		want := []string{"PROMPT", "STATUS", "STATUS", "TEXT", "MESSAGE", "TEXT", "USAGE", "RECEIVED", "TEXT", "TEXT", "TEXT", "STATUS"}
 		if got := eventKinds(events); !slices.Equal(got, want) {
 			t.Fatalf("events = %v\nwant %v", got, want)
 		}
-		if events[5].GetText() != "step2" || events[7].GetText() != "update docs" || events[8].GetText() != "turn2" {
-			t.Errorf("got step2=%q, received=%q, turn2=%q", events[5].GetText(), events[7].GetText(), events[8].GetText())
+		if events[5].GetText() != "step2" || events[7].GetText() != "update docs" || events[8].GetText() != "turn2" ||
+			events[9].GetText() != workerDjinnRule {
+			t.Errorf("got step2=%q, received=%q, turn2=%q, last=%q", events[5].GetText(), events[7].GetText(),
+				events[8].GetText(), events[9].GetText())
 		}
 	})
 }

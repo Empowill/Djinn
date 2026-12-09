@@ -617,7 +617,7 @@ func mergePaths(a, b []string) []string {
 // rawSlashPaths returns the slash-containing paths named in title and prompt before basename resolution, so repoIndex
 // can index files that open tasks plan to create.
 func rawSlashPaths(title, prompt string, repo repoIndex) []string {
-	prompt, _, _ = strings.Cut(prompt, "\n# Tilasms given as context\n")
+	prompt = plan.LeadWords(prompt)
 	var out []string
 	for _, tok := range promptTokens(title + "\n" + prompt) {
 		clean, ok := classifyPromptToken(tok, repo, false)
@@ -630,7 +630,7 @@ func rawSlashPaths(title, prompt string, repo repoIndex) []string {
 
 // promptPaths extracts the repository file paths, packages and specs named in title and prompt.
 func promptPaths(title, prompt string, repo repoIndex) []string {
-	prompt, _, _ = strings.Cut(prompt, "\n# Tilasms given as context\n")
+	prompt = plan.LeadWords(prompt)
 	var out []string
 	for _, tok := range promptTokens(title + "\n" + prompt) {
 		clean, ok := classifyPromptToken(tok, repo, true)
