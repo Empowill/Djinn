@@ -160,7 +160,10 @@ test("W100: an option with a planned task says on one grey line what it launches
       onAnswer: async () => {},
     }),
   );
-  assert.match(yes, /Builds: Light the lamp<\/span><\/span><textarea/);
+  assert.match(
+    yes,
+    /Builds: Light the lamp<\/span><\/span><div class="question-note"><div class="question-note-row"><textarea/,
+  );
 });
 
 test("W100: an answer that launched its option's plan links the launched task on its own line in the decision log", () => {
@@ -1734,4 +1737,111 @@ test("a key typed in the note renders nothing of the card; Enlighten me sends th
     for (const handle of process._getActiveHandles())
       if (handle?.constructor?.name === "MessagePort") handle.unref();
   }
+});
+
+// W1570: the note of an answer takes files as the message to the Djinn does (attachments.tsx): a file joined counts as
+// a note, so the option's plan goes to the lead, even in one click on Build; the answer carries the file, and the
+// chips are cleared once it has left.
+test("W1570: files joined to the note go with the answer, which goes to the lead instead of building", async () => {
+  const answered = [];
+  const card = live(s.WishQuestion, {
+    question: {
+      id: "q1570",
+      code: "Q70",
+      text: "Which oil?",
+      options: ["Olive", "Paraffin"],
+      recommendation: "A: it smells good.",
+      rounds: [],
+      plans: [{ option: s.Choice.A, title: "Light the lamp" }],
+    },
+    onAnswer: async (choice, note, _q, files) => {
+      answered.push({ choice, note, files });
+    },
+  });
+  assert.match(card.html(), /class="button accent lamp-rub kind-work"/);
+  assert.match(card.html(), /aria-label="Attach files"/);
+
+  card
+    .one(s.AttachButton)
+    .onFiles([new File(["line one\n"], "build.log", { type: "text/plain" })]);
+  for (let i = 0; i < 20 && !/build\.log/.test(card.html()); i++)
+    await card.settle();
+  const html = card.html();
+  assert.match(
+    html,
+    /<ul class="lead-files" aria-label="Files sent with the answer">/,
+  );
+  assert.match(html, /class="lead-file-name" title="build\.log">build\.log/);
+  assert.match(html, /class="button accent lamp-rub kind-lead"/);
+  assert.match(html, /To the lead/);
+
+  card.one("lamp-rub").onClick();
+  // Its button goes down and up first (press, release): timers, once a test before set a document.
+  for (let i = 0; i < 100 && answered.length === 0; i++)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(answered.length, 1);
+  assert.equal(answered[0].choice, s.Choice.A);
+  assert.equal(answered[0].note, "");
+  assert.deepEqual(
+    answered[0].files.map((f) => [
+      f.name,
+      f.type,
+      new TextDecoder().decode(f.data),
+    ]),
+    [["build.log", "text/plain", "line one\n"]],
+  );
+  for (let i = 0; i < 20 && /lead-files/.test(card.html()); i++)
+    await card.settle();
+  assert.doesNotMatch(card.html(), /lead-files/);
+});
+
+// W1584 (PR #59, Greptile): a refused answer brings its card back with the files it carried, not only its pick and
+// note: sent again, the answer carries them.
+test("W1584: a refused answer brings the card back with its files", async () => {
+  const question = {
+    id: "q1584",
+    code: "Q84",
+    text: "Which oil?",
+    options: ["Olive", "Paraffin"],
+    recommendation: "A: it smells good.",
+    rounds: [],
+  };
+  const sent = [];
+  const first = live(s.WishQuestion, {
+    question,
+    onAnswer: async (choice, note, _q, files) => {
+      sent.push(files.map((f) => f.name));
+      throw new Error("refused");
+    },
+  });
+  first
+    .one(s.AttachButton)
+    .onFiles([new File(["line one\n"], "build.log", { type: "text/plain" })]);
+  for (let i = 0; i < 20 && !/build\.log/.test(first.html()); i++)
+    await first.settle();
+  first.one("lamp-rub").onClick();
+  for (let i = 0; i < 100 && sent.length === 0; i++)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  await first.settle();
+  assert.deepEqual(sent, [["build.log"]]);
+
+  const back = live(s.WishQuestion, {
+    question,
+    onAnswer: async (choice, note, _q, files) => {
+      sent.push(files.map((f) => f.name));
+    },
+  });
+  assert.match(
+    back.html(),
+    /class="lead-file-name" title="build\.log">build\.log/,
+  );
+  back.one("lamp-rub").onClick();
+  for (let i = 0; i < 100 && sent.length === 1; i++)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(sent[1], ["build.log"]);
+  await back.settle();
+
+  // Once djinn has it, the next card of that question has no file.
+  const after = live(s.WishQuestion, { question, onAnswer: async () => {} });
+  assert.doesNotMatch(after.html(), /lead-files/);
 });

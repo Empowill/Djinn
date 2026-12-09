@@ -218,14 +218,15 @@ func Handlers(s *store.Store, opts ...Option) map[string]http.Handler {
 		o.enlight = append(o.enlight, wishes.Enlightened) // The lead learns each request to investigate, after the harness.
 	}
 	questions := &Questions{Store: s, Answered: o.answered, Told: told, Enlightened: o.enlight, Settle: wishes.settle,
-		Workers: o.workers, LaunchPlan: o.launch, Iterated: o.iterated}
+		Workers: o.workers, LaunchPlan: o.launch, Iterated: o.iterated, Home: wishes.home, Now: wishes.now}
 	if o.leads != nil {
 		questions.Wishes = wishes                               // The lead learns of an iteration no mockup task took on.
 		questions.NoteEdited = wishes.NoteEdited                // The lead learns an answer's new note, once.
 		questions.Woke = append(questions.Woke, wishes.Woke)    // And a question woken by hand, to check it.
 		questions.Asked = append(questions.Asked, wishes.Asked) // And a worker's blocking question, to answer it if it may.
 	}
-	p, h = planv1connect.NewQuestionServiceHandler(questions, opt)
+	// Its request holds the files an answer hands the lead, as Tell's.
+	p, h = planv1connect.NewQuestionServiceHandler(questions, opt, connect.WithReadMaxBytes(maxTellBytes))
 	out[p] = h
 	p, h = planv1connect.NewBlockServiceHandler(&Blocks{Store: s}, opt)
 	out[p] = h
@@ -1345,6 +1346,10 @@ type Questions struct {
 	Iterated []IterateHook
 	// Wishes, when set, tells the lead of an iteration no mockup task took on.
 	Wishes *Wishes
+	// Home is Djinn's data folder, where the files handed with an answer are kept (KeepFiles); Now stamps them. Nil:
+	// no folder, and time.Now.
+	Home func() string
+	Now  func() time.Time
 }
 
 // AnswerHook is called with a question once its answer is stored. It says what it did with the answer, for the
@@ -1517,7 +1522,16 @@ func (q *Questions) Answer(
 	var was *planv1.Answer
 	var same, edited bool
 	var iteration *planv1.Round
-	err := write(ctx, q.Store, req.Spec(), req.Msg, func(tx *store.Tx) error {
+	// The files handed with the answer are kept in the wish's folder, not in the journal: it names them only.
+	journaled := proto.Message(req.Msg)
+	if len(req.Msg.GetFiles()) > 0 {
+		named := proto.CloneOf(req.Msg)
+		for _, f := range named.GetFiles() {
+			f.Data, f.Agent = nil, nil
+		}
+		journaled = named
+	}
+	err := write(ctx, q.Store, req.Spec(), journaled, func(tx *store.Tx) error {
 		var err error
 		if question, err = find(ctx, tx, req.Msg.GetQuestion(), req.Msg.GetWishId()); err != nil {
 			return err
@@ -1553,9 +1567,16 @@ func (q *Questions) Answer(
 				actor = planv1.Closer_CLOSER_DEVELOPER
 			}
 		}
+		// The lines that name the files handed with the answer, kept in the wish's folder (KeepFiles).
+		files, err := KeepFiles(ctx, tx, q.home(), q.now(), question.GetWishId(), req.Msg.GetFiles())
+		if err != nil {
+			return err
+		}
 		if p := Iterates(question, choice); p != nil {
-			// An option that plans a mockup, within its rounds: no answer, an iteration (W268).
-			if iteration, err = iterationRound(ctx, tx, question, p, req.Msg.GetNote(), 0); err != nil {
+			// An option that plans a mockup, within its rounds: no answer, an iteration (W268). Its files go with the
+			// note, to the mockup task.
+			note := withFiles(req.Msg.GetNote(), strings.Join(files, "\n"))
+			if iteration, err = iterationRound(ctx, tx, question, p, note, 0); err != nil {
 				return err
 			}
 			if actor == planv1.Closer_CLOSER_DEVELOPER {
@@ -1568,13 +1589,19 @@ func (q *Questions) Answer(
 		}
 		was = question.GetAnswer()
 		if was.GetChoice() == choice && was.GetActor() == actor && was.GetTaskId() == taskID {
-			if was.GetNote() == req.Msg.GetNote() {
+			if was.GetNote() == req.Msg.GetNote() && len(files) == 0 {
 				same = true
 				return errSameAnswer // Nothing to store, not even the command.
 			}
+			// The note changes, or files join those the answer has.
 			edited = true
 			question.Answer = proto.CloneOf(was)
 			question.Answer.Note = req.Msg.GetNote()
+			for _, line := range files {
+				if !slices.Contains(question.Answer.Files, line) {
+					question.Answer.Files = append(question.Answer.Files, line)
+				}
+			}
 			return tx.Put(question)
 		}
 		question.Answer = &planv1.Answer{
@@ -1583,6 +1610,7 @@ func (q *Questions) Answer(
 			CreateTime: timestamppb.Now(),
 			Actor:      actor,
 			TaskId:     taskID,
+			Files:      files,
 		}
 		if err := sendWithAnswer(ctx, tx, question); err != nil { // The drafts on its tilasms go with it (W13).
 			return err
@@ -1620,6 +1648,22 @@ func (q *Questions) Answer(
 		}
 	}
 	return connect.NewResponse(&planv1.QuestionServiceAnswerResponse{Question: question}), nil
+}
+
+// home is Djinn's data folder, where the files handed with an answer are kept; "" when there is none.
+func (q *Questions) home() string {
+	if q.Home == nil {
+		return ""
+	}
+	return q.Home()
+}
+
+// now is the time that stamps the files handed with an answer.
+func (q *Questions) now() time.Time {
+	if q.Now == nil {
+		return time.Now()
+	}
+	return q.Now()
 }
 
 // errSameAnswer rolls back an answer that repeats the one a question has.
