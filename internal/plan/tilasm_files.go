@@ -167,15 +167,23 @@ const TilasmPolicy = "default-src 'none'; " +
 // it matches nothing, and every file the tilasm loads, a script, a font, a picture, is refused. Chromium reads it as
 // the origin of the address. The Wails asset server answers at wails://localhost, its host without a port; the loopback
 // server at http://127.0.0.1:<port>. A host that is not a plain name, or a plain name and port, adds nothing.
-func tilasmPolicy(host string) string {
+//
+// ancestor, when not empty, is the origin of a page of another server that frames the tilasm, beside 'self' in
+// frame-ancestors only: the window's page, wails://localhost, for the window's tilasm server on Linux
+// (server.TilasmFrames, W1554).
+func tilasmPolicy(host, ancestor string) string {
 	self := "'self'"
 	if name, port, err := net.SplitHostPort(host); err == nil && plainHost(name) && port != "" &&
 		strings.Trim(port, "0123456789") == "" {
 		self += " http://" + host
 	} else if host == "localhost" {
-		self += " wails://localhost"
+		self += " " + server.WindowOrigin
 	}
-	return strings.ReplaceAll(TilasmPolicy, "'self'", self)
+	policy := strings.ReplaceAll(TilasmPolicy, "'self'", self)
+	if ancestor != "" && !strings.ContainsAny(ancestor, " ;,'") {
+		policy = strings.Replace(policy, "frame-ancestors "+self, "frame-ancestors "+self+" "+ancestor, 1)
+	}
+	return policy
 }
 
 // plainHost tells a host name or an IPv4 address: letters, digits, dots and hyphens, nothing a policy would read as
@@ -202,6 +210,17 @@ var tilasmTypes = map[string]string{
 	".wasm":  "application/wasm",
 	".woff":  "font/woff",
 	".woff2": "font/woff2",
+	".wav":   "audio/wav",
+	".mp3":   "audio/mpeg",
+	".ogg":   "audio/ogg",
+	".oga":   "audio/ogg",
+	".opus":  "audio/ogg",
+	".flac":  "audio/flac",
+	".m4a":   "audio/mp4",
+	".weba":  "audio/webm",
+	".mp4":   "video/mp4",
+	".webm":  "video/webm",
+	".ogv":   "video/ogg",
 	".txt":   "text/plain; charset=utf-8",
 	".md":    "text/plain; charset=utf-8",
 }
@@ -229,7 +248,7 @@ var bridgeETag = func() string {
 func (t *Tilasms) Files() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", tilasmPolicy(r.Host))
+		h.Set("Content-Security-Policy", tilasmPolicy(r.Host, server.FrameAncestor(r.Context())))
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cache-Control", "no-cache")

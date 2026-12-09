@@ -61,8 +61,8 @@ type Tilasms struct {
 	// Show shows a tilasm in the window, in its wish's Tilasms tab, and tells whether a native window came to the
 	// front. Nil: Open is unavailable.
 	Show func(wishID, tilasmID string) bool
-	// URL is the local http address of a tilasm's latest version, by its identifier; empty, or nil, while Djinn serves
-	// no http.
+	// URL is the local http address of a tilasm's latest version, by its identifier: the http server's, or the window's
+	// tilasm server's on Linux; empty, or nil, while Djinn serves neither.
 	URL func(id string) string
 	// Marks answers the question a launch without a comment approves; nil: such a launch is unavailable.
 	Marks *Marks
