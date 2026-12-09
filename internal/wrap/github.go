@@ -239,7 +239,7 @@ func markQuery(query string) string {
 			}
 			cut, mark := strings.TrimRight(query[content:stop], " "), `\n\n`+ReplyMark
 			if block {
-				cut, mark = strings.TrimRight(query[content:stop], " \t\r\n"), "\n\n"+ReplyMark
+				cut, mark = strings.TrimRight(query[content:stop], " \t\r\n"), "\n\n"+blockIndent(query[content:stop])+ReplyMark
 			}
 			b.WriteString(query[at:content])
 			b.WriteString(cut)
@@ -285,9 +285,7 @@ func postings(q string) [][2]int {
 			}
 			i = end
 		case c == '#':
-			for i < len(q) && q[i] != '\n' {
-				i++
-			}
+			i = skipSpace(q, i)
 		case isNameStart(c):
 			j := nameEnd(q, i)
 			name := q[i:j]
@@ -308,8 +306,8 @@ func postings(q string) [][2]int {
 	return out
 }
 
-// walk calls f for each argument name: value in q[from:to], at any depth, strings skipped: value is where the value
-// starts, end where a variable's name or a string ends.
+// walk calls f for each argument name: value in q[from:to], at any depth, strings and comments skipped: value is
+// where the value starts, end where a variable's name or a string ends.
 func walk(q string, from, to int, f func(name string, value, end int)) {
 	for i := from; i < to; {
 		switch c := q[i]; {
@@ -319,6 +317,8 @@ func walk(q string, from, to int, f func(name string, value, end int)) {
 				return
 			}
 			i = end
+		case c == '#':
+			i = skipSpace(q, i)
 		case isNameStart(c):
 			j := nameEnd(q, i)
 			name := q[i:j]
@@ -370,7 +370,7 @@ func gqlString(q string, i int) (content, stop, end int, block, ok bool) {
 	return 0, 0, 0, false, false
 }
 
-// closeParen is where the parenthesis opened at q[i] closes, strings skipped.
+// closeParen is where the parenthesis opened at q[i] closes, strings and comments skipped.
 func closeParen(q string, i int) (int, bool) {
 	depth := 0
 	for i < len(q) {
@@ -381,6 +381,9 @@ func closeParen(q string, i int) (int, bool) {
 				return 0, false
 			}
 			i = end
+			continue
+		case '#':
+			i = skipSpace(q, i)
 			continue
 		case '(':
 			depth++
@@ -403,11 +406,38 @@ func nameEnd(q string, i int) int {
 	return i
 }
 
+// skipSpace skips what GraphQL ignores between two tokens: white space, commas and comments (# to the end of the line).
 func skipSpace(q string, i int) int {
-	for i < len(q) && strings.ContainsRune(" \t\r\n,", rune(q[i])) {
-		i++
+	for i < len(q) {
+		switch q[i] {
+		case ' ', '\t', '\r', '\n', ',':
+			i++
+		case '#':
+			for i < len(q) && q[i] != '\n' && q[i] != '\r' {
+				i++
+			}
+		default:
+			return i
+		}
 	}
 	return i
+}
+
+// blockIndent is the indentation GraphQL removes from the lines of a block string after the first: the shortest of
+// those not blank, as written. The mark's line takes it, so that adding the mark does not keep the body indented.
+func blockIndent(raw string) string {
+	lines := strings.Split(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(raw), "\n")
+	indent, found := "", false
+	for _, l := range lines[1:] {
+		rest := strings.TrimLeft(l, " \t")
+		if rest == "" {
+			continue
+		}
+		if p := l[:len(l)-len(rest)]; !found || len(p) < len(indent) {
+			indent, found = p, true
+		}
+	}
+	return indent
 }
 
 // markPayload adds the mark to a JSON payload: its body for a REST endpoint; for GraphQL, each body written in the
