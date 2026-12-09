@@ -60,3 +60,32 @@ test("a file pasted alone sends with a blank text", () => {
   assert.equal(draft.begin(), "", "the files go without a word");
   assert.equal(draft.get().busy, true);
 });
+
+test("files are prepared one after the other; settled waits for those queued meanwhile; a blank text with a file being prepared can be sent", async () => {
+  const draft = createDraft();
+  const order = [];
+  let release;
+  const first = draft.after(
+    () =>
+      new Promise((resolve) => {
+        release = () => {
+          order.push("first");
+          resolve();
+        };
+      }),
+  );
+  assert.equal(draft.begin(), "", "a file being prepared is something to send");
+  draft.set({ busy: false });
+  let settled = false;
+  const waiting = draft.settled().then(() => (settled = true));
+  const second = draft.after(async () => {
+    order.push("second");
+  });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(order, [], "the second waits for the first");
+  release();
+  await Promise.all([first, second, waiting]);
+  assert.deepEqual(order, ["first", "second"]);
+  assert.equal(settled, true);
+  assert.equal(draft.begin(), undefined, "nothing left to send");
+});
