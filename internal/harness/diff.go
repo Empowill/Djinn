@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 	"github.com/alecthomas/chroma/v2"
@@ -117,7 +118,7 @@ func diffUncommitted(ctx context.Context, wt, projectDir string, globs []string,
 			}
 			gen, lock := isGenerated(name, globs), isLockFile(name)
 			files = append(files, &planv1.TaskDiffFile{
-				Path:      name,
+				Path:      validUTF8(name),
 				Added:     lines,
 				Binary:    binary,
 				Generated: gen,
@@ -513,8 +514,8 @@ func diffFiles(ctx context.Context, dir string, globs []string, revs ...string) 
 		folded := gen || lock || st.binary
 
 		files = append(files, &planv1.TaskDiffFile{
-			Path:      destPath,
-			OldPath:   oldPath,
+			Path:      validUTF8(destPath),
+			OldPath:   validUTF8(oldPath),
 			Added:     st.added,
 			Deleted:   st.deleted,
 			Binary:    st.binary,
@@ -634,6 +635,7 @@ func newDiffChunk(filePath string, from, to int) *diffChunk {
 }
 
 func (c *diffChunk) line(line string) {
+	line = validUTF8(line)
 	in := c.n >= c.from && c.n < c.to
 	c.n++
 	if in {
@@ -700,6 +702,16 @@ func (c *diffChunk) line(line string) {
 	l.Text = text
 	l.Tokens = highlightLine(c.lexer, text)
 	c.cur.Lines = append(c.cur.Lines, l)
+}
+
+// validUTF8 is s with each byte sequence that is not UTF-8 replaced by U+FFFD. Git prints a file's lines and names as
+// they are, in Latin-1 or any other encoding, and protobuf refuses such a string: the answer could not be sent at all
+// (W1631). A valid s is given back as is.
+func validUTF8(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	return strings.ToValidUTF8(s, string(utf8.RuneError))
 }
 
 // end closes the hunk being filled.
