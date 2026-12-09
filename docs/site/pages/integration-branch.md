@@ -128,8 +128,9 @@ up to date, without a pull of your own.
 - **Your main holds a commit of yours the remote lacks**: main stays where it is; Djinn never merges, rebases nor
   resets it. Align them yourself, with Git.
 - **Your checkout is on another branch**: main moves, your folder does not.
-- **A wish lands its work in main**: the fetch leaves main to that wish, which brings it up to the remote's before
-  each merge, and tells the Djinn when it cannot: see
+- **Your main tracks no remote branch**: main stays where it is; it is yours alone until you set its upstream.
+- **A wish lands its work in main**, a wish of this project or of another folder of the same repository: the fetch
+  leaves main to that wish, which brings it up to the remote's before each merge, and tells the Djinn when it cannot: see
   [When the remote moved on](#integration-branch-when-the-remote-moved-on).
 
 A refusal here is only written in Djinn's log: the Djinn is not told, since no work waits on your main.
