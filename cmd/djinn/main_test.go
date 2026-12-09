@@ -82,12 +82,14 @@ func TestMainRefusesRealData(t *testing.T) {
 		return append(env, "DJINN_TEST_MAIN=1")
 	}
 	e2e := filepath.Join(t.TempDir(), "djinn-e2e")
-	data, err := os.ReadFile(os.Args[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(e2e, data, 0o755); err != nil {
-		t.Fatal(err)
+	if err := os.Link(os.Args[0], e2e); err != nil {
+		data, err := os.ReadFile(os.Args[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(e2e, data, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, c := range []struct {
 		name, exe string
