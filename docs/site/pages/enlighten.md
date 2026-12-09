@@ -15,7 +15,9 @@ answer is a better one: its facts checked, its options revised, its recommendati
 
 ## How to use it
 
-1. Open the question, and type in its note what you want to know. An empty note asks for a look in general.
+1. Open the question, and type in its note what you want to know. An empty note asks for a look in general. Files
+   joined to the note, a screenshot or a log, go with it as with an answer: Djinn keeps them in the wish, and the
+   investigator reads their paths under your note.
 2. Click **Enlighten me**, or press Ctrl+Shift+Enter (Cmd+Shift+Enter on macOS) from anywhere on the card. The window
    says the Djinn will investigate before you decide.
 3. Go on with other questions. This one waits apart, under **Being investigated**.

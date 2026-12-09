@@ -193,8 +193,12 @@ export const WishQuestion = memo(function WishQuestion({
     question?: Question,
     files?: LeadFileInit[],
   ) => Promise<void>;
-  // Asks the lead to investigate before deciding, the note saying what to look into.
-  onEnlighten?: (note: string, question?: Question) => Promise<void>;
+  // Asks the lead to investigate before deciding, the note saying what to look into, the files going with it.
+  onEnlighten?: (
+    note: string,
+    question?: Question,
+    files?: LeadFileInit[],
+  ) => Promise<void>;
   // Moves an open question to another wish.
   onMove?: (question: Question) => void;
   // Withdraws an open question without an answer.
@@ -344,9 +348,14 @@ export const WishQuestion = memo(function WishQuestion({
 
   const triggerEnlighten = () => {
     if (sending || !onEnlighten || digging || isMock) return;
+    const written = typed.read();
     void play("enlighten", async () => {
-      await onEnlighten(typed.read().trim(), q);
+      // The files go with the request, to the investigator: a screenshot pasted just before it too.
+      await attachments.settled();
+      const files = await leadFiles(attachments.get().files);
+      await onEnlighten(written.trim(), q, files);
       typed.set("");
+      attachments.clear();
       // The lead revises the question: a pick and a note a refused answer left are not for the version coming back.
       unsent.delete(q.id);
     });
