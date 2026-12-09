@@ -12271,7 +12271,9 @@ type QuestionServiceAskRequest struct {
 	// under those words. Empty: it can wait.
 	Before string `protobuf:"bytes,8,opt,name=before,proto3" json:"before,omitempty"`
 	// A move only the developer can make: push a tag, open or merge a PR, start a release, check on a Mac or Windows,
-	// grant a right, install and restart.
+	// grant a right, install and restart. Asked without options, a move gets two, Done and Not yet: a plan without an
+	// option goes under Done, and yes answers Done, no Not yet. A question that is not a move, asked without options,
+	// stays a yes/no.
 	Move bool `protobuf:"varint,9,opt,name=move,proto3" json:"move,omitempty"`
 	// The task of the wish the question is about, by code (W12) or identifier, when you ask about a worker's work: the
 	// window shows it with that task, an ifrit's first.

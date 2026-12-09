@@ -144,7 +144,10 @@ func setPlans(ctx context.Context, r store.Reader, q *planv1.Question, texts []s
 		if err != nil {
 			return connect.NewError(connect.CodeInvalidArgument, err)
 		}
-		if p.GetOption() == planv1.Choice_CHOICE_UNSPECIFIED && len(q.GetOptions()) == 0 {
+		switch o := p.GetOption(); {
+		case defaultMove(q) && (o == planv1.Choice_CHOICE_UNSPECIFIED || o == planv1.Choice_CHOICE_YES):
+			p.Option = planv1.Choice_CHOICE_A // A move's Done.
+		case o == planv1.Choice_CHOICE_UNSPECIFIED && len(q.GetOptions()) == 0:
 			p.Option = planv1.Choice_CHOICE_YES
 		}
 		if given[p.GetOption()] {

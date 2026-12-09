@@ -157,6 +157,49 @@ func TestAskPlans(t *testing.T) {
 	}
 }
 
+// TestAskMoveOptions: a move asked without options gets Done and Not yet, a plan without an option goes under Done,
+// and a yes or a no answers Done or Not yet; a question that is not a move keeps its yes/no shape (decision Q888 B).
+func TestAskMoveOptions(t *testing.T) {
+	t.Parallel()
+	c := serve(t)
+	wishID := c.wish(t)
+	move, err := c.askPlans(t, &planv1.QuestionServiceAskRequest{
+		WishId: wishID, Text: "Push the tag v1.2?", Move: true, Plan: []string{"title: Announce v1.2"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(move.GetOptions(), "|") != "Done|Not yet" || len(move.GetPlans()) != 1 ||
+		move.GetPlans()[0].GetOption() != planv1.Choice_CHOICE_A {
+		t.Errorf("a move without options: options %q, plans %v", move.GetOptions(), move.GetPlans())
+	}
+	if _, err := c.askPlans(t, &planv1.QuestionServiceAskRequest{
+		WishId: wishID, Move: true, Plan: []string{"option: yes\ntitle: Announce"},
+	}); err != nil {
+		t.Errorf("a move's plan for yes goes under Done: %v", err)
+	}
+	for choice, want := range map[planv1.Choice]planv1.Choice{
+		planv1.Choice_CHOICE_YES: planv1.Choice_CHOICE_A, planv1.Choice_CHOICE_NO: planv1.Choice_CHOICE_B,
+	} {
+		if got, err := resolve(move, choice); err != nil || got != want {
+			t.Errorf("answer %v to a move: %v, %v; want %v", choice, got, err, want)
+		}
+	}
+	// The move's own options stay as asked.
+	own, err := c.askPlans(t, &planv1.QuestionServiceAskRequest{WishId: wishID, Move: true, Options: []string{"Pushed", "Later"}})
+	if err != nil || strings.Join(own.GetOptions(), "|") != "Pushed|Later" {
+		t.Errorf("a move with options: %q, %v", own.GetOptions(), err)
+	}
+
+	plain, err := c.askPlans(t, &planv1.QuestionServiceAskRequest{WishId: wishID, Plan: []string{"title: Light it"}})
+	if err != nil || len(plain.GetOptions()) != 0 || plain.GetPlans()[0].GetOption() != planv1.Choice_CHOICE_YES {
+		t.Errorf("not a move: options %q, plans %v, %v", plain.GetOptions(), plain.GetPlans(), err)
+	}
+	if got, err := resolve(plain, planv1.Choice_CHOICE_YES); err != nil || got != planv1.Choice_CHOICE_YES {
+		t.Errorf("answer yes to a question without options: %v, %v", got, err)
+	}
+}
+
 // TestRevisePlans: a revision replaces the plan of each option it names, removes one it names alone, keeps the
 // others, and drops the plans of options it takes away.
 func TestRevisePlans(t *testing.T) {
