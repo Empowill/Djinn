@@ -43,7 +43,8 @@ func (in *integration) withTeardown(t *testing.T, command string) {
 			strconv.Quote(command)+"\n")
 }
 
-// teardownsIdle waits until the project has no teardown queued nor running.
+// teardownsIdle waits until the project has no teardown queued nor running: a record whose worktree is on disk waits,
+// and counts for none.
 func teardownsIdle(t *testing.T, h *Harness, projectID string) {
 	t.Helper()
 	dir := teardownDir(h.home, projectID)
@@ -51,8 +52,8 @@ func teardownsIdle(t *testing.T, h *Harness, projectID string) {
 		h.teardowns.mu.Lock()
 		busy := h.teardowns.busy[projectID]
 		h.teardowns.mu.Unlock()
-		records, _ := filepath.Glob(filepath.Join(dir, "*.json"))
-		return !busy && len(records) == 0
+		_, _, queued := nextTeardown(dir)
+		return !busy && !queued
 	})
 }
 
@@ -168,6 +169,21 @@ func TestTeardownDoors(t *testing.T) {
 	if !exists(w2.GetWorktree()) {
 		t.Error("W2's worktree, holding a change, was removed")
 	}
+
+	// W2's task went with the wish: its record waits for its worktree, which the developer removes by hand; the next
+	// djinn up runs it, told it was gone.
+	if !exists(filepath.Join(teardownDir(in.home, in.projectID), w2.GetId()+".json")) {
+		t.Fatal("W2's worktree, kept with its deleted wish, has no teardown waiting")
+	}
+	in.down()
+	if err := os.RemoveAll(w2.GetWorktree()); err != nil {
+		t.Fatal(err)
+	}
+	in.restart(t)
+	teardownsIdle(t, in.h, in.projectID)
+	if got := teardownRuns(t, out); !slices.Equal(got[len(got)-1:], []string{"gone_W2"}) {
+		t.Errorf("runs %q; want W2's last, gone", got)
+	}
 }
 
 // TestTeardownFreed (L154): freeing the disk of an old task's worktree runs the teardown, told it was freed.
@@ -189,18 +205,69 @@ func TestTeardownFreed(t *testing.T) {
 }
 
 // TestTeardownGone (L154): a worktree removed while Djinn was stopped runs its teardown at the next djinn up, told it
-// was gone; the next start runs nothing again. Its name stays short: a test's folder with a long one reads as a key in
-// the settings file (secretIn).
+// was gone, whether its task was cancelled, failed, stopped or interrupted; the next start runs nothing again. Its
+// name stays short: a test's folder with a long one reads as a key in the settings file (secretIn).
 func TestTeardownGone(t *testing.T) {
 	teardownTest(t)
 	in := integrating(t)
 	out := t.TempDir()
 	in.withTeardown(t, teardownSays(out))
-	w1 := in.finished(t, "W1", nil, func(task *planv1.Task) {
-		task.Status, task.Integration = planv1.TaskStatus_TASK_STATUS_CANCELLED, nil
-	})
+	var gone []*planv1.Task
+	for i, status := range []planv1.TaskStatus{
+		planv1.TaskStatus_TASK_STATUS_CANCELLED, planv1.TaskStatus_TASK_STATUS_FAILED,
+		planv1.TaskStatus_TASK_STATUS_STOPPED, planv1.TaskStatus_TASK_STATUS_INTERRUPTED,
+	} {
+		gone = append(gone, in.finished(t, "W"+strconv.Itoa(i+1), nil, func(task *planv1.Task) {
+			task.Status, task.Integration = status, nil
+		}))
+	}
 	in.down()
-	if err := os.RemoveAll(w1.GetWorktree()); err != nil {
+	for _, task := range gone {
+		if err := os.RemoveAll(task.GetWorktree()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	in.restart(t)
+	teardownsIdle(t, in.h, in.projectID)
+	got := teardownRuns(t, out)
+	slices.Sort(got)
+	if want := []string{"gone_W1", "gone_W2", "gone_W3", "gone_W4"}; !slices.Equal(got, want) {
+		t.Errorf("runs %q; want %q, run at the start", got, want)
+	}
+	in.restart(t)
+	teardownsIdle(t, in.h, in.projectID)
+	if got := teardownRuns(t, out); len(got) != len(gone) {
+		t.Errorf("runs %q after a second start; want %d", got, len(gone))
+	}
+}
+
+// TestTeardownLost (Greptile, PR #70): a worktree removed while its teardown's record cannot be written keeps
+// its path in its task, and the next djinn up queues the teardown, told the worktree was gone.
+func TestTeardownLost(t *testing.T) {
+	teardownTest(t)
+	in := integrating(t)
+	out := t.TempDir()
+	in.withTeardown(t, teardownSays(out))
+	dir := teardownDir(in.home, in.projectID)
+	writeFile(t, in.home, filepath.Join("projects", in.projectID, "teardown"), "a file, not a folder\n")
+	w1 := in.finished(t, "W1", nil, func(task *planv1.Task) {
+		task.Status, task.Integration = planv1.TaskStatus_TASK_STATUS_FAILED, nil
+	})
+	if _, err := in.tasks.Clean(t.Context(), connect.NewRequest(&planv1.TaskServiceCleanRequest{TaskId: w1.GetId()})); err != nil {
+		t.Fatal(err)
+	}
+	if exists(w1.GetWorktree()) {
+		t.Fatal("W1's worktree stays")
+	}
+	task, err := store.Get[*planv1.Task](t.Context(), in.db, w1.GetId())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.GetWorktree() != w1.GetWorktree() {
+		t.Fatalf("W1 keeps the worktree %q; want its path, for the next djinn up", task.GetWorktree())
+	}
+	in.down()
+	if err := os.Remove(dir); err != nil {
 		t.Fatal(err)
 	}
 	in.restart(t)
@@ -208,10 +275,57 @@ func TestTeardownGone(t *testing.T) {
 	if got := teardownRuns(t, out); !slices.Equal(got, []string{"gone_W1"}) {
 		t.Errorf("runs %q; want W1 gone, run at the start", got)
 	}
-	in.restart(t)
+}
+
+// TestTeardownLive (Greptile, PR #70): a teardown queued runs the command the settings say when its turn comes, as
+// setup and the checks do: changed, the new one; turned off, none, and its task's events say so.
+func TestTeardownLive(t *testing.T) {
+	teardownTest(t)
+	in := integrating(t)
+	out := t.TempDir()
+	// blocking holds the queue on the task code, until release exists; then each run says its command and its task.
+	blocking := func(name, code string) string {
+		return `if test "$DJINN_TASK_CODE" = ` + code + `; then touch '` + out + `/started-` + code + `'; ` +
+			`while ! test -e '` + out + `/release-` + code + `'; do sleep 0.05; done; fi; ` +
+			`echo "` + name + ` $DJINN_TASK_CODE" >> '` + out + `/runs.txt'`
+	}
+	cancel := func(code string) *planv1.Task {
+		t.Helper()
+		task := in.finished(t, code, nil, func(task *planv1.Task) {
+			task.Status, task.Integration = planv1.TaskStatus_TASK_STATUS_STOPPED, nil
+		})
+		if _, err := in.tasks.Cancel(t.Context(), connect.NewRequest(&planv1.TaskServiceCancelRequest{TaskId: task.GetId()})); err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	held := func(code, then string) *planv1.Task {
+		t.Helper()
+		waitFor(t, code+"'s teardown to start", func() bool { return exists(filepath.Join(out, "started-"+code)) })
+		return cancel(then)
+	}
+
+	// Changed while W2 waits: W2 runs the new command.
+	in.withTeardown(t, blocking("old", "W1"))
+	cancel("W1")
+	held("W1", "W2")
+	in.withTeardown(t, `echo "new $DJINN_TASK_CODE" >> '`+out+`/runs.txt'`)
+	writeFile(t, out, "release-W1", "")
 	teardownsIdle(t, in.h, in.projectID)
-	if got := teardownRuns(t, out); len(got) != 1 {
-		t.Errorf("runs %q after a second start; want one", got)
+
+	// Turned off while W4 waits: W4 runs nothing.
+	in.withTeardown(t, blocking("old", "W3"))
+	cancel("W3")
+	w4 := held("W3", "W4")
+	in.withTeardown(t, "")
+	writeFile(t, out, "release-W3", "")
+	teardownsIdle(t, in.h, in.projectID)
+
+	if got, want := teardownRuns(t, out), []string{"old_W1", "new_W2", "old_W3"}; !slices.Equal(got, want) {
+		t.Errorf("runs %q; want %q", got, want)
+	}
+	if got := in.teardownEvents(t, w4); !slices.Equal(got, []string{"teardown: not run: settings.teardown is not set any more"}) {
+		t.Errorf("W4's teardown events %q", got)
 	}
 }
 

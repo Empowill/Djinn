@@ -679,8 +679,9 @@ a wish's work lands in that branch; per azima, an azima's work lands in main thr
 
 A task's worktree leaves by one of six doors: its work merged into its wish's branch (or found there already), its task
 cancelled, `djinn task clean`, the disk freed (Q75), its wish deleted, or gone without Djinn (removed by hand, or while
-Djinn was stopped: the next `djinn up` finds it). A worktree that holds changes not committed stays, whatever the door
-(but a cancellation's, which forces it), and leaves later by another.
+Djinn was stopped: the next `djinn up` finds it, whether its task ended done, cancelled, failed, stopped or
+interrupted). A worktree that holds changes not committed stays, whatever the door (but a cancellation's, which forces
+it), and leaves later by another.
 
 Without any setting, Djinn already cleans up behind a worker:
 
@@ -691,8 +692,8 @@ Without any setting, Djinn already cleans up behind a worker:
 - **Its worktree** goes, its branch kept, unless it holds changes not committed.
 
 What a worker starts outside its processes outlives it: the containers `docker compose` starts belong to `dockerd`, their
-volumes and images stay. `teardown` is for those. Djinn runs it after the worktree left, whatever the door, never for a
-worktree kept:
+volumes and images stay. `teardown` is for those. Djinn runs it after the worktree left, whatever the door, never while
+the worktree is on disk:
 
 ```yaml
 settings:
@@ -726,10 +727,14 @@ settings:
   nor asks.
 - **A stop of Djinn.** Each teardown is recorded (`projects/<id>/teardown/<task>.json`) before it starts and forgotten
   once it ended: one a stop cut short runs again at the next `djinn up`, as do those still queued. A worktree runs its
-  teardown once; a review worker shares the worktree of the task it reviews, and they run one.
+  teardown once; a review worker shares the worktree of the task it reviews, and they run one. A record that cannot be
+  written (a disk full) leaves the worktree's path in its task, and the next `djinn up` queues it, told `gone`.
+- **A worktree kept with its deleted wish.** Its task goes with the wish, its record stays and waits: once you remove
+  the worktree, the next `djinn up` runs it, told `gone`.
 - **Rights.** The command comes from the team's `djinn.yaml`, read on the reference branch like the rest (your own file
   may replace it, or turn it off with `teardown: ""`): a worker that changes it in its branch changes nothing before
-  the merge. It runs with `djinn up`'s rights, outside any worker's sandbox, and runs no file of the worktree.
+  the merge. It is read again when its turn comes, as `setup` is: a teardown queued runs the command set then, and
+  none once it is turned off (`teardown: not run: settings.teardown is not set any more`). It runs with `djinn up`'s rights, outside any worker's sandbox, and runs no file of the worktree.
 
 ### A script of the repository
 

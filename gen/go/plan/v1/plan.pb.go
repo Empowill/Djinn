@@ -4418,15 +4418,16 @@ type ProjectSettings struct {
 	ConfigBranch *string `protobuf:"bytes,32,opt,name=config_branch,json=configBranch,proto3,oneof" json:"config_branch,omitempty"`
 	// The command Djinn runs once a task's worktree is gone, to take down what it left outside its processes: the
 	// containers and volumes of a stack the worker started, say. It runs after the worktree left, whatever took it
-	// (merged, cancelled, djinn task clean, disk freed, wish deleted, or gone by hand or during a stop), never for a
-	// worktree kept, in the background, one at a time per project, for 5 minutes at most, through the system's shell,
+	// (merged, cancelled, djinn task clean, disk freed, wish deleted, or gone by hand or during a stop), never while the
+	// worktree is on disk, in the background, one at a time per project, for 5 minutes at most, through the system's shell,
 	// with Djinn's rights, in the project's folder of Djinn's data folder (projects/<id>/teardown): never the worktree,
 	// gone, nor the project's folder. It gets DJINN_WORKTREE, the worktree's path, gone; DJINN_TASK_ID, DJINN_TASK_CODE,
 	// DJINN_WISH_ID, DJINN_BRANCH (kept), DJINN_PROJECT_DIR, DJINN_LOOPBACK (the worktree's loopback address, empty
 	// for none), DJINN_CONFIG_REF (the commit Djinn read the configuration on, HEAD in a folder without a remote) and
 	// DJINN_TEARDOWN_REASON (integrated, cancelled, cleaned, freed, wish-deleted, gone). A failure blocks nothing: a
 	// line in the task's events says so, its output is in projects/<id>/teardown/. A stop of Djinn runs it again at the
-	// next djinn up. Not set: nothing runs.
+	// next djinn up. It is read again when its turn comes: a teardown queued runs the command set then, none once it is
+	// turned off. Not set: nothing runs.
 	Teardown      *string `protobuf:"bytes,33,opt,name=teardown,proto3,oneof" json:"teardown,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

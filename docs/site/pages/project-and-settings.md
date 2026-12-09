@@ -190,8 +190,8 @@ Without any setting, Djinn already cleans up behind a worker:
 - **Its worktree** goes, its branch kept, unless it holds changes not committed.
 
 What a worker starts outside its processes outlives it: containers belong to Docker, their volumes and images stay. The
-**teardown** setting is for those. Djinn runs it once the worktree is gone, whatever the door, never for a worktree
-kept:
+**teardown** setting is for those. Djinn runs it once the worktree is gone, whatever the door, never while the
+worktree is on disk:
 
 - **Where.** Through the system's shell, in a folder of the project in Djinn's data folder, never in the worktree, gone,
   nor in your copy. In the background, one at a time per project, for five minutes at most, then stopped; it stops with
@@ -206,9 +206,11 @@ kept:
   neither runs it again nor asks.
 - **A stop of Djinn.** Each teardown is recorded before it starts and forgotten once it ended: one a stop cut short runs
   again at the next start, as do those still queued. A worktree runs its teardown once, even when a review worker
-  shares it.
+  shares it. A worktree kept with its deleted wish keeps its teardown waiting: once you remove it, the next start runs
+  it. One removed by hand while Djinn was stopped runs its teardown at the next start too, whatever its task's end.
 - **Its rights.** The command comes from the team's djinn.yaml, read on the reference branch: a worker that changes it
-  in its branch changes nothing before the merge. It runs with Djinn's own rights, outside any worker's sandbox, and
+  in its branch changes nothing before the merge. It is read again when its turn comes: a teardown queued runs the
+  command set then, and none once it is turned off, which the task's events say. It runs with Djinn's own rights, outside any worker's sandbox, and
   runs no file of the worktree.
 
 A teardown longer than a line belongs in a script of the repository, useful without Djinn too. The setting reads the

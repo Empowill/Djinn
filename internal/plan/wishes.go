@@ -40,8 +40,9 @@ type WishWorkers interface {
 	CloseOutrun(wishID, code string)
 	// Free frees at once the worktrees, scratch and local branches of the tasks of the wishes granted (Q75).
 	Free()
-	// WorktreeLeft queues the project's teardown for the worktree of task, gone with its deleted wish: reason is
-	// TeardownWishDeleted when the deletion removed it, TeardownGone when it was gone already (L154).
+	// WorktreeLeft queues the project's teardown for the worktree of task, gone with its deleted wish, or kept with it:
+	// reason is TeardownWishDeleted when the deletion removed it, TeardownGone when it was gone already, or is kept, its
+	// teardown waiting until the developer removes it (L154).
 	WorktreeLeft(project *planv1.Project, task *planv1.Task, reason string)
 }
 
@@ -446,7 +447,8 @@ func (w *Wishes) Delete(
 
 // cleanWorktrees removes the worktrees of tasks that hold no work, each from its project's repository, and returns
 // those it keeps and how many it removed. The wish is gone already: what fails here keeps a worktree, and says so.
-// workers, when set, are told of each worktree gone, removed now or before, for its project's teardown.
+// workers, when set, are told of each worktree gone, removed now or before, or kept, for its project's teardown: the
+// task goes with the wish, and the teardown's record alone remembers a worktree kept.
 func cleanWorktrees(
 	ctx context.Context, r store.Reader, tasks []*planv1.Task, workers WishWorkers,
 ) ([]*planv1.KeptWorktree, int32) {
@@ -469,10 +471,10 @@ func cleanWorktrees(
 		if gone {
 			removed++
 		}
-		if k == nil && project != nil && workers != nil {
+		if project != nil && workers != nil {
 			reason := TeardownWishDeleted
 			if !gone {
-				reason = TeardownGone // cleanWorktree found it gone already
+				reason = TeardownGone // cleanWorktree found it gone already, or keeps it: it waits until it goes
 			}
 			workers.WorktreeLeft(project, t, reason)
 		}
