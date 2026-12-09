@@ -396,6 +396,7 @@ func runUp(args []string) (restart bool, err error) {
 	workers.Schedule()
 	gates = gate.New(monitor, machine.NewPeaks(db), workers)
 	gates.Heavy(machine.ReadHeavy(home))
+	gates.AloneLimit(machine.ReadAloneLimit(home))
 	gates.Keep(machine.NewIntervals(db))
 	workers.HeldGates(gates.Held, gates.Waiting)
 	workers.HeldAlone(func(taskID string) []string { return heldAlone(gates.Intervals(time.Now(), true), taskID) })
