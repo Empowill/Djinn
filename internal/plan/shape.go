@@ -188,3 +188,7 @@ func lines(ns []int) string {
 	}
 	return "lines " + text
 }
+
+// MoveOptionsRule tells the lead and the workers what a move asked without options shows (decision Q888 B).
+const MoveOptionsRule = "A `--move` question asked without options gets two, Done and Not yet (a plan without an " +
+	"option goes under Done, a yes answers Done); a question without `--move` and without options stays a yes/no."
