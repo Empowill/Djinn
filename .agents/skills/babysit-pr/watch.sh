@@ -10,7 +10,10 @@
 #   - each new comment, one paragraph each, with its author, its link and its first line: a comment of the
 #     conversation, a review (approved, changes requested, or commented with a body), a comment on a line of the diff;
 #     never twice the same, known by its link. Its first line is text: a badge image says its alt text in brackets
-#     ([P1]), other HTML tags and bold marks go, so a thread of Greptile is cited by its title. Its first look says only the latest one there. A comment whose body
+#     ([P1]), other HTML tags and bold marks go, so a thread of Greptile is cited by its title. Only the first 1000
+#     characters of a line are read, up to the first line with text: the patterns take a time square in a line's
+#     length, and a comment of 64k without a closing --> held jq 49 s (PR #69). Its first look says only the latest
+#     one there. A comment whose body
 #     holds the mark <!-- djinn:reply --> is Djinn's own answer, posted under the developer's login too: never said
 #     (PR #43, 20/11/2026: W199's answer in a thread woke the lead as a new comment by nyhu, and W200 ran for nothing);
 #   - a review decision that turns to CHANGES_REQUESTED;
@@ -53,8 +56,8 @@ notes_jq='def who: .author.login // "ghost";
 		| gsub("<img[^>]*?\\balt=\"(?<alt>[^\"]*)\"[^>]*>"; "[\(.alt)]")
 		| gsub("</?(a|b|i|em|strong|p|br|h[1-6]|img|details|summary|sub|sup|span|div)\\b[^>]*>"; "")
 		| gsub("\\*\\*"; "") | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "");
-	def first_line: .body | gsub("\r"; "") | [splits("\n")]
-		| map(select(test("^\\s*```") | not) | text | select(. != "")) | (first // "") | .[0:120];
+	def first_line: .body | gsub("\r"; "")
+		| first((splits("\n") | select(test("^\\s*```") | not) | .[0:1000] | text | select(. != "")), "") | .[0:120];
 	.data.repository.pullRequest as $pr
 	| ([($pr.reviewThreads.nodes // [])[] | select(.isResolved | not)] | length),
 	  ([($pr.comments.nodes[] | select(ours | not) | {at: .createdAt, url, what: "new comment by \(who)", text: first_line}),

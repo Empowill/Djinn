@@ -469,7 +469,10 @@ type taskNote struct {
 // mergedNotes are the final notes of the work workers of settled, the tasks a merge commits the work of, whose end
 // only the merge line tells the lead: the note a work worker ends on goes with it, as with ENDED (tellDone), or the
 // lead never reads what it says to do after the merge (incident L147: replies to post after the push, lost).
+// The work is committed: a stop of djinn up must not lose them, nothing tells them again, so they are read past it.
 func (h *Harness) mergedNotes(ctx context.Context, settled []*planv1.Task) []taskNote {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
 	var notes []taskNote
 	seen := map[string]bool{}
 	for _, t := range settled {

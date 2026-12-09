@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -79,5 +80,21 @@ func TestMergedCarriesTheNote(t *testing.T) {
 		if !strings.Contains(digest, s) {
 			t.Errorf("the lead's watch lacks %q:\n%s", s, digest)
 		}
+	}
+}
+
+// TestMergedNotesPastAStop: djinn up stopping once the merge commits does not lose the final notes its line carries,
+// since nothing tells the merge again (PR #69, thread of Greptile on mergedNotes).
+func TestMergedNotesPastAStop(t *testing.T) {
+	testx.Portable(t)
+	t.Parallel()
+	in := integrating(t)
+	w1 := in.finished(t, "W1", map[string]string{"app/src/a.txt": "a\n"})
+	in.h.Note(w1.GetId(), Event{Kind: planv1.TaskEventKind_TASK_EVENT_KIND_TEXT, Text: "Post the replies after the push."})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	notes := in.h.mergedNotes(ctx, []*planv1.Task{w1})
+	if len(notes) != 1 || notes[0].note != "Post the replies after the push." {
+		t.Fatalf("notes read on a stopped context: %+v", notes)
 	}
 }
