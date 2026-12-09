@@ -19,6 +19,16 @@ import (
 // 5 % of the machine's memory available. djinn up --brake-memory says the same default (cli.Builtins).
 const DefaultBrakeMemory = 5
 
+// SwapFullBrakeMemory is the memory brake's threshold, in percent, while the swap is full (Snapshot.SwapFull), when the
+// threshold set is lower (decision Q756 B). From 01/12 to 04/12/2026 (L131), on a 30 GiB machine whose 15 GiB swap was
+// full 77 % of the time, the memory available fell three times past 10 %: each time, within 10 s, the kernel reclaimed
+// 40 000 pages a second and more, and twice the PSI full of memory rose past 70 %. 5 % was never crossed (6 % at the
+// lowest), and the brake froze once, on 03/12, 83 s after the start, at a PSI full of 52 %; at 12 % it would have frozen
+// some 50 s earlier, the PSI full under 2 %. Twice more the memory dipped to 11 % for 10 s and came back alone: at 12 %,
+// a worker frozen a minute. Outside those five dips, the swap full, the memory available never fell under 13 %, and
+// under 17 % (where the brake thaws) 5 readings out of 28 000.
+const SwapFullBrakeMemory = 12
+
 // MostBrakeMemory is the highest threshold the brake takes, in percent: above, it would freeze a calm machine.
 const MostBrakeMemory = 95
 

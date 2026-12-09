@@ -66,6 +66,10 @@ A link to a tilasm that is not on this machine says so: Djinn does not know it.
 A tilasm runs in a frame of its own, closed to the rest:
 
 - **Its scripts run**, its own and those in its page: a diagram can move, a demonstration can react to a click.
+- **Its sounds and videos play**, from its folder, by an audio or video element of its page or one its script makes,
+  as from any web server. On Linux the window's engine plays no media of the window's own addresses: Djinn serves the
+  tilasms there from a local server of their own, reached from this machine only, which serves their files and
+  nothing else, each tilasm behind a key of its own.
 - **The network is out of its reach.** It loads nothing from the internet and sends nothing: no font from a service,
   no script from elsewhere, not even a request for a file of its own folder. All it needs is in its folder, or in its
   page.
