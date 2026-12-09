@@ -2119,6 +2119,8 @@
   "gate.share_shared": "gate {gate} : {holder} la tient déjà à côté, pas seule : il n'y a rien à partager",
   "gate.share_none": "gate {gate} : aucune prise seule de cette gate ne fait tourner ce processus ({pid}) ni l'un de ses ancêtres : lancez djinn gate share depuis la commande que lance djinn gate run {name} -- <commande>",
   "gate.share_other": "gate {gate} : tenue seule par {holder}, qui ne fait tourner ni ce processus ({pid}) ni l'un de ses ancêtres : lancez djinn gate share depuis la commande que lance djinn gate run {name} -- <commande>",
+  "gate.share_noted": "partagée, à sa place : ceux qui la partagent passent, celui qui attend de la tenir seul reste derrière",
+  "gate.share_noted_unverified": "partagée, à sa place : ceux qui la partagent passent, celui qui attend de la tenir seul reste derrière ; le processus appelant ({pid}) est celui que son appel a nommé, non vérifié",
   "freeing.title": "Libération du disque",
   "freeing.no_azima": "Tâches hors azima",
   "freeing.part_worktree": "worktree, scratch et branche gardés",

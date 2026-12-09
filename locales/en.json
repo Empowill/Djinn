@@ -2119,6 +2119,8 @@
   "gate.share_shared": "gate {gate}: {holder} holds it shared already, not alone: there is nothing to share",
   "gate.share_none": "gate {gate}: no hold of it alone runs this process ({pid}) nor one of its ancestors: run djinn gate share from within the command that djinn gate run {name} -- <command> runs",
   "gate.share_other": "gate {gate}: held alone by {holder}, which does not run this process ({pid}) nor one of its ancestors: run djinn gate share from within the command that djinn gate run {name} -- <command> runs",
+  "gate.share_noted": "shared, keeping its place: those that share it pass, one that waits to hold it alone stays behind",
+  "gate.share_noted_unverified": "shared, keeping its place: those that share it pass, one that waits to hold it alone stays behind; the calling process ({pid}) is the one its call named, not verified",
   "freeing.title": "Freeing the disk",
   "freeing.no_azima": "Tasks of no azima",
   "freeing.part_worktree": "worktree, scratch and branch kept",

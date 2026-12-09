@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +37,7 @@ func TestShare(t *testing.T) {
 		{"undeclared gate", shareUndeclared},
 		{"refused", shareRefused},
 		{"refused in French", shareRefusedFrench},
+		{"noted in French, not verified", shareNotedFrench},
 		{"nearest hold", shareNearestHold},
 		{"tasks read outside the lock", shareWorksOutsideLock},
 	} {
@@ -65,6 +67,29 @@ func TestServiceShare(t *testing.T) {
 			t.Parallel()
 			c.run(t)
 		})
+	}
+}
+
+// shareNotedFrench (PR #57, Greptile): the note a share leaves in the holder's task events, which the window shows, is
+// in the developer's language, and says when the calling process was taken on its word, over TCP (Q857 A).
+func shareNotedFrench(t *testing.T) {
+	const script = 4242 // The script, which djinn gate run (this test's process) runs.
+	f := &tasks{rank: map[string]int{"W1": 0}}
+	g := New(calm(), peaks{}, f)
+	g.lang = "fr"
+	g.within = func(pid, ancestor int) bool { return pid == script && ancestor == os.Getpid() }
+	hold, err := g.Take(t.Context(), Request{Name: "codegen", TaskID: "W1", PID: os.Getpid()}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hold.Give()
+	if _, _, _, err := g.Share(t.Context(), "W1", "codegen", script, true); err != nil {
+		t.Fatalf("Share = %v", err)
+	}
+	want := "W1 gate codegen: " + locales.T("fr", "gate.share_noted_unverified", map[string]string{"pid": "4242"})
+	if !slices.Contains(f.noted(), want) || strings.Contains(want, "{pid}") ||
+		want == "W1 gate codegen: "+locales.T(locales.Source, "gate.share_noted_unverified", map[string]string{"pid": "4242"}) {
+		t.Errorf("W1's events: %q\nwant %q", f.noted(), want)
 	}
 }
 
