@@ -98,7 +98,7 @@ in shop, in your own settings, never in the repository: djinn project allow shop
 `watch.sh` needs `gh`, logged in. Every minute it reads the checks (`gh pr checks`), the mergeable state, the review
 decision and the comments (`gh pr view --json`), and prints a paragraph only for what needs the lead, once each: a
 check that newly fails (again after a new push), all checks passing after a push or a failure, a new comment or
-review (but Djinn's own answers, which end with the mark `<!-- djinn:reply -->`: they share the developer's login,
+review (but Djinn's own answers, whose last line is the signature `🧞 Posted by a Djinn minion`: they share the developer's login,
 and would wake the lead for nothing), a review decision that turns to `CHANGES_REQUESTED`, the pull request no longer mergeable. Pending checks and
 partial passes say nothing:
 
@@ -132,7 +132,7 @@ latest comment, by a-reviewer: Could this name say what it holds?
 
 A job that fails but is allowed to counts as a warning. The merge status is GitLab's `detailed_merge_status`
 (`mergeable`, `ci_must_pass`, `not_approved`, `discussions_not_resolved`, `conflict`…); the comments leave out
-GitLab's system notes and Djinn's own answers, which end with the mark `<!-- djinn:reply -->` (every worker is told
+GitLab's system notes and Djinn's own answers, whose last line is the signature `🧞 Posted by a Djinn minion` (every worker is told
 to sign so what it posts on a forge). It prints `MERGED: MR !12 is merged.` and exits on the merge, `CLOSED: …` on a close without
 one. It only reads: no `glab` command of it writes to GitLab. Like babysit-pr, it is a POSIX shell script; copy the
 folder into your project to use it there, with the line in your `.agents/permissions.txtpb`.

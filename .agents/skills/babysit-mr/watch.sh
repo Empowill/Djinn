@@ -4,8 +4,11 @@
 # status, comments), then the latest comment. It prints MERGED and exits once the merge request is merged, CLOSED
 # once it is closed without a merge. A failed look (no network, glab not logged in) prints once, then it tries again.
 #
-# A comment whose body holds the mark <!-- djinn:reply --> is Djinn's own answer, posted under the developer's login
-# too: neither counted nor shown as the latest, it wakes no one (Q862, as babysit-pr's watcher).
+# A comment whose last non-empty line is Djinn's signature, 🧞 Posted by a Djinn minion, alone on it, is Djinn's own
+# answer, posted under the developer's login too: neither counted nor shown as the latest, it wakes no one (Q862, Q892,
+# as babysit-pr's watcher). The hidden mark <!-- djinn:reply --> it replaced still counts as one, for the comments
+# posted before. A comment that quotes the signature (> 🧞 ...) or names it in a sentence is the developer's or a
+# reviewer's, and is said.
 #
 # It speaks only of the merge requests it is given, never of another open one: an azima's (a djinn/ branch) has its
 # own watcher, and a watcher that read them all spoke of a merge request it was not given (W15, as W8 for babysit-pr).
@@ -39,8 +42,9 @@ say() {
 look_mr() {
 	curr_mr=$1
 	if ! view=$(glab mr view "$curr_mr" --comments --output json --jq '
-		[(.Discussions // [])[].notes[] | select(.system | not)
-		 | select((.body // "") | contains("<!-- djinn:reply -->") | not)] as $notes
+		def ours: (.body // "") | [splits("\n")] | map(select(test("\\S"))) | (last // "")
+			| test("^\\s*(🧞 Posted by a Djinn minion|<!-- djinn:reply -->)\\s*$");
+		[(.Discussions // [])[].notes[] | select(.system | not) | select(ours | not)] as $notes
 		| [.state, (.detailed_merge_status // "unknown"), (.head_pipeline.id // "" | tostring),
 		   ($notes | length | tostring),
 		   ($notes | sort_by(.created_at) | last

@@ -431,7 +431,8 @@ func TestProjectGatesRead(t *testing.T) {
 	main := gitIn(t, dir, "rev-parse", "refs/remotes/origin/main")
 	gitIn(t, dir, "checkout", "-q", "-b", "djinn/gates")
 	writeFileAt(t, filepath.Join(dir, ProjectConfigFiles[1]), "gates:\n  - name: stack\n    alone: [task run-back]\n")
-	branch := commitAs(t, dir, "refs/remotes/origin/djinn/gates")
+	commitAs(t, dir, "refs/remotes/origin/djinn/gates")
+	branch := gitIn(t, dir, "rev-parse", "HEAD")
 	gitIn(t, dir, "checkout", "-q", "main")
 	c.put(t, p)
 	gates := func() *planv1.ProjectServiceGatesResponse {
