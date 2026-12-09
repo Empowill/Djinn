@@ -35,9 +35,12 @@ type Snapshot struct {
 	Cores           int
 	MemoryTotal     uint64 // bytes; 0 when unknown
 	MemoryAvailable uint64 // bytes available to new programs
-	Load1           float64
-	LoadKnown       bool
-	CPU, Memory     *Pressure // nil without PSI
+	// SwapTotal and SwapFree are the swap's size and what is left of it, in bytes (Linux); 0 when unknown or without
+	// swap.
+	SwapTotal, SwapFree uint64
+	Load1               float64
+	LoadKnown           bool
+	CPU, Memory         *Pressure // nil without PSI
 	// MemoryLevel is macOS's memory pressure level (kern.memorystatus_vm_pressure_level): 1 normal, 2 warning,
 	// 4 critical; 0 when unknown.
 	MemoryLevel int
@@ -47,6 +50,18 @@ type Snapshot struct {
 	// WorkersResident is the resident memory of Djinn's running workers, in bytes (Monitor.SetWorkerMemory): memory
 	// available already leaves it out, so what Djinn may commit counts it back in (CommitMemory); 0 when unknown.
 	WorkersResident uint64
+}
+
+// SwapNearlyFull is the share of the swap left under which it counts as full (SwapFull): what is left takes no
+// worker's growth any more. From 01/12 to 04/12/2026 (L131) the developer's 15 GiB swap had under 0.1 % left 40 % of
+// the time, under 5 % 71 % of the time, under 10 % 77 %.
+const SwapNearlyFull = 0.10
+
+// SwapFull says whether the machine has a swap and less than SwapNearlyFull of it is left: the memory available then
+// counts the file cache that the machine must read again as soon as it gives it up, and it thrashes long before the
+// memory available runs out (L131: from 10 % available). false without swap, or where the swap is unknown.
+func (s Snapshot) SwapFull() bool {
+	return s.SwapTotal > 0 && float64(s.SwapFree) < SwapNearlyFull*float64(s.SwapTotal)
 }
 
 // ByPressure says whether the system's own memory pressure level judges the memory instead of the memory available:

@@ -6,15 +6,16 @@ package harness
 // workers. The kernel's ceilings stop a runaway (TasksMax, the containers' memory and pids); the brake catches a slow
 // growth, which no ceiling sees.
 //
-// Under strong pressure (the memory available under Brake.Available of the machine's, or the PSI full avg10 of memory
-// at Brake.Full or more, Brake.Readings readings in a row), the brake freezes, one at a time, the worker whose memory
-// grew most over the last Brake.Window, among those that hold no gate nor admission: its scope (cgroup.freeze, as a
+// Under strong pressure (the memory available under Brake.Available of the machine's, under Brake.SwapFull while the
+// swap is full, or the PSI full avg10 of memory at Brake.Full or more, Brake.Readings readings in a row), the brake
+// freezes, one at a time, the worker whose memory grew most over the last Brake.Window, among those that hold no gate nor admission: its scope (cgroup.freeze, as a
 // pause) and its containers (docker pause). Still frozen after Brake.Stop, the memory still short, it is interrupted:
 // its task resumes in its session once calm, as a frozen worker thaws (after them), its containers gone. A worker whose command the gates admitted is never
 // interrupted, nor frozen while anything else grows: when only admitted workers grow, the brake freezes the last one
 // admitted, and only thaws it. Its command lives on, frozen: its admission is not taken back, and the gates keep the
-// peak it reached as its command's cost, which the next run waits for. Once calm (the memory available above Brake.Thaw
-// and the PSI full under Brake.ThawFull for Brake.Calm), the frozen workers thaw one at a time, the last frozen first.
+// peak it reached as its command's cost, which the next run waits for. Once calm (the memory available above Brake.Thaw,
+// Brake.SwapThaw while the swap is full, and the PSI full under Brake.ThawFull for Brake.Calm), the frozen workers thaw
+// one at a time, the last frozen first.
 // The lead of each worker's wish hears every freeze, interruption and thaw. A frozen worker takes no slot, and the
 // slot stays its own; its frozen time is left out of its budget, as a pause's is (taskWallTime: piste d). Never Djinn
 // itself, its own commands and checks (they are no worker), the lead (no task), a watcher, a question worker or an ifrit.
@@ -56,6 +57,10 @@ type Brake struct {
 	// Available: the memory is short under this share of the machine's memory available (0.10: 10 %); 0: never for
 	// the memory available alone.
 	Available float64
+	// SwapFull: while the swap is full (machine.Snapshot.SwapFull), the memory is short under this share instead, when
+	// it is above Available: the memory available counts a file cache the machine reads again as soon as it gives it
+	// up, and it thrashes long before it runs out (Q756 B). 0: the swap changes nothing.
+	SwapFull float64
 	// Full: or at this PSI full avg10 of memory or more, every task waiting for memory that share of the last 10 s;
 	// 0: the PSI never counts.
 	Full float64
@@ -65,7 +70,10 @@ type Brake struct {
 	// Thaw and ThawFull: calm, the memory available is above Thaw of the machine's and the PSI full under ThawFull.
 	// After Calm of calm, the last frozen thaws; the one before after another Calm.
 	Thaw, ThawFull float64
-	Calm           time.Duration
+	// SwapThaw: calm while the swap is full, the memory available is above this share instead of Thaw, when it is
+	// higher.
+	SwapThaw float64
+	Calm     time.Duration
 	// Stop: a worker frozen for a growth outside the gates is interrupted once frozen this long, the memory short.
 	Stop time.Duration
 	// Window: a worker's growth is its memory now less its lowest over this; Growth: the least that counts.
@@ -81,17 +89,19 @@ type Brake struct {
 	Git func(cgroup string) bool
 }
 
-// DefaultBrake freezes under percent of the machine's memory available or at a PSI full avg10 of 20, two readings in
-// a row a second apart, and thaws above percent+5 and a PSI full under 5 after a minute of calm; percent 0: no brake.
+// DefaultBrake freezes under percent of the machine's memory available, under machine.SwapFullBrakeMemory while the
+// swap is full if percent is lower, or at a PSI full avg10 of 20, two readings in a row a second apart, and thaws 5
+// points above the threshold that froze and a PSI full under 5 after a minute of calm; percent 0: no brake.
 // A worker grows when its memory rose 256 MiB in a minute; one frozen for a growth outside the gates is interrupted
 // after 30 s; freezes come 10 s apart at least.
 func DefaultBrake(percent int) Brake {
 	if percent <= 0 {
 		return Brake{}
 	}
+	swap := max(percent, machine.SwapFullBrakeMemory)
 	return Brake{
-		Available: float64(percent) / 100, Full: 20, Readings: 2, Every: time.Second,
-		Thaw: float64(min(percent+5, 100)) / 100, ThawFull: 5, Calm: time.Minute,
+		Available: float64(percent) / 100, SwapFull: float64(swap) / 100, Full: 20, Readings: 2, Every: time.Second,
+		Thaw: float64(min(percent+5, 100)) / 100, SwapThaw: float64(min(swap+5, 100)) / 100, ThawFull: 5, Calm: time.Minute,
 		Stop: 30 * time.Second, Window: time.Minute, Growth: 256 << 20, Between: 10 * time.Second,
 	}
 }
@@ -104,10 +114,32 @@ func (b Brake) short(s machine.Snapshot) string {
 	if b.Full > 0 && s.Memory != nil && s.Memory.Full >= b.Full {
 		return fmt.Sprintf("tasks all waited for memory %.0f%% of the last 10 s", s.Memory.Full)
 	}
-	if b.Available > 0 && s.MemoryTotal > 0 && float64(s.MemoryAvailable) < b.Available*float64(s.MemoryTotal) {
-		return fmt.Sprintf("%s of memory available (%s)", percent(s.MemoryAvailable, s.MemoryTotal), wrap.Size(s.MemoryAvailable))
+	if at := b.available(s); at > 0 && s.MemoryTotal > 0 && float64(s.MemoryAvailable) < at*float64(s.MemoryTotal) {
+		why := fmt.Sprintf("%s of memory available (%s)", percent(s.MemoryAvailable, s.MemoryTotal), wrap.Size(s.MemoryAvailable))
+		if at > b.Available {
+			why += ", the swap full"
+		}
+		return why
 	}
 	return ""
+}
+
+// available is the share of the machine's memory available under which the memory of s is short: SwapFull while its
+// swap is full, when higher than Available.
+func (b Brake) available(s machine.Snapshot) float64 {
+	if s.SwapFull() {
+		return max(b.Available, b.SwapFull)
+	}
+	return b.Available
+}
+
+// thaw is the share of the machine's memory available above which s is calm: SwapThaw while its swap is full, when
+// higher than Thaw.
+func (b Brake) thaw(s machine.Snapshot) float64 {
+	if s.SwapFull() {
+		return max(b.Thaw, b.SwapThaw)
+	}
+	return b.Thaw
 }
 
 // calm says whether the machine s is calm enough for a frozen worker to thaw.
@@ -115,7 +147,7 @@ func (b Brake) calm(s machine.Snapshot) bool {
 	if s.Memory != nil && b.ThawFull > 0 && s.Memory.Full >= b.ThawFull {
 		return false
 	}
-	return s.MemoryTotal == 0 || float64(s.MemoryAvailable) >= b.Thaw*float64(s.MemoryTotal)
+	return s.MemoryTotal == 0 || float64(s.MemoryAvailable) >= b.thaw(s)*float64(s.MemoryTotal)
 }
 
 // percent writes part of whole as a person reads it: 6%.
@@ -370,8 +402,12 @@ func (h *Harness) brakeTake() {
 
 // waitWhy says why a task the brake b interrupted waits.
 func (b Brake) waitWhy() string {
-	return fmt.Sprintf("%sinterrupted, it resumes after %s of calm (%.0f%% of memory available or more)",
-		whyBrake, span(b.Calm), 100*b.Thaw)
+	swap := ""
+	if b.SwapThaw > b.Thaw {
+		swap = fmt.Sprintf(", %.0f%% with the swap full", 100*b.SwapThaw)
+	}
+	return fmt.Sprintf("%sinterrupted, it resumes after %s of calm (%.0f%% of memory available or more%s)",
+		whyBrake, span(b.Calm), 100*b.Thaw, swap)
 }
 
 // goosIs says whether Djinn runs on the system goos.
