@@ -4,6 +4,9 @@
 # status, comments), then the latest comment. It prints MERGED and exits once the merge request is merged, CLOSED
 # once it is closed without a merge. A failed look (no network, glab not logged in) prints once, then it tries again.
 #
+# A comment whose body holds the mark <!-- djinn:reply --> is Djinn's own answer, posted under the developer's login
+# too: neither counted nor shown as the latest, it wakes no one (Q862, as babysit-pr's watcher).
+#
 # It speaks only of the merge requests it is given, never of another open one: an azima's (a djinn/ branch) has its
 # own watcher, and a watcher that read them all spoke of a merge request it was not given (W15, as W8 for babysit-pr).
 #
@@ -36,7 +39,8 @@ say() {
 look_mr() {
 	curr_mr=$1
 	if ! view=$(glab mr view "$curr_mr" --comments --output json --jq '
-		[(.Discussions // [])[].notes[] | select(.system | not)] as $notes
+		[(.Discussions // [])[].notes[] | select(.system | not)
+		 | select((.body // "") | contains("<!-- djinn:reply -->") | not)] as $notes
 		| [.state, (.detailed_merge_status // "unknown"), (.head_pipeline.id // "" | tostring),
 		   ($notes | length | tostring),
 		   ($notes | sort_by(.created_at) | last
