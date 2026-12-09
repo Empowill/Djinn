@@ -301,6 +301,9 @@ func (h *Harness) tellAgain(ctx context.Context, t *planv1.Task, q *planv1.Quest
 	if n := q.GetAnswer().GetNote(); n != "" {
 		text += " Their note: " + n
 	}
+	if files := q.GetAnswer().GetFiles(); len(files) > 0 {
+		text += "\n" + strings.Join(files, "\n")
+	}
 	if role == planv1.TaskRole_TASK_ROLE_INVESTIGATOR {
 		text = fmt.Sprintf("The developer asked again to know more about %s.", q.GetCode())
 		if note != "" {

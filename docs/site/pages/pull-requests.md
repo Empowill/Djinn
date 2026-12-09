@@ -70,7 +70,11 @@ gets its task at once, even when the same report also carries comments: part of 
 request's target branch into its branch and resolves, never rebasing, one at a time per request. When a worker already
 runs on that branch, the resolution comes after it, and the azima's tasks not started yet wait for the resolution. The
 watcher says a conflict only once, until the request is mergeable again. The Djinn answers
-a reviewer's thread citing the commit that fixes it. On GitHub as on GitLab, it never resolves someone else's thread (a
+a reviewer's thread citing the commit that fixes it. Every comment Djinn posts on a request, the Djinn's or a worker's,
+an answer in a thread, a comment or a review, ends with a hidden mark: each worker is told at launch to sign so what it
+posts on a forge, whatever the tool. The watcher, on GitHub as on GitLab, reads the comments under your login, Djinn's
+too: a marked one is Djinn's own answer, and it says nothing of it, so an answer never wakes the Djinn as a new comment
+of yours. Your own comments, never marked, are said. On GitHub as on GitLab, it never resolves someone else's thread (a
 reviewer's, a review bot's): that is theirs to resolve, unless the project's skill lets it settle a review bot's
 threads. A thread that is its own to resolve, it resolves only once the request holds that commit: an auto-merge never
 takes a request whose threads are resolved but whose fixes are not there yet. Djinn's own skill, on its repository,

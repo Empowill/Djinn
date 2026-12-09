@@ -12,6 +12,7 @@ import {
 import { sendAnswer } from "./data/answer";
 import { message } from "./data/client";
 import { useClients, useStore } from "./data/djinn";
+import type { LeadFileInit } from "./attachments";
 import { t } from "./i18n";
 
 const QUESTIONS_CHANGES = [Change.QUESTION, Change.WISH];
@@ -51,10 +52,16 @@ export function useWrites(onToast: (text: string) => void) {
   // answer shows the question answered at once, before djinn has it; refused, it comes back in its place, and the
   // toast says why (sendAnswer).
   const answer = useCallback(
-    (wishId: string, id: string, choice: Choice, note: string) =>
+    (
+      wishId: string,
+      id: string,
+      choice: Choice,
+      note: string,
+      files?: LeadFileInit[],
+    ) =>
       act(
         wishId,
-        () => sendAnswer(store, wishId, id, choice, note),
+        () => sendAnswer(store, wishId, id, choice, note, files),
         QUESTIONS_CHANGES,
       ),
     [act, store],

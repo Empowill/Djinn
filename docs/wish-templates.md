@@ -134,7 +134,8 @@ latest comment, by a-reviewer: Could this name say what it holds?
 
 A job that fails but is allowed to counts as a warning. The merge status is GitLab's `detailed_merge_status`
 (`mergeable`, `ci_must_pass`, `not_approved`, `discussions_not_resolved`, `conflict`…); the comments leave out
-GitLab's system notes. It prints `MERGED: MR !12 is merged.` and exits on the merge, `CLOSED: …` on a close without
+GitLab's system notes and Djinn's own answers, which end with the mark `<!-- djinn:reply -->` (every worker is told
+to sign so what it posts on a forge). It prints `MERGED: MR !12 is merged.` and exits on the merge, `CLOSED: …` on a close without
 one. It only reads: no `glab` command of it writes to GitLab. Like babysit-pr, it is a POSIX shell script; copy the
 folder into your project to use it there, with the line in your `.agents/permissions.txtpb`.
 
