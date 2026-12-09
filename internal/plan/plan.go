@@ -1389,6 +1389,15 @@ func settled(ctx context.Context, settle Settle, tx *store.Tx, q *planv1.Questio
 	return settle(ctx, tx, q)
 }
 
+// MoveOptions are the options of a move asked without any: done (A), or not yet (B). A plan given without an option
+// goes under Done, and a yes or a no answers Done or Not yet.
+var MoveOptions = []string{"Done", "Not yet"}
+
+// defaultMove tells whether q is a move with the default options MoveOptions.
+func defaultMove(q *planv1.Question) bool {
+	return q.GetMove() && slices.Equal(q.GetOptions(), MoveOptions)
+}
+
 // maxCode is the last code a wish can give: the codes follow ^Q[0-9]{2,3}$.
 const maxCode = 999
 
@@ -1401,6 +1410,9 @@ func (q *Questions) Ask(
 		Context: m.GetContext(), Recommendation: req.Msg.GetRecommendation(), CreateTime: timestamppb.Now(),
 		Icon: req.Msg.GetIcon(), TaskId: req.Msg.GetTaskId(), Before: strings.TrimSpace(req.Msg.GetBefore()),
 		Move: req.Msg.GetMove(), Wait: req.Msg.GetWait(),
+	}
+	if question.GetMove() && len(question.GetOptions()) == 0 {
+		question.Options = slices.Clone(MoveOptions) // Decision Q888 B: the window shows them as choices.
 	}
 	if err := checkIcon(question.GetIcon()); err != nil {
 		return nil, err
@@ -1717,6 +1729,11 @@ func resolve(question *planv1.Question, choice planv1.Choice) (planv1.Choice, er
 		return choice, nil
 	}
 	letters := fmt.Sprintf("answer with a letter from a to %c", 'a'+n-1)
+	if defaultMove(question) && (choice == planv1.Choice_CHOICE_YES || choice == planv1.Choice_CHOICE_NO) {
+		return map[planv1.Choice]planv1.Choice{
+			planv1.Choice_CHOICE_YES: planv1.Choice_CHOICE_A, planv1.Choice_CHOICE_NO: planv1.Choice_CHOICE_B,
+		}[choice], nil
+	}
 	if choice == planv1.Choice_CHOICE_YES || choice == planv1.Choice_CHOICE_NO {
 		key, word := "answer.yes", "yes"
 		if choice == planv1.Choice_CHOICE_NO {

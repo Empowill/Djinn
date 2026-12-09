@@ -30,7 +30,8 @@ bottom:
 3. **Report:** with a report's title, when the question names one of the wish's reports: a click opens it in place.
 4. **The recommendation**: the option the Djinn recommends, and why. Read it first; it is often enough.
 5. **The options**, A to D, four at most, the recommended one marked **Recommended**. A question may have none: then it
-   asks for a yes, or for your answer in words. An option with a plan says on one line under it what it starts once
+   asks for a yes, or for your answer in words. A move asked without options shows two, **Done** and **Not yet**; a
+   task planned for it starts on Done. An option with a plan says on one line under it what it starts once
    picked, in its worker's colour: **Builds:**, **Iterates:** (with its round, as **round 1/3**) or **Investigates:**,
    the task's title, and the azima it belongs to. An option without that line leaves the tasks to the Djinn.
 6. **The note** and the gestures to answer.

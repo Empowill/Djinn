@@ -127,11 +127,11 @@ and why.
 
 **What it is told.** Every worker, whether it edits or only reads, first reads a short paragraph of its own: it works
 in Djinn, whose help lists the commands open to it, and every comment it posts on a forge, a pull or merge request, an
-issue or a review, ends with Djinn's hidden mark, whatever the tool it posts with. The mark is its to write: no
-wrapper adds it. Besides its prompt, a worker that edits is told the project's checks, to run them before it ends,
-to commit its work before it ends, in the repository's style, leaving nothing not committed, to put its scratch files in
-its scratch folder, never in your home folder, never to make a wish, a
-question or a task in your Djinn to try something, and to ask you only for a decision or a move only a person can
+issue or a review, ends with Djinn's visible signature, Posted by a Djinn minion, on its last line, whatever the
+tool it posts with. The signature is its to write: no wrapper adds it. Besides its prompt, a worker that edits is told
+the project's checks, to run them before it ends, to commit its work before it ends, in the repository's style, leaving
+nothing not committed, to put its scratch files in its scratch folder, never in your home folder, never to make a wish,
+a question or a task in your Djinn to try something, and to ask you only for a decision or a move only a person can
 make.
 
 **Refused calls.** A call its permissions refuse, with no one to approve it, never reaches the window: the Djinn hears

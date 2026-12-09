@@ -221,7 +221,7 @@ func leadRules(projects []*planv1.Project, home string, driven bool) string {
 		"merge or open a pull request, create a release, try something on a machine Djinn does not have, " +
 		installMoveRule(projects, home) +
 		") is asked as a question (`djinn question ask --move`, with what exactly to run or click, and why now), " +
-		"the moment it becomes due; never left in a note. A question is blocking when, without its answer, Djinn " +
+		"the moment it becomes due; never left in a note. " + MoveOptionsRule + " A question is blocking when, without its answer, Djinn " +
 		"cannot start some work: name that work as you ask (`--holds W12,T16`, planned tasks or azimas not started), " +
 		"or plan the task after it (`djinn task spawn --after Q64`); the work waits for the answer, the question is " +
 		"blocking meanwhile, and the answer or a withdrawal releases it. Otherwise it waits on `--before` or " +
