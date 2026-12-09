@@ -375,6 +375,7 @@ func (h *Harness) integratePass(ctx context.Context) {
 			sha     string
 			moves   []string
 			reviews []string
+			notes   []taskNote
 		}
 		var groups []*mergeGroup
 		groupIndex := make(map[string]int)
@@ -390,6 +391,7 @@ func (h *Harness) integratePass(ctx context.Context) {
 					sha:     m.sha,
 					moves:   slices.Clone(m.moves),
 					reviews: slices.Clone(m.reviews),
+					notes:   slices.Clone(m.notes),
 				})
 			} else {
 				g := groups[idx]
@@ -405,12 +407,14 @@ func (h *Harness) integratePass(ctx context.Context) {
 					}
 				}
 				g.reviews = append(g.reviews, m.reviews...)
+				g.notes = append(g.notes, m.notes...)
 			}
 		}
 		for _, g := range groups {
 			leadLine := leadMergeLine(strings.Join(g.codes, ", "), g.branch, g.sha, g.moves)
-			h.tellLeadDetail(ctx, planv1.LeadEventKind_LEAD_EVENT_KIND_MERGED, g.wishID, strings.Join(g.codes, ", "), leadLine,
-				strings.Join(g.reviews, "\n"))
+			h.tellLeadEvent(ctx, &planv1.LeadEvent{Kind: planv1.LeadEventKind_LEAD_EVENT_KIND_MERGED, WishId: g.wishID,
+				Code: strings.Join(g.codes, ", "), Text: leadLine, Detail: strings.Join(g.reviews, "\n"),
+				Note: mergedNote(g.codes, g.notes)})
 		}
 	}
 	for _, pass := range []struct {
@@ -446,7 +450,7 @@ type tested struct {
 }
 
 // mergedBatch is a batch committed to a branch in an integration pass, with what its review workers say of their
-// commit (reviewLine).
+// commit (reviewLine) and the final notes of the work workers whose end its merge line tells (mergedNotes).
 type mergedBatch struct {
 	wishID  string
 	branch  string
@@ -454,6 +458,43 @@ type mergedBatch struct {
 	sha     string
 	moves   []string
 	reviews []string
+	notes   []taskNote
+}
+
+// taskNote is the final note of the worker of the task code.
+type taskNote struct {
+	code, note string
+}
+
+// mergedNotes are the final notes of the work workers of settled, the tasks a merge commits the work of, whose end
+// only the merge line tells the lead: the note a work worker ends on goes with it, as with ENDED (tellDone), or the
+// lead never reads what it says to do after the merge (incident L147: replies to post after the push, lost).
+func (h *Harness) mergedNotes(ctx context.Context, settled []*planv1.Task) []taskNote {
+	var notes []taskNote
+	seen := map[string]bool{}
+	for _, t := range settled {
+		if seen[t.GetId()] || !tellsDone(t) || toldDoneAtEnd(t, true) {
+			continue
+		}
+		seen[t.GetId()] = true
+		if note := h.finalNote(ctx, t.GetId()); note != "" {
+			notes = append(notes, taskNote{code: t.GetCode(), note: note})
+		}
+	}
+	return notes
+}
+
+// mergedNote is the note of the merge line of the tasks codes: a final note alone when it is the one task's the line
+// names, each under its task's code otherwise.
+func mergedNote(codes []string, notes []taskNote) string {
+	if len(notes) == 1 && len(codes) == 1 && notes[0].code == codes[0] {
+		return notes[0].note
+	}
+	parts := make([]string, len(notes))
+	for i, n := range notes {
+		parts[i] = n.code + "'s final note:\n" + n.note
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 // taskBatchCodes returns the slice of codes for the tasks in batch.
@@ -561,6 +602,7 @@ func (h *Harness) integrateBatch(ctx context.Context, wish *planv1.Wish, project
 	for _, t := range settled {
 		h.dropWorktree(ctx, project, t)
 	}
+	notes := h.mergedNotes(ctx, settled)
 	var reviews []string
 	for _, t := range batch {
 		if t.GetReview() != nil {
@@ -583,6 +625,7 @@ func (h *Harness) integrateBatch(ctx context.Context, wish *planv1.Wish, project
 		sha:     in.GetSha(),
 		moves:   moves,
 		reviews: reviews,
+		notes:   notes,
 	}
 }
 
@@ -1926,11 +1969,15 @@ func (h *Harness) tellLead(ctx context.Context, kind planv1.LeadEventKind, wishI
 
 // tellLeadDetail is tellLead with what the lead reads whole under the line (LeadEvent.detail).
 func (h *Harness) tellLeadDetail(ctx context.Context, kind planv1.LeadEventKind, wishID, code, line, detail string) {
+	h.tellLeadEvent(ctx, &planv1.LeadEvent{Kind: kind, WishId: wishID, Code: code, Text: line, Detail: detail})
+}
+
+// tellLeadEvent hands e to the lead of its wish (toLeadEvent), djinn up stopping or not (tellLead).
+func (h *Harness) tellLeadEvent(ctx context.Context, e *planv1.LeadEvent) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	e := &planv1.LeadEvent{Kind: kind, WishId: wishID, Code: code, Text: line, Detail: detail}
 	if err := h.toLeadEvent(ctx, e); err != nil && !errors.Is(err, plan.ErrNoLead) {
-		logx.L().Error("tell the lead", "wish", wishID, "task", code, "kind", kind.String(), "err", err)
+		logx.L().Error("tell the lead", "wish", e.GetWishId(), "task", e.GetCode(), "kind", e.GetKind().String(), "err", err)
 	}
 }
 
