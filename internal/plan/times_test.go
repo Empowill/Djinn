@@ -12,6 +12,7 @@ import (
 	planv1 "github.com/empowill/djinn/gen/go/plan/v1"
 	"github.com/empowill/djinn/internal/plan"
 	"github.com/empowill/djinn/internal/store"
+	"github.com/empowill/djinn/locales"
 )
 
 func TestFillTimes(t *testing.T) {
@@ -108,84 +109,10 @@ func TestFillTimes(t *testing.T) {
 		}
 	})
 
-	t.Run("gate wait", func(t *testing.T) {
-		t.Parallel()
-		s, err := store.Open(t.Context(), "", plan.Entities()...)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		t0 := time.Date(2026, 10, 11, 10, 0, 0, 0, time.UTC)
-		tGateAsk := t0.Add(2 * time.Minute)
-		tGateTake := t0.Add(5 * time.Minute)
-		tEnd := t0.Add(15 * time.Minute)
-
-		task := &planv1.Task{
-			Id:             store.NewID(),
-			WishId:         "wish-1",
-			FirstStartTime: timestamppb.New(t0),
-			StartTime:      timestamppb.New(t0),
-			EndTime:        timestamppb.New(tEnd),
-			Status:         planv1.TaskStatus_TASK_STATUS_DONE,
-			Runs: []*planv1.TaskRun{
-				{
-					StartTime: timestamppb.New(t0),
-					EndTime:   timestamppb.New(tEnd),
-					Reason:    "done",
-				},
-			},
-		}
-
-		ev1 := &planv1.TaskEvent{
-			Id:         store.NewID(),
-			TaskId:     task.GetId(),
-			Seq:        1,
-			Kind:       planv1.TaskEventKind_TASK_EVENT_KIND_GATE,
-			Text:       "gate build: asked",
-			CreateTime: timestamppb.New(tGateAsk),
-		}
-		ev2 := &planv1.TaskEvent{
-			Id:         store.NewID(),
-			TaskId:     task.GetId(),
-			Seq:        2,
-			Kind:       planv1.TaskEventKind_TASK_EVENT_KIND_GATE,
-			Text:       "gate build: taken",
-			CreateTime: timestamppb.New(tGateTake),
-		}
-
-		if err := s.Tx(t.Context(), func(tx *store.Tx) error {
-			if err := tx.Journal("test", "test/put", task); err != nil {
-				return err
-			}
-			if err := tx.Put(task); err != nil {
-				return err
-			}
-			if err := tx.Journal("test", "test/put", ev1); err != nil {
-				return err
-			}
-			if err := tx.Put(ev1); err != nil {
-				return err
-			}
-			if err := tx.Journal("test", "test/put", ev2); err != nil {
-				return err
-			}
-			return tx.Put(ev2)
-		}); err != nil {
-			t.Fatal(err)
-		}
-
-		if err := plan.FillTimes(t.Context(), s, []*planv1.Task{task}, tEnd); err != nil {
-			t.Fatal(err)
-		}
-
-		// 15m total run - 3m gate wait = 12m running
-		if got := task.GetWaitingGate().AsDuration(); got != 3*time.Minute {
-			t.Errorf("waiting gate = %v, want 3m", got)
-		}
-		if got := task.GetRunning().AsDuration(); got != 12*time.Minute {
-			t.Errorf("running = %v, want 12m", got)
-		}
-	})
+	// The gate writes its notes in the developer's language: a wait counts in each one (W1736, PR #57, Greptile).
+	for _, lang := range locales.Languages() {
+		t.Run("gate wait in "+lang, func(t *testing.T) { gateWait(t, lang) })
+	}
 
 	t.Run("azima sums parts", func(t *testing.T) {
 		t.Parallel()
@@ -536,4 +463,84 @@ func TestGateWait(t *testing.T) {
 			t.Errorf("after the restart: waiting gates = %v and %v, want 2m and 7m", got, again)
 		}
 	})
+}
+
+// gateWait checks a task's gate events in lang count its wait.
+func gateWait(t *testing.T, lang string) {
+	t.Parallel()
+	s, err := store.Open(t.Context(), "", plan.Entities()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t0 := time.Date(2026, 10, 11, 10, 0, 0, 0, time.UTC)
+	tGateAsk := t0.Add(2 * time.Minute)
+	tGateTake := t0.Add(5 * time.Minute)
+	tEnd := t0.Add(15 * time.Minute)
+
+	task := &planv1.Task{
+		Id:             store.NewID(),
+		WishId:         "wish-1",
+		FirstStartTime: timestamppb.New(t0),
+		StartTime:      timestamppb.New(t0),
+		EndTime:        timestamppb.New(tEnd),
+		Status:         planv1.TaskStatus_TASK_STATUS_DONE,
+		Runs: []*planv1.TaskRun{
+			{
+				StartTime: timestamppb.New(t0),
+				EndTime:   timestamppb.New(tEnd),
+				Reason:    "done",
+			},
+		},
+	}
+
+	ev1 := &planv1.TaskEvent{
+		Id:         store.NewID(),
+		TaskId:     task.GetId(),
+		Seq:        1,
+		Kind:       planv1.TaskEventKind_TASK_EVENT_KIND_GATE,
+		Text:       "gate build: " + locales.T(lang, "gate.note_asked", nil),
+		CreateTime: timestamppb.New(tGateAsk),
+	}
+	ev2 := &planv1.TaskEvent{
+		Id:         store.NewID(),
+		TaskId:     task.GetId(),
+		Seq:        2,
+		Kind:       planv1.TaskEventKind_TASK_EVENT_KIND_GATE,
+		Text:       "gate build: " + locales.T(lang, "gate.note_taken", nil),
+		CreateTime: timestamppb.New(tGateTake),
+	}
+
+	if err := s.Tx(t.Context(), func(tx *store.Tx) error {
+		if err := tx.Journal("test", "test/put", task); err != nil {
+			return err
+		}
+		if err := tx.Put(task); err != nil {
+			return err
+		}
+		if err := tx.Journal("test", "test/put", ev1); err != nil {
+			return err
+		}
+		if err := tx.Put(ev1); err != nil {
+			return err
+		}
+		if err := tx.Journal("test", "test/put", ev2); err != nil {
+			return err
+		}
+		return tx.Put(ev2)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := plan.FillTimes(t.Context(), s, []*planv1.Task{task}, tEnd); err != nil {
+		t.Fatal(err)
+	}
+
+	// 15m total run - 3m gate wait = 12m running
+	if got := task.GetWaitingGate().AsDuration(); got != 3*time.Minute {
+		t.Errorf("waiting gate = %v, want 3m", got)
+	}
+	if got := task.GetRunning().AsDuration(); got != 12*time.Minute {
+		t.Errorf("running = %v, want 12m", got)
+	}
 }

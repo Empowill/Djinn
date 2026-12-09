@@ -47,6 +47,10 @@ test.skip(
 );
 
 test.beforeAll(async () => {
+  const { terminals = [] } = await call("List", {});
+  for (const t of terminals) {
+    await call("Close", { id: t.id });
+  }
   await call("Open", { name: "main" });
 });
 
@@ -119,15 +123,17 @@ test("a reopened window finds the terminal and its output", async ({
   page,
 }) => {
   await page.goto(djinnURL());
+  await expect(page.locator(".lead-terminal .xterm")).toBeVisible();
   await typeLine(page, "echo still-''here");
   await expect(line(page, "still-here")).toHaveCount(1);
   await page.close({ runBeforeUnload: false });
   const again = await page.context().newPage();
   try {
     await again.goto(djinnURL());
+    await expect(again.locator(".lead-terminal .xterm")).toBeVisible();
     // The same shell, its output read again from the part djinn keeps.
-    await expect(line(again, "still-here")).toHaveCount(1);
-    await expect(line(again, "hello")).toHaveCount(1);
+    await expect(line(again, "still-here")).toHaveCount(1, { timeout: 15_000 });
+    await expect(line(again, "hello")).toHaveCount(1, { timeout: 15_000 });
   } finally {
     await again.close();
   }

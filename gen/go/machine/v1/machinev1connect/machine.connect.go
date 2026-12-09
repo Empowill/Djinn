@@ -54,6 +54,8 @@ const (
 	GateServiceHistoryProcedure = "/machine.v1.GateService/History"
 	// GateServiceAdmitProcedure is the fully-qualified name of the GateService's Admit RPC.
 	GateServiceAdmitProcedure = "/machine.v1.GateService/Admit"
+	// GateServiceShareProcedure is the fully-qualified name of the GateService's Share RPC.
+	GateServiceShareProcedure = "/machine.v1.GateService/Share"
 	// CommandServiceListProcedure is the fully-qualified name of the CommandService's List RPC.
 	CommandServiceListProcedure = "/machine.v1.CommandService/List"
 	// CommandServiceRecordProcedure is the fully-qualified name of the CommandService's Record RPC.
@@ -216,6 +218,11 @@ type GateServiceClient interface {
 	// finds the shell that runs it among the agent's processes, and holds the admission, reading what it uses, until it
 	// ends: shared with the other commands, unless the command was measured heavy, which goes one at a time.
 	Admit(context.Context, *connect.Request[v1.GateServiceAdmitRequest]) (*connect.ServerStreamForClient[v1.GateServiceAdmitResponse], error)
+	// Share a gate held alone without giving it back (djinn gate share): the hold of the gate that the calling process
+	// runs under, by itself or one of its ancestors, becomes shared and keeps its place. The commands that share the
+	// gate pass at once; one that waits to hold it alone stays behind it until it is given back. Refused, failed
+	// precondition, when no hold of the gate alone runs the caller.
+	Share(context.Context, *connect.Request[v1.GateServiceShareRequest]) (*connect.Response[v1.GateServiceShareResponse], error)
 }
 
 // NewGateServiceClient constructs a client for the machine.v1.GateService service. By default, it
@@ -255,6 +262,12 @@ func NewGateServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(gateServiceMethods.ByName("Admit")),
 			connect.WithClientOptions(opts...),
 		),
+		share: connect.NewClient[v1.GateServiceShareRequest, v1.GateServiceShareResponse](
+			httpClient,
+			baseURL+GateServiceShareProcedure,
+			connect.WithSchema(gateServiceMethods.ByName("Share")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -264,6 +277,7 @@ type gateServiceClient struct {
 	list    *connect.Client[v1.GateServiceListRequest, v1.GateServiceListResponse]
 	history *connect.Client[v1.GateServiceHistoryRequest, v1.GateServiceHistoryResponse]
 	admit   *connect.Client[v1.GateServiceAdmitRequest, v1.GateServiceAdmitResponse]
+	share   *connect.Client[v1.GateServiceShareRequest, v1.GateServiceShareResponse]
 }
 
 // Hold calls machine.v1.GateService.Hold.
@@ -286,6 +300,11 @@ func (c *gateServiceClient) Admit(ctx context.Context, req *connect.Request[v1.G
 	return c.admit.CallServerStream(ctx, req)
 }
 
+// Share calls machine.v1.GateService.Share.
+func (c *gateServiceClient) Share(ctx context.Context, req *connect.Request[v1.GateServiceShareRequest]) (*connect.Response[v1.GateServiceShareResponse], error) {
+	return c.share.CallUnary(ctx, req)
+}
+
 // GateServiceHandler is an implementation of the machine.v1.GateService service.
 type GateServiceHandler interface {
 	// Take a gate, waiting as long as needed, and hold it until the call ends: the stream says why it waits, then
@@ -304,6 +323,11 @@ type GateServiceHandler interface {
 	// finds the shell that runs it among the agent's processes, and holds the admission, reading what it uses, until it
 	// ends: shared with the other commands, unless the command was measured heavy, which goes one at a time.
 	Admit(context.Context, *connect.Request[v1.GateServiceAdmitRequest], *connect.ServerStream[v1.GateServiceAdmitResponse]) error
+	// Share a gate held alone without giving it back (djinn gate share): the hold of the gate that the calling process
+	// runs under, by itself or one of its ancestors, becomes shared and keeps its place. The commands that share the
+	// gate pass at once; one that waits to hold it alone stays behind it until it is given back. Refused, failed
+	// precondition, when no hold of the gate alone runs the caller.
+	Share(context.Context, *connect.Request[v1.GateServiceShareRequest]) (*connect.Response[v1.GateServiceShareResponse], error)
 }
 
 // NewGateServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -339,6 +363,12 @@ func NewGateServiceHandler(svc GateServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(gateServiceMethods.ByName("Admit")),
 		connect.WithHandlerOptions(opts...),
 	)
+	gateServiceShareHandler := connect.NewUnaryHandler(
+		GateServiceShareProcedure,
+		svc.Share,
+		connect.WithSchema(gateServiceMethods.ByName("Share")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/machine.v1.GateService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case GateServiceHoldProcedure:
@@ -349,6 +379,8 @@ func NewGateServiceHandler(svc GateServiceHandler, opts ...connect.HandlerOption
 			gateServiceHistoryHandler.ServeHTTP(w, r)
 		case GateServiceAdmitProcedure:
 			gateServiceAdmitHandler.ServeHTTP(w, r)
+		case GateServiceShareProcedure:
+			gateServiceShareHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -372,6 +404,10 @@ func (UnimplementedGateServiceHandler) History(context.Context, *connect.Request
 
 func (UnimplementedGateServiceHandler) Admit(context.Context, *connect.Request[v1.GateServiceAdmitRequest], *connect.ServerStream[v1.GateServiceAdmitResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("machine.v1.GateService.Admit is not implemented"))
+}
+
+func (UnimplementedGateServiceHandler) Share(context.Context, *connect.Request[v1.GateServiceShareRequest]) (*connect.Response[v1.GateServiceShareResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("machine.v1.GateService.Share is not implemented"))
 }
 
 // CommandServiceClient is a client for the machine.v1.CommandService service.

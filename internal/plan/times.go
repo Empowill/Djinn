@@ -14,6 +14,7 @@ import (
 	planv1 "github.com/empowill/djinn/gen/go/plan/v1"
 	"github.com/empowill/djinn/internal/logx"
 	"github.com/empowill/djinn/internal/store"
+	"github.com/empowill/djinn/locales"
 )
 
 // FillTimes computes on the server and sets the durations on tasks:
@@ -410,14 +411,14 @@ func addGate(w *planv1.GateWait, ev *planv1.TaskEvent) bool {
 	if !ok || !strings.HasPrefix(ev.GetText(), "gate ") {
 		return false
 	}
-	switch action {
-	case "asked":
+	switch { // The gate writes its notes in the developer's language: each one counts (W1736, PR #57, Greptile).
+	case locales.Means(action, "gate.note_asked"):
 		if w.Asked == nil {
 			w.Asked = map[string]*timestamppb.Timestamp{}
 		}
 		w.Asked[name] = ev.GetCreateTime()
 		return true
-	case "taken":
+	case locales.Means(action, "gate.note_taken"):
 		asked, ok := w.GetAsked()[name]
 		if !ok {
 			return false

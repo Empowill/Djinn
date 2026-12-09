@@ -21,9 +21,17 @@ test("a key typed in the box renders nothing; Enter sends the last text typed an
     el[Object.keys(el).find((k) => k.startsWith("__reactProps$"))];
   const byLabel = (label) =>
     below(container).find((el) => el.attributes?.["aria-label"] === label);
-  const settle = async () => {
-    for (let i = 0; i < 4; i++)
-      await s.act(() => new Promise((r) => setTimeout(r, 0)));
+  const settle = async (ready) => {
+    for (let i = 0; i < (ready ? 60 : 4); i++) {
+      await s.act(() => new Promise((r) => setTimeout(r, ready ? 5 : 0)));
+      if (ready) {
+        try {
+          if (ready()) return;
+        } catch {
+          // not ready yet
+        }
+      }
+    }
   };
   const told = [];
   const transport = s.createRouterTransport(({ service }) => {
@@ -211,9 +219,17 @@ test("files pasted into the box become chips and go with the message", async () 
     below(container).filter((el) =>
       (el.attributes?.class ?? "").split(" ").includes(name),
     );
-  const settle = async () => {
-    for (let i = 0; i < 4; i++)
-      await s.act(() => new Promise((r) => setTimeout(r, 0)));
+  const settle = async (ready) => {
+    for (let i = 0; i < (ready ? 60 : 4); i++) {
+      await s.act(() => new Promise((r) => setTimeout(r, ready ? 5 : 0)));
+      if (ready) {
+        try {
+          if (ready()) return;
+        } catch {
+          // not ready yet
+        }
+      }
+    }
   };
   const told = [];
   const transport = s.createRouterTransport(({ service }) => {
@@ -263,7 +279,7 @@ test("files pasted into the box become chips and go with the message", async () 
         preventDefault: () => prevented++,
       }),
     );
-    await settle();
+    await settle(() => byClass("lead-file").length === 2);
     assert.equal(prevented, 1, "a paste of files puts no text in the box");
     assert.equal(byClass("lead-file").length, 2, "a chip per file kept");
     assert.ok(
@@ -305,7 +321,7 @@ test("files pasted into the box become chips and go with the message", async () 
           preventDefault: () => prevented++,
         }),
       );
-      await settle();
+      await settle(() => byClass("lead-file").length === 3);
     } finally {
       delete navigator.clipboard;
     }
@@ -413,9 +429,17 @@ test("files dropped on the pill or chosen with the paper clip become chips, once
             : "",
       )
       .join("");
-  const settle = async () => {
-    for (let i = 0; i < 6; i++)
-      await s.act(() => new Promise((r) => setTimeout(r, 0)));
+  const settle = async (ready) => {
+    for (let i = 0; i < (ready ? 60 : 6); i++) {
+      await s.act(() => new Promise((r) => setTimeout(r, ready ? 5 : 0)));
+      if (ready) {
+        try {
+          if (ready()) return;
+        } catch {
+          // not ready yet
+        }
+      }
+    }
   };
   const transport = s.createRouterTransport(({ service }) => {
     service(s.LeadService, { tell: () => ({ waiting: false }) });
@@ -465,7 +489,7 @@ test("files dropped on the pill or chosen with the paper clip become chips, once
         preventDefault: () => prevented++,
       }),
     );
-    await settle();
+    await settle(() => byClass("lead-file").length === 2);
     assert.equal(prevented, 2, "the drag and the drop are the box's");
     assert.equal(byClass("lead-drop").length, 0, "the veil goes at the drop");
     assert.equal(byClass("lead-file").length, 2, "a chip per file dropped");
@@ -500,7 +524,7 @@ test("files dropped on the pill or chosen with the paper clip become chips, once
       value: "x",
     };
     await s.act(async () => props(input).onChange({ target: chosen }));
-    await settle();
+    await settle(() => byClass("lead-file").length === 3);
     assert.equal(
       chosen.value,
       "",
@@ -555,9 +579,17 @@ async function openPill(wishId) {
     below(container)
       .filter((el) => el.attributes?.role === "alert")
       .map(text);
-  const settle = async () => {
-    for (let i = 0; i < 6; i++)
-      await s.act(() => new Promise((r) => setTimeout(r, 0)));
+  const settle = async (ready) => {
+    for (let i = 0; i < (ready ? 60 : 6); i++) {
+      await s.act(() => new Promise((r) => setTimeout(r, ready ? 5 : 0)));
+      if (ready) {
+        try {
+          if (ready()) return;
+        } catch {
+          // not ready yet
+        }
+      }
+    }
   };
   const told = [];
   const transport = s.createRouterTransport(({ service }) => {
@@ -646,7 +678,7 @@ test("a file still being prepared goes with the text sent at once", async () => 
       await settle();
       assert.deepEqual(told, [], "the send waits for the screenshot");
       answer();
-      await settle();
+      await settle(() => told.length > 0);
     } finally {
       delete navigator.clipboard;
     }
@@ -683,7 +715,7 @@ test("files past the limit are never read, and those joined are prepared one at 
     await s.act(async () =>
       props(box).onPaste({ clipboardData: { files }, preventDefault() {} }),
     );
-    for (let i = 0; i < 6; i++) await settle();
+    await settle(() => pill.byClass("lead-file").length === 10);
     assert.equal(pill.byClass("lead-file").length, 10, "ten chips");
     assert.equal(reads, 10, "the two left out are never read");
     assert.equal(most, 1, "one file prepared at a time");

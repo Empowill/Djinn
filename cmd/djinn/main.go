@@ -47,6 +47,8 @@ var handwritten = map[string]func(args []string) int{
 	},
 	// `djinn gate run` runs a command here, under a gate the server grants.
 	"gate run": func(args []string) int { return runGate(args, os.Stdin, os.Stdout, os.Stderr) },
+	// `djinn gate share` shares the gate djinn gate run holds alone for the caller, keeping its place.
+	"gate share": func(args []string) int { return runGateShare(args, os.Stdout, os.Stderr) },
 	// `djinn gate hook` admits a worker's Bash commands: Claude runs it as its PreToolUse hook.
 	"gate hook": func([]string) int { return runGateHook(os.Stdin, os.Stdout, os.Stderr) },
 	// `djinn gate wrap` runs docker or a heavy command of a worker in its place: the wrappers first on its path.
