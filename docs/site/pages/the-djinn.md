@@ -250,7 +250,9 @@ template. See [Skills and templates](#skills-and-templates).
   that ends, a watcher that speaks.
 - **It reads each event whole.** Task and question codes count within a wish, so two wishes can each have a W74:
   every event names its wish beside its code. A task's final note and the note of your answer come whole with their
-  event, a very long note up to a screen or two, with the command that prints the rest. To read one question and its
+  event, a very long note up to a screen or two, with the command that prints the rest. A task whose work Djinn merges
+  ends with its merge: the merge event carries its final note, each under its task's code when several merge at once,
+  so what a worker says to do once its work is pushed reaches the Djinn. To read one question and its
   answer, or the last words of a task that still runs, the Djinn has a command that prints only them, at once.
 
 ## Common mistakes
