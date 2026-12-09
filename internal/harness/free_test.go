@@ -376,8 +376,10 @@ func TestFreeAzimaValidated(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, bare, "objects/info/alternates", filepath.ToSlash(filepath.Join(e.repo, ".git", "objects"))+"\n")
-	appendFile(t, filepath.Join(e.repo, ".git", "config"), "[remote \"origin\"]\n\turl = "+filepath.ToSlash(bare)+
-		"\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n")
+	// Quoted and escaped: a temporary folder may hold a quote or a backslash.
+	url := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(filepath.ToSlash(bare))
+	appendFile(t, filepath.Join(e.repo, ".git", "config"), "[remote \"origin\"]\n\turl = \""+url+
+		"\"\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n")
 	merged := e.azima(t, "T1", func(a *planv1.Task) {
 		a.Azima.Merged = &planv1.AzimaMerged{Time: timestamppb.New(e.clock.now()), MainBranch: "main"}
 	})
