@@ -6472,7 +6472,8 @@ func (x *LeadBatch) GetOverflow() bool {
 // and never reads nor stores a token. Kept in settings.json of Djinn's data folder: never a secret, never shared.
 // Every worker of the agent runs on one of its sign-ins, in the developer's order of priority (djinn lead order): the
 // first neither paused, limited nor known out of quota, and the one it ran on before while that one may. A limit of
-// the whole account that a worker hits moves its task at once to another sign-in free.
+// the whole account that a worker hits moves its task at once to another sign-in free. What Djinn sees of it while it
+// runs (its limits, signed out) is not here but in AccountUsage, never stored.
 type Account struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// How the commands name it: lowercase letters, digits and dashes, such as work.
@@ -6595,9 +6596,10 @@ type AccountUsage struct {
 	UnlimitedDetected bool `protobuf:"varint,13,opt,name=unlimited_detected,json=unlimitedDetected,proto3" json:"unlimited_detected,omitempty"`
 	// The developer's override of the detection (djinn lead unlimited); unset or auto: the detection decides.
 	UnlimitedSetting UnlimitedSetting `protobuf:"varint,14,opt,name=unlimited_setting,json=unlimitedSetting,proto3,enum=plan.v1.UnlimitedSetting" json:"unlimited_setting,omitempty"`
-	// Since when it is signed out: a session there failed to sign in and its agent's status confirmed it signed out.
-	// No worker nor the lead starts there until Djinn finds it signed in again (it checks every 5 minutes); unset
-	// while it is not.
+	// Since when it is signed out: a session there failed to sign in, or the usage probe found it so, and its agent's
+	// status confirmed it signed out. No worker nor the lead starts there until Djinn finds it signed in again (it checks
+	// every 5 minutes, wherever it was signed in again); unset while it is not. Held in memory, never stored: a restart
+	// forgets it, and the probe or the next session there finds it again.
 	SignedOutTime *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=signed_out_time,json=signedOutTime,proto3" json:"signed_out_time,omitempty"`
 	// When Djinn last checked, while it is signed out, whether it signed in again; unset before the first check again.
 	CheckedTime *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=checked_time,json=checkedTime,proto3" json:"checked_time,omitempty"`
@@ -20318,7 +20320,8 @@ type LeadServiceGetResponse struct {
 	// first free sign-in of its agent in the order of the accounts.
 	Pinned bool `protobuf:"varint,12,opt,name=pinned,proto3" json:"pinned,omitempty"`
 	// The sign-ins Djinn set aside as signed out (AccountUsage.signed_out_time), driven lead or not: the window shows
-	// a line for each in its attention bar, with the command that signs it in again, until it signs in.
+	// a line for each in its attention bar, whatever page is open, with the command that signs it in again, until it
+	// signs in. Only those: the whole usage (LeadService.Accounts) changes at each worker's turn, these seldom.
 	SignedOut     []*AccountUsage `protobuf:"bytes,13,rep,name=signed_out,json=signedOut,proto3" json:"signed_out,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
