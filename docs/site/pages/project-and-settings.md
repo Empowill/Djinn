@@ -247,7 +247,9 @@ setting changed only show in the journal.
 Djinn fetches only what its work needs, and shares each fetch: a branch the watch, the merge of main or a worker's start
 fetched lately is not fetched again by another, and two of them asking at once share one fetch. Main comes with its tags
 in one fetch, and the branches of a wish's azimas that are due come together, one fetch for the lot; when that fetch
-fails, a branch the remote no longer holds say, each is fetched alone, as before.
+fails, a branch the remote no longer holds say, each is fetched alone, as before. Each fetch of main also brings your
+local main up to the remote's when a fast-forward can: see
+[Your main follows the remote's](#integration-branch-your-main-follows-the-remote-s).
 
 The pace follows your presence, never the hour of the day. Once you have touched nothing in Djinn for fifteen minutes
 (a key, a click or a scroll in the window, a command you type) and no worker runs, Djinn is idle: the watch looks
