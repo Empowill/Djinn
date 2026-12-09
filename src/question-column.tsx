@@ -37,6 +37,7 @@ import { sleepTexts } from "./data/format";
 import type { ReadState } from "./data/store";
 import { useEyeBlocking } from "./djinn-eye";
 import { QuestionsEmpty } from "./empty-art";
+import type { LeadFileInit } from "./attachments";
 import { t } from "./i18n";
 import { ReadingLine } from "./reading-line";
 import {
@@ -174,6 +175,7 @@ export function QuestionColumn({
     choice: Choice,
     note: string,
     question?: Question,
+    files?: LeadFileInit[],
   ) => Promise<void>;
   onEnlighten?: (note: string, question?: Question) => Promise<void>;
   onMove?: (question: Question) => void;

@@ -237,6 +237,106 @@ func (h *Harness) catchUp(ctx context.Context, wish *planv1.Wish, repo, branch s
 	return why
 }
 
+// Following main (W1635, 09/12/2026, L152): each fetch of main by Djinn moved only the remote's branch, origin/main;
+// the developer's local main, and their checkout of it, stayed behind until they pulled it themselves, unless a wish
+// lands its work in main (catchUp). Now a fetch of main brings the local main up to the remote's when it is behind it,
+// a fast-forward with pullBranch's guards: a checkout of it with changes not committed, or a local commit the remote
+// lacks, leaves it as it is, the refusal logged only, the lead not told. A main a wish lands its work in is left to
+// that wish's integration, which catches it up before it merges (catchUp): never moved under it.
+
+// followMain brings the local main of repo up to ref, the remote's branch fetchMain has just fetched, when ref is the
+// reference branch of a project in repo, the local branch exists and has ref for upstream, and no wish lands its work
+// in it (landsInMain). A refusal is logged once until its reason changes.
+func (h *Harness) followMain(ctx context.Context, repo, ref string) {
+	if ctx.Err() != nil {
+		return
+	}
+	main := h.mainOfRef(ctx, repo, ref)
+	if main == "" || commitOf(ctx, repo, "refs/heads/"+main) == "" {
+		return
+	}
+	// Its own upstream, not pushTarget's: without one, pushTarget falls back to origin, and a main the developer
+	// keeps apart from any remote would move (PR #68).
+	c := readRemotes(ctx, repo)
+	if remote := c.remote[main]; remote == "" || remote == "." ||
+		"refs/remotes/"+remote+"/"+strings.TrimPrefix(c.merge[main], "refs/heads/") != ref {
+		return // No upstream, or another branch: ref is no remote's main for it.
+	}
+	if h.landsInMain(ctx, repo, main) {
+		return
+	}
+	p, _ := pullBranch(ctx, repo, main, false, nil)
+	h.mu.Lock()
+	told := h.mainLeft[repo] == p.why
+	h.mainLeft[repo] = p.why
+	h.mu.Unlock()
+	if p.why != "" && !told {
+		logx.L().Info("main left behind the remote's", "repo", repo, "branch", main, "why", p.why)
+	}
+}
+
+// mainOfRef is the local main of repo whose remote branch is ref, as mainRef names it for a project of the repository
+// from its main_branch setting; "" when ref is no project's reference branch there.
+func (h *Harness) mainOfRef(ctx context.Context, repo, ref string) string {
+	projects, err := store.List[*planv1.Project](ctx, h.store, nil)
+	if err != nil {
+		return ""
+	}
+	for _, p := range projects {
+		if !p.GetGit() || p.GetDirectory() != repo {
+			continue
+		}
+		settings, err := plan.LoadSettings(h.home, p)
+		if err != nil {
+			continue
+		}
+		if main, mref, err := mainRef(ctx, repo, settings.MainBranch); err == nil && mref == ref {
+			return main
+		}
+	}
+	return ""
+}
+
+// landsInMain tells whether a wish, active or paused, lands its work in main, a branch of repo: the integration
+// branch it records for a project in the same repository as repo, its common git folder, since projects in two
+// folders of one repository share its branches (PR #68). Its integration catches main up before it merges (catchUp).
+func (h *Harness) landsInMain(ctx context.Context, repo, main string) bool {
+	projects, err := store.List[*planv1.Project](ctx, h.store, nil)
+	if err != nil {
+		return true // Unknown: main is left alone.
+	}
+	wishes, err := store.List[*planv1.Wish](ctx, h.store, nil)
+	if err != nil {
+		return true
+	}
+	common, _, err := repoPlace(ctx, repo)
+	if err != nil {
+		return true
+	}
+	for _, p := range projects {
+		if !p.GetGit() {
+			continue
+		}
+		lands := slices.ContainsFunc(wishes, func(w *planv1.Wish) bool {
+			state := w.GetState()
+			return (state == planv1.WishState_WISH_STATE_ACTIVE || state == planv1.WishState_WISH_STATE_PAUSED) &&
+				slices.Contains(w.GetProjectIds(), p.GetId()) &&
+				strings.EqualFold(plan.IntegrationBranchOf(w, p.GetId()), main)
+		})
+		if !lands {
+			continue
+		}
+		if p.GetDirectory() == repo {
+			return true
+		}
+		// A folder gone or no longer a repository shares nothing.
+		if theirs, _, err := repoPlace(ctx, p.GetDirectory()); err == nil && samePath(theirs, common) {
+			return true
+		}
+	}
+	return false
+}
+
 // Pull brings the branches of project's syncs that are behind their remote up to it, each fetched first (pullBranch):
 // only branch when it is named, a refusal then an error; else every sync, each refusal said in its pull. A branch work
 // merges into is refused, as one that diverged or whose checkout holds changes; the lead of its wish is not told: the

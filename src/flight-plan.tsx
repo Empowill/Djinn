@@ -39,6 +39,7 @@ import {
 import { fixerOf, noLead, watcherRuns } from "./data/format";
 import { litIfrits } from "./data/ifrit";
 import { DecisionLog } from "./decision-log";
+import type { LeadFileInit } from "./attachments";
 import { t } from "./i18n";
 import { Inbox } from "./inbox";
 import { LeadMessage } from "./lead-message";
@@ -585,8 +586,8 @@ export function FlightPlan({
   );
 
   const handleQuestionAnswer = useCallback(
-    (choice: Choice, note: string, q?: Question) => {
-      if (q) return answer(q.wishId, q.id, choice, note);
+    (choice: Choice, note: string, q?: Question, files?: LeadFileInit[]) => {
+      if (q) return answer(q.wishId, q.id, choice, note, files);
       return Promise.resolve();
     },
     [answer],

@@ -351,12 +351,14 @@ func ChosenPlan(q *planv1.Question) *planv1.PlannedTask {
 }
 
 // WhyLeadLaunches says why the plan p of q's answer is left to the lead rather than launched with the answer: the answer
-// has a note, or the plan comes after tasks or blocks some. "" when Djinn launches it at once. The note of an answer a
-// send of comments gave only cites the send: its comments go in the plan's prompt (W13).
+// has a note or files, which count as one, or the plan comes after tasks or blocks some. "" when Djinn launches it at
+// once. The note of an answer a send of comments gave only cites the send: its comments go in the plan's prompt (W13).
 func WhyLeadLaunches(q *planv1.Question, p *planv1.PlannedTask) string {
 	switch {
 	case strings.TrimSpace(q.GetAnswer().GetNote()) != "" && q.GetAnswer().GetSendId() == "":
 		return "the answer has a note"
+	case len(q.GetAnswer().GetFiles()) > 0:
+		return "the answer has files"
 	case len(p.GetAfter()) > 0 && len(p.GetBlocks()) > 0:
 		return "it comes after tasks and blocks others"
 	case len(p.GetAfter()) > 0:
@@ -428,6 +430,9 @@ func RevisionDetail(ctx context.Context, r store.Reader, q *planv1.Question) (st
 	var b strings.Builder
 	fmt.Fprintf(&b, "Question: %s\n", clipRunes(oneLine(q.GetText()), briefLineMax))
 	fmt.Fprintf(&b, "Answer: %s.%s\n", quotedChoice(q), noteInFull(q.GetAnswer().GetNote()))
+	for _, line := range q.GetAnswer().GetFiles() {
+		b.WriteString(line + "\n")
+	}
 	var traits []string
 	if k := p.GetKind(); k != planv1.TaskKind_TASK_KIND_UNSPECIFIED && k != planv1.TaskKind_TASK_KIND_WORK {
 		traits = append(traits, strings.ToLower(strings.TrimPrefix(k.String(), "TASK_KIND_")))

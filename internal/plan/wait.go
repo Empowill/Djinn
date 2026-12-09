@@ -91,9 +91,14 @@ func askedBy(ctx context.Context, tx store.Reader, task *planv1.Task, question *
 }
 
 // DecisionPrompt is what continues, or is sent to, the worker that asked q, once q is answered, such as "Decision Q51:
-// Keep the cache (B) - the note. Go on with your task." for option B with a note.
+// Keep the cache (B) - the note. Go on with your task." for option B with a note. The files handed with the answer
+// follow, one line "Files: <path> (<type>, <size>)" each (Answer.files), for the worker to read.
 func DecisionPrompt(q *planv1.Question) string {
-	return decisionLine(q) + ". Go on with your task."
+	text := decisionLine(q) + ". Go on with your task."
+	if files := q.GetAnswer().GetFiles(); len(files) > 0 {
+		text += "\n\nThe answer hands you these files: read them before you go on.\n" + strings.Join(files, "\n")
+	}
+	return text
 }
 
 // decisionLine is the decision q took, as a worker reads it: "Decision Q51: Keep the cache (B) - the note".

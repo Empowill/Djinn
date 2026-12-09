@@ -119,6 +119,23 @@ func TestLaunchPlan(t *testing.T) {
 		}
 	})
 
+	// An answer that hands a file counts as one with a note (W1570): nothing launches, even in one click on Build.
+	t.Run("files", func(t *testing.T) {
+		t.Parallel()
+		p := newPlanEnv(t)
+		q := p.ask(t, "option: A\ntitle: Light the olive lamp\nprovider: fake\n\ntext lit")
+		q.Answer = &planv1.Answer{Choice: planv1.Choice_CHOICE_A, Actor: planv1.Closer_CLOSER_DEVELOPER,
+			Files: []string{"Files: /data/wishes/w/files/2026-12-08-153930-shot.png (image/png, 8 B)"}}
+		did, _ := p.h.answerPlan(t.Context(), q)
+		if tasks := p.tasks(t); len(tasks) != 0 {
+			t.Fatalf("an answer with a file launched %v", tasks)
+		}
+		if want := "Its plan waits for you, as the answer has files: djinn question launch " + q.GetCode() +
+			" launches it"; did != want {
+			t.Errorf("did %q, want %q", did, want)
+		}
+	})
+
 	t.Run("note", func(t *testing.T) {
 		t.Parallel()
 		p := newPlanEnv(t)

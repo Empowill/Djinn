@@ -11505,7 +11505,11 @@ type Answer struct {
 	// The send of a tilasm's comments that gave this answer, by identifier (TilasmSend.id): the developer commented the
 	// tilasm the question links, then launched it. Its note cites the send, and its plan launches as an answer without
 	// a note does, the comments in its prompt. Empty for any other answer.
-	SendId        string `protobuf:"bytes,6,opt,name=send_id,json=sendId,proto3" json:"send_id,omitempty"`
+	SendId string `protobuf:"bytes,6,opt,name=send_id,json=sendId,proto3" json:"send_id,omitempty"`
+	// The files handed with the answer (QuestionServiceAnswerRequest.files), a line each as a message to the lead names
+	// them: "Files: <path> (<type>, <size>)". An answer with a file is one with a note: its option's plan is the lead's
+	// to launch, never launched with the answer.
+	Files         []string `protobuf:"bytes,7,rep,name=files,proto3" json:"files,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -11580,6 +11584,13 @@ func (x *Answer) GetSendId() string {
 		return x.SendId
 	}
 	return ""
+}
+
+func (x *Answer) GetFiles() []string {
+	if x != nil {
+		return x.Files
+	}
+	return nil
 }
 
 // The withdrawal of an open question: closed without an answer, not a decision.
@@ -12506,7 +12517,13 @@ type QuestionServiceAnswerRequest struct {
 	// DJINN_LEAD), CLOSER_UNSPECIFIED with task_id for a worker.
 	By Closer `protobuf:"varint,6,opt,name=by,proto3,enum=plan.v1.Closer" json:"by,omitempty"`
 	// Marker of the lead whose terminal answers; by default $DJINN_LEAD, which Djinn sets in the lead's terminal.
-	Lead          string `protobuf:"bytes,7,opt,name=lead,proto3" json:"lead,omitempty"`
+	Lead string `protobuf:"bytes,7,opt,name=lead,proto3" json:"lead,omitempty"`
+	// Files handed with the answer, a screenshot or a log, up to 10 of 20 MB each, as with a message to the lead
+	// (LeadServiceTellRequest.files): each is kept in the wish's folder with a block of kind "file", and the answer
+	// names it in a line "Files: <path> (<type>, <size>)" that the lead reads under the answer's line. A file counts as
+	// a note: the chosen option's plan goes to the lead, it does not launch with the answer. Give a file's path,
+	// repeated for more.
+	Files         []*LeadFile `protobuf:"bytes,8,rep,name=files,proto3" json:"files,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -12588,6 +12605,13 @@ func (x *QuestionServiceAnswerRequest) GetLead() string {
 		return x.Lead
 	}
 	return ""
+}
+
+func (x *QuestionServiceAnswerRequest) GetFiles() []*LeadFile {
+	if x != nil {
+		return x.Files
+	}
+	return nil
 }
 
 type QuestionServiceAnswerResponse struct {
@@ -20681,7 +20705,8 @@ type LeadServiceTellRequest struct {
 	// Files handed to the lead with the text, a screenshot or a log, up to 10 of 20 MB each: each is kept in the wish's
 	// folder of Djinn's data folder (wishes/<wish>/files, lead/files without a wish), with a block of kind "file" on the
 	// wish, and the text ends with a line "Files: <path> (<type>, <size>)" for each, which the lead opens with its own
-	// file tool. Give a file's path, repeated for more.
+	// file tool. A file whose content the wish holds already is not kept twice: its line names the one kept. Give a
+	// file's path, repeated for more.
 	Files         []*LeadFile `protobuf:"bytes,3,rep,name=files,proto3" json:"files,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -20738,7 +20763,8 @@ func (x *LeadServiceTellRequest) GetFiles() []*LeadFile {
 	return nil
 }
 
-// A file given to the lead with a message (LeadServiceTellRequest.files).
+// A file given to the lead with a message (LeadServiceTellRequest.files) or with an answer
+// (QuestionServiceAnswerRequest.files).
 type LeadFile struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Its name, as pasted: Djinn keeps it, made safe, after the time it came.
@@ -20746,7 +20772,14 @@ type LeadFile struct {
 	// Its media type, image/png for a screenshot; empty: Djinn tells it from the name or the bytes.
 	Type string `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
 	// Its bytes, at most 20 MB.
-	Data          []byte `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
+	Data []byte `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
+	// For an image larger than agents read it, the same image made smaller for them, a PNG of at most 1568 pixels on
+	// its longer side: Djinn keeps it beside the original, as <name>-agent.png, linked to it in the folder's index, and
+	// the line that names the file cites it. Empty: the agents read the original.
+	Agent []byte `protobuf:"bytes,4,opt,name=agent,proto3" json:"agent,omitempty"`
+	// The image's width and height in pixels, as the window read them; 0 when it is no image or they are unknown.
+	Width         int32 `protobuf:"varint,5,opt,name=width,proto3" json:"width,omitempty"`
+	Height        int32 `protobuf:"varint,6,opt,name=height,proto3" json:"height,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -20802,6 +20835,27 @@ func (x *LeadFile) GetData() []byte {
 	return nil
 }
 
+func (x *LeadFile) GetAgent() []byte {
+	if x != nil {
+		return x.Agent
+	}
+	return nil
+}
+
+func (x *LeadFile) GetWidth() int32 {
+	if x != nil {
+		return x.Width
+	}
+	return 0
+}
+
+func (x *LeadFile) GetHeight() int32 {
+	if x != nil {
+		return x.Height
+	}
+	return 0
+}
+
 type LeadServiceTellResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The text waits in the lead's terminal: something is being typed there, or a choice is on screen. It goes once
@@ -20848,6 +20902,106 @@ func (x *LeadServiceTellResponse) GetWaiting() bool {
 	return false
 }
 
+type LeadServiceDescribeRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The file's path, as the line "Files: <path>" of the message names it: the original or the image made smaller for
+	// agents.
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// What the file shows, in one line: what an agent that cannot open it needs to act.
+	Text          string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LeadServiceDescribeRequest) Reset() {
+	*x = LeadServiceDescribeRequest{}
+	mi := &file_plan_v1_plan_proto_msgTypes[220]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LeadServiceDescribeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LeadServiceDescribeRequest) ProtoMessage() {}
+
+func (x *LeadServiceDescribeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_plan_v1_plan_proto_msgTypes[220]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LeadServiceDescribeRequest.ProtoReflect.Descriptor instead.
+func (*LeadServiceDescribeRequest) Descriptor() ([]byte, []int) {
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{220}
+}
+
+func (x *LeadServiceDescribeRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *LeadServiceDescribeRequest) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+type LeadServiceDescribeResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The file's block, with its description; none for a file handed about no wish, which has no block.
+	Block         *Block `protobuf:"bytes,1,opt,name=block,proto3" json:"block,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LeadServiceDescribeResponse) Reset() {
+	*x = LeadServiceDescribeResponse{}
+	mi := &file_plan_v1_plan_proto_msgTypes[221]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LeadServiceDescribeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LeadServiceDescribeResponse) ProtoMessage() {}
+
+func (x *LeadServiceDescribeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_plan_v1_plan_proto_msgTypes[221]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LeadServiceDescribeResponse.ProtoReflect.Descriptor instead.
+func (*LeadServiceDescribeResponse) Descriptor() ([]byte, []int) {
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{221}
+}
+
+func (x *LeadServiceDescribeResponse) GetBlock() *Block {
+	if x != nil {
+		return x.Block
+	}
+	return nil
+}
+
 type LeadServiceSayRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The wish the reply or decision is about.
@@ -20862,7 +21016,7 @@ type LeadServiceSayRequest struct {
 
 func (x *LeadServiceSayRequest) Reset() {
 	*x = LeadServiceSayRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[220]
+	mi := &file_plan_v1_plan_proto_msgTypes[222]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20874,7 +21028,7 @@ func (x *LeadServiceSayRequest) String() string {
 func (*LeadServiceSayRequest) ProtoMessage() {}
 
 func (x *LeadServiceSayRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[220]
+	mi := &file_plan_v1_plan_proto_msgTypes[222]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20887,7 +21041,7 @@ func (x *LeadServiceSayRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceSayRequest.ProtoReflect.Descriptor instead.
 func (*LeadServiceSayRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{220}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{222}
 }
 
 func (x *LeadServiceSayRequest) GetWishId() string {
@@ -20921,7 +21075,7 @@ type LeadServiceSayResponse struct {
 
 func (x *LeadServiceSayResponse) Reset() {
 	*x = LeadServiceSayResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[221]
+	mi := &file_plan_v1_plan_proto_msgTypes[223]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20933,7 +21087,7 @@ func (x *LeadServiceSayResponse) String() string {
 func (*LeadServiceSayResponse) ProtoMessage() {}
 
 func (x *LeadServiceSayResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[221]
+	mi := &file_plan_v1_plan_proto_msgTypes[223]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20946,7 +21100,7 @@ func (x *LeadServiceSayResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceSayResponse.ProtoReflect.Descriptor instead.
 func (*LeadServiceSayResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{221}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{223}
 }
 
 func (x *LeadServiceSayResponse) GetBlock() *Block {
@@ -20968,7 +21122,7 @@ type LeadServiceJournalRequest struct {
 
 func (x *LeadServiceJournalRequest) Reset() {
 	*x = LeadServiceJournalRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[222]
+	mi := &file_plan_v1_plan_proto_msgTypes[224]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20980,7 +21134,7 @@ func (x *LeadServiceJournalRequest) String() string {
 func (*LeadServiceJournalRequest) ProtoMessage() {}
 
 func (x *LeadServiceJournalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[222]
+	mi := &file_plan_v1_plan_proto_msgTypes[224]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20993,7 +21147,7 @@ func (x *LeadServiceJournalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceJournalRequest.ProtoReflect.Descriptor instead.
 func (*LeadServiceJournalRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{222}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{224}
 }
 
 func (x *LeadServiceJournalRequest) GetWishId() string {
@@ -21022,7 +21176,7 @@ type LeadServiceJournalResponse struct {
 
 func (x *LeadServiceJournalResponse) Reset() {
 	*x = LeadServiceJournalResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[223]
+	mi := &file_plan_v1_plan_proto_msgTypes[225]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21034,7 +21188,7 @@ func (x *LeadServiceJournalResponse) String() string {
 func (*LeadServiceJournalResponse) ProtoMessage() {}
 
 func (x *LeadServiceJournalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[223]
+	mi := &file_plan_v1_plan_proto_msgTypes[225]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21047,7 +21201,7 @@ func (x *LeadServiceJournalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceJournalResponse.ProtoReflect.Descriptor instead.
 func (*LeadServiceJournalResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{223}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{225}
 }
 
 func (x *LeadServiceJournalResponse) GetText() string {
@@ -21079,7 +21233,7 @@ type LeadSession struct {
 
 func (x *LeadSession) Reset() {
 	*x = LeadSession{}
-	mi := &file_plan_v1_plan_proto_msgTypes[224]
+	mi := &file_plan_v1_plan_proto_msgTypes[226]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21091,7 +21245,7 @@ func (x *LeadSession) String() string {
 func (*LeadSession) ProtoMessage() {}
 
 func (x *LeadSession) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[224]
+	mi := &file_plan_v1_plan_proto_msgTypes[226]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21104,7 +21258,7 @@ func (x *LeadSession) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadSession.ProtoReflect.Descriptor instead.
 func (*LeadSession) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{224}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{226}
 }
 
 func (x *LeadSession) GetBatch() *LeadBatch {
@@ -21140,7 +21294,7 @@ type LeadServiceSessionsRequest struct {
 
 func (x *LeadServiceSessionsRequest) Reset() {
 	*x = LeadServiceSessionsRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[225]
+	mi := &file_plan_v1_plan_proto_msgTypes[227]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21152,7 +21306,7 @@ func (x *LeadServiceSessionsRequest) String() string {
 func (*LeadServiceSessionsRequest) ProtoMessage() {}
 
 func (x *LeadServiceSessionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[225]
+	mi := &file_plan_v1_plan_proto_msgTypes[227]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21165,7 +21319,7 @@ func (x *LeadServiceSessionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceSessionsRequest.ProtoReflect.Descriptor instead.
 func (*LeadServiceSessionsRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{225}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{227}
 }
 
 func (x *LeadServiceSessionsRequest) GetWishId() string {
@@ -21194,7 +21348,7 @@ type LeadServiceSessionsResponse struct {
 
 func (x *LeadServiceSessionsResponse) Reset() {
 	*x = LeadServiceSessionsResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[226]
+	mi := &file_plan_v1_plan_proto_msgTypes[228]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21206,7 +21360,7 @@ func (x *LeadServiceSessionsResponse) String() string {
 func (*LeadServiceSessionsResponse) ProtoMessage() {}
 
 func (x *LeadServiceSessionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[226]
+	mi := &file_plan_v1_plan_proto_msgTypes[228]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21219,7 +21373,7 @@ func (x *LeadServiceSessionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceSessionsResponse.ProtoReflect.Descriptor instead.
 func (*LeadServiceSessionsResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{226}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{228}
 }
 
 func (x *LeadServiceSessionsResponse) GetText() string {
@@ -21249,7 +21403,7 @@ type LeadServiceShowRequest struct {
 
 func (x *LeadServiceShowRequest) Reset() {
 	*x = LeadServiceShowRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[227]
+	mi := &file_plan_v1_plan_proto_msgTypes[229]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21261,7 +21415,7 @@ func (x *LeadServiceShowRequest) String() string {
 func (*LeadServiceShowRequest) ProtoMessage() {}
 
 func (x *LeadServiceShowRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[227]
+	mi := &file_plan_v1_plan_proto_msgTypes[229]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21274,7 +21428,7 @@ func (x *LeadServiceShowRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceShowRequest.ProtoReflect.Descriptor instead.
 func (*LeadServiceShowRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{227}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{229}
 }
 
 func (x *LeadServiceShowRequest) GetId() string {
@@ -21309,7 +21463,7 @@ type LeadServiceShowResponse struct {
 
 func (x *LeadServiceShowResponse) Reset() {
 	*x = LeadServiceShowResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[228]
+	mi := &file_plan_v1_plan_proto_msgTypes[230]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21321,7 +21475,7 @@ func (x *LeadServiceShowResponse) String() string {
 func (*LeadServiceShowResponse) ProtoMessage() {}
 
 func (x *LeadServiceShowResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[228]
+	mi := &file_plan_v1_plan_proto_msgTypes[230]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21334,7 +21488,7 @@ func (x *LeadServiceShowResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceShowResponse.ProtoReflect.Descriptor instead.
 func (*LeadServiceShowResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{228}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{230}
 }
 
 func (x *LeadServiceShowResponse) GetText() string {
@@ -21386,7 +21540,7 @@ type LeadServiceMoveRequest struct {
 
 func (x *LeadServiceMoveRequest) Reset() {
 	*x = LeadServiceMoveRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[229]
+	mi := &file_plan_v1_plan_proto_msgTypes[231]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21398,7 +21552,7 @@ func (x *LeadServiceMoveRequest) String() string {
 func (*LeadServiceMoveRequest) ProtoMessage() {}
 
 func (x *LeadServiceMoveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[229]
+	mi := &file_plan_v1_plan_proto_msgTypes[231]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21411,7 +21565,7 @@ func (x *LeadServiceMoveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceMoveRequest.ProtoReflect.Descriptor instead.
 func (*LeadServiceMoveRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{229}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{231}
 }
 
 func (x *LeadServiceMoveRequest) GetProvider() Provider {
@@ -21447,7 +21601,7 @@ type LeadServiceMoveResponse struct {
 
 func (x *LeadServiceMoveResponse) Reset() {
 	*x = LeadServiceMoveResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[230]
+	mi := &file_plan_v1_plan_proto_msgTypes[232]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21459,7 +21613,7 @@ func (x *LeadServiceMoveResponse) String() string {
 func (*LeadServiceMoveResponse) ProtoMessage() {}
 
 func (x *LeadServiceMoveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[230]
+	mi := &file_plan_v1_plan_proto_msgTypes[232]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21472,7 +21626,7 @@ func (x *LeadServiceMoveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceMoveResponse.ProtoReflect.Descriptor instead.
 func (*LeadServiceMoveResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{230}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{232}
 }
 
 func (x *LeadServiceMoveResponse) GetSeat() *LeadSeat {
@@ -21503,7 +21657,7 @@ type CircleModel struct {
 
 func (x *CircleModel) Reset() {
 	*x = CircleModel{}
-	mi := &file_plan_v1_plan_proto_msgTypes[231]
+	mi := &file_plan_v1_plan_proto_msgTypes[233]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21515,7 +21669,7 @@ func (x *CircleModel) String() string {
 func (*CircleModel) ProtoMessage() {}
 
 func (x *CircleModel) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[231]
+	mi := &file_plan_v1_plan_proto_msgTypes[233]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21528,7 +21682,7 @@ func (x *CircleModel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CircleModel.ProtoReflect.Descriptor instead.
 func (*CircleModel) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{231}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{233}
 }
 
 func (x *CircleModel) GetId() string {
@@ -21570,7 +21724,7 @@ type CircleProvider struct {
 
 func (x *CircleProvider) Reset() {
 	*x = CircleProvider{}
-	mi := &file_plan_v1_plan_proto_msgTypes[232]
+	mi := &file_plan_v1_plan_proto_msgTypes[234]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21582,7 +21736,7 @@ func (x *CircleProvider) String() string {
 func (*CircleProvider) ProtoMessage() {}
 
 func (x *CircleProvider) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[232]
+	mi := &file_plan_v1_plan_proto_msgTypes[234]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21595,7 +21749,7 @@ func (x *CircleProvider) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CircleProvider.ProtoReflect.Descriptor instead.
 func (*CircleProvider) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{232}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{234}
 }
 
 func (x *CircleProvider) GetProvider() Provider {
@@ -21641,7 +21795,7 @@ type LeadServiceGetCircleRequest struct {
 
 func (x *LeadServiceGetCircleRequest) Reset() {
 	*x = LeadServiceGetCircleRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[233]
+	mi := &file_plan_v1_plan_proto_msgTypes[235]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21653,7 +21807,7 @@ func (x *LeadServiceGetCircleRequest) String() string {
 func (*LeadServiceGetCircleRequest) ProtoMessage() {}
 
 func (x *LeadServiceGetCircleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[233]
+	mi := &file_plan_v1_plan_proto_msgTypes[235]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21666,7 +21820,7 @@ func (x *LeadServiceGetCircleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceGetCircleRequest.ProtoReflect.Descriptor instead.
 func (*LeadServiceGetCircleRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{233}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{235}
 }
 
 type LeadServiceGetCircleResponse struct {
@@ -21686,7 +21840,7 @@ type LeadServiceGetCircleResponse struct {
 
 func (x *LeadServiceGetCircleResponse) Reset() {
 	*x = LeadServiceGetCircleResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[234]
+	mi := &file_plan_v1_plan_proto_msgTypes[236]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21698,7 +21852,7 @@ func (x *LeadServiceGetCircleResponse) String() string {
 func (*LeadServiceGetCircleResponse) ProtoMessage() {}
 
 func (x *LeadServiceGetCircleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[234]
+	mi := &file_plan_v1_plan_proto_msgTypes[236]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21711,7 +21865,7 @@ func (x *LeadServiceGetCircleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceGetCircleResponse.ProtoReflect.Descriptor instead.
 func (*LeadServiceGetCircleResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{234}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{236}
 }
 
 func (x *LeadServiceGetCircleResponse) GetRows() []*WorkerSeat {
@@ -21756,7 +21910,7 @@ type LeadServiceInstructionsRequest struct {
 
 func (x *LeadServiceInstructionsRequest) Reset() {
 	*x = LeadServiceInstructionsRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[235]
+	mi := &file_plan_v1_plan_proto_msgTypes[237]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21768,7 +21922,7 @@ func (x *LeadServiceInstructionsRequest) String() string {
 func (*LeadServiceInstructionsRequest) ProtoMessage() {}
 
 func (x *LeadServiceInstructionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[235]
+	mi := &file_plan_v1_plan_proto_msgTypes[237]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21781,7 +21935,7 @@ func (x *LeadServiceInstructionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceInstructionsRequest.ProtoReflect.Descriptor instead.
 func (*LeadServiceInstructionsRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{235}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{237}
 }
 
 func (x *LeadServiceInstructionsRequest) GetKind() InstructionKind {
@@ -21815,7 +21969,7 @@ type LeadServiceInstructionsResponse struct {
 
 func (x *LeadServiceInstructionsResponse) Reset() {
 	*x = LeadServiceInstructionsResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[236]
+	mi := &file_plan_v1_plan_proto_msgTypes[238]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21827,7 +21981,7 @@ func (x *LeadServiceInstructionsResponse) String() string {
 func (*LeadServiceInstructionsResponse) ProtoMessage() {}
 
 func (x *LeadServiceInstructionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[236]
+	mi := &file_plan_v1_plan_proto_msgTypes[238]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21840,7 +21994,7 @@ func (x *LeadServiceInstructionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceInstructionsResponse.ProtoReflect.Descriptor instead.
 func (*LeadServiceInstructionsResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{236}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{238}
 }
 
 func (x *LeadServiceInstructionsResponse) GetInstructions() *WorkerInstructions {
@@ -21864,7 +22018,7 @@ type LeadServiceSetCircleRequest struct {
 
 func (x *LeadServiceSetCircleRequest) Reset() {
 	*x = LeadServiceSetCircleRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[237]
+	mi := &file_plan_v1_plan_proto_msgTypes[239]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21876,7 +22030,7 @@ func (x *LeadServiceSetCircleRequest) String() string {
 func (*LeadServiceSetCircleRequest) ProtoMessage() {}
 
 func (x *LeadServiceSetCircleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[237]
+	mi := &file_plan_v1_plan_proto_msgTypes[239]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21889,7 +22043,7 @@ func (x *LeadServiceSetCircleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceSetCircleRequest.ProtoReflect.Descriptor instead.
 func (*LeadServiceSetCircleRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{237}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{239}
 }
 
 func (x *LeadServiceSetCircleRequest) GetKind() WorkerKind {
@@ -21927,7 +22081,7 @@ type LeadServiceSetCircleResponse struct {
 
 func (x *LeadServiceSetCircleResponse) Reset() {
 	*x = LeadServiceSetCircleResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[238]
+	mi := &file_plan_v1_plan_proto_msgTypes[240]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21939,7 +22093,7 @@ func (x *LeadServiceSetCircleResponse) String() string {
 func (*LeadServiceSetCircleResponse) ProtoMessage() {}
 
 func (x *LeadServiceSetCircleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[238]
+	mi := &file_plan_v1_plan_proto_msgTypes[240]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21952,7 +22106,7 @@ func (x *LeadServiceSetCircleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceSetCircleResponse.ProtoReflect.Descriptor instead.
 func (*LeadServiceSetCircleResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{238}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{240}
 }
 
 func (x *LeadServiceSetCircleResponse) GetRows() []*WorkerSeat {
@@ -21984,7 +22138,7 @@ type LeadServiceAccountsRequest struct {
 
 func (x *LeadServiceAccountsRequest) Reset() {
 	*x = LeadServiceAccountsRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[239]
+	mi := &file_plan_v1_plan_proto_msgTypes[241]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21996,7 +22150,7 @@ func (x *LeadServiceAccountsRequest) String() string {
 func (*LeadServiceAccountsRequest) ProtoMessage() {}
 
 func (x *LeadServiceAccountsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[239]
+	mi := &file_plan_v1_plan_proto_msgTypes[241]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22009,7 +22163,7 @@ func (x *LeadServiceAccountsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceAccountsRequest.ProtoReflect.Descriptor instead.
 func (*LeadServiceAccountsRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{239}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{241}
 }
 
 type LeadServiceAccountsResponse struct {
@@ -22036,7 +22190,7 @@ type LeadServiceAccountsResponse struct {
 
 func (x *LeadServiceAccountsResponse) Reset() {
 	*x = LeadServiceAccountsResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[240]
+	mi := &file_plan_v1_plan_proto_msgTypes[242]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22048,7 +22202,7 @@ func (x *LeadServiceAccountsResponse) String() string {
 func (*LeadServiceAccountsResponse) ProtoMessage() {}
 
 func (x *LeadServiceAccountsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[240]
+	mi := &file_plan_v1_plan_proto_msgTypes[242]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22061,7 +22215,7 @@ func (x *LeadServiceAccountsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceAccountsResponse.ProtoReflect.Descriptor instead.
 func (*LeadServiceAccountsResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{240}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{242}
 }
 
 func (x *LeadServiceAccountsResponse) GetText() string {
@@ -22124,7 +22278,7 @@ type LeadServiceOrderRequest struct {
 
 func (x *LeadServiceOrderRequest) Reset() {
 	*x = LeadServiceOrderRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[241]
+	mi := &file_plan_v1_plan_proto_msgTypes[243]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22136,7 +22290,7 @@ func (x *LeadServiceOrderRequest) String() string {
 func (*LeadServiceOrderRequest) ProtoMessage() {}
 
 func (x *LeadServiceOrderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[241]
+	mi := &file_plan_v1_plan_proto_msgTypes[243]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22149,7 +22303,7 @@ func (x *LeadServiceOrderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceOrderRequest.ProtoReflect.Descriptor instead.
 func (*LeadServiceOrderRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{241}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{243}
 }
 
 func (x *LeadServiceOrderRequest) GetSignIn() []string {
@@ -22171,7 +22325,7 @@ type LeadServiceOrderResponse struct {
 
 func (x *LeadServiceOrderResponse) Reset() {
 	*x = LeadServiceOrderResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[242]
+	mi := &file_plan_v1_plan_proto_msgTypes[244]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22183,7 +22337,7 @@ func (x *LeadServiceOrderResponse) String() string {
 func (*LeadServiceOrderResponse) ProtoMessage() {}
 
 func (x *LeadServiceOrderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[242]
+	mi := &file_plan_v1_plan_proto_msgTypes[244]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22196,7 +22350,7 @@ func (x *LeadServiceOrderResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceOrderResponse.ProtoReflect.Descriptor instead.
 func (*LeadServiceOrderResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{242}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{244}
 }
 
 func (x *LeadServiceOrderResponse) GetText() string {
@@ -22225,7 +22379,7 @@ type LeadServicePinRequest struct {
 
 func (x *LeadServicePinRequest) Reset() {
 	*x = LeadServicePinRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[243]
+	mi := &file_plan_v1_plan_proto_msgTypes[245]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22237,7 +22391,7 @@ func (x *LeadServicePinRequest) String() string {
 func (*LeadServicePinRequest) ProtoMessage() {}
 
 func (x *LeadServicePinRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[243]
+	mi := &file_plan_v1_plan_proto_msgTypes[245]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22250,7 +22404,7 @@ func (x *LeadServicePinRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServicePinRequest.ProtoReflect.Descriptor instead.
 func (*LeadServicePinRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{243}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{245}
 }
 
 func (x *LeadServicePinRequest) GetAccount() string {
@@ -22281,7 +22435,7 @@ type LeadServicePinResponse struct {
 
 func (x *LeadServicePinResponse) Reset() {
 	*x = LeadServicePinResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[244]
+	mi := &file_plan_v1_plan_proto_msgTypes[246]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22293,7 +22447,7 @@ func (x *LeadServicePinResponse) String() string {
 func (*LeadServicePinResponse) ProtoMessage() {}
 
 func (x *LeadServicePinResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[244]
+	mi := &file_plan_v1_plan_proto_msgTypes[246]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22306,7 +22460,7 @@ func (x *LeadServicePinResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServicePinResponse.ProtoReflect.Descriptor instead.
 func (*LeadServicePinResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{244}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{246}
 }
 
 func (x *LeadServicePinResponse) GetSeat() *LeadSeat {
@@ -22347,7 +22501,7 @@ type LeadServiceAddAccountRequest struct {
 
 func (x *LeadServiceAddAccountRequest) Reset() {
 	*x = LeadServiceAddAccountRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[245]
+	mi := &file_plan_v1_plan_proto_msgTypes[247]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22359,7 +22513,7 @@ func (x *LeadServiceAddAccountRequest) String() string {
 func (*LeadServiceAddAccountRequest) ProtoMessage() {}
 
 func (x *LeadServiceAddAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[245]
+	mi := &file_plan_v1_plan_proto_msgTypes[247]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22372,7 +22526,7 @@ func (x *LeadServiceAddAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceAddAccountRequest.ProtoReflect.Descriptor instead.
 func (*LeadServiceAddAccountRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{245}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{247}
 }
 
 func (x *LeadServiceAddAccountRequest) GetName() string {
@@ -22415,7 +22569,7 @@ type LeadServiceAddAccountResponse struct {
 
 func (x *LeadServiceAddAccountResponse) Reset() {
 	*x = LeadServiceAddAccountResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[246]
+	mi := &file_plan_v1_plan_proto_msgTypes[248]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22427,7 +22581,7 @@ func (x *LeadServiceAddAccountResponse) String() string {
 func (*LeadServiceAddAccountResponse) ProtoMessage() {}
 
 func (x *LeadServiceAddAccountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[246]
+	mi := &file_plan_v1_plan_proto_msgTypes[248]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22440,7 +22594,7 @@ func (x *LeadServiceAddAccountResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceAddAccountResponse.ProtoReflect.Descriptor instead.
 func (*LeadServiceAddAccountResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{246}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{248}
 }
 
 func (x *LeadServiceAddAccountResponse) GetAccount() *Account {
@@ -22467,7 +22621,7 @@ type LeadServiceRemoveAccountRequest struct {
 
 func (x *LeadServiceRemoveAccountRequest) Reset() {
 	*x = LeadServiceRemoveAccountRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[247]
+	mi := &file_plan_v1_plan_proto_msgTypes[249]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22479,7 +22633,7 @@ func (x *LeadServiceRemoveAccountRequest) String() string {
 func (*LeadServiceRemoveAccountRequest) ProtoMessage() {}
 
 func (x *LeadServiceRemoveAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[247]
+	mi := &file_plan_v1_plan_proto_msgTypes[249]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22492,7 +22646,7 @@ func (x *LeadServiceRemoveAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceRemoveAccountRequest.ProtoReflect.Descriptor instead.
 func (*LeadServiceRemoveAccountRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{247}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{249}
 }
 
 func (x *LeadServiceRemoveAccountRequest) GetName() string {
@@ -22510,7 +22664,7 @@ type LeadServiceRemoveAccountResponse struct {
 
 func (x *LeadServiceRemoveAccountResponse) Reset() {
 	*x = LeadServiceRemoveAccountResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[248]
+	mi := &file_plan_v1_plan_proto_msgTypes[250]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22522,7 +22676,7 @@ func (x *LeadServiceRemoveAccountResponse) String() string {
 func (*LeadServiceRemoveAccountResponse) ProtoMessage() {}
 
 func (x *LeadServiceRemoveAccountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[248]
+	mi := &file_plan_v1_plan_proto_msgTypes[250]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22535,7 +22689,7 @@ func (x *LeadServiceRemoveAccountResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceRemoveAccountResponse.ProtoReflect.Descriptor instead.
 func (*LeadServiceRemoveAccountResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{248}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{250}
 }
 
 type LeadServicePauseAccountRequest struct {
@@ -22550,7 +22704,7 @@ type LeadServicePauseAccountRequest struct {
 
 func (x *LeadServicePauseAccountRequest) Reset() {
 	*x = LeadServicePauseAccountRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[249]
+	mi := &file_plan_v1_plan_proto_msgTypes[251]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22562,7 +22716,7 @@ func (x *LeadServicePauseAccountRequest) String() string {
 func (*LeadServicePauseAccountRequest) ProtoMessage() {}
 
 func (x *LeadServicePauseAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[249]
+	mi := &file_plan_v1_plan_proto_msgTypes[251]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22575,7 +22729,7 @@ func (x *LeadServicePauseAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServicePauseAccountRequest.ProtoReflect.Descriptor instead.
 func (*LeadServicePauseAccountRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{249}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{251}
 }
 
 func (x *LeadServicePauseAccountRequest) GetName() string {
@@ -22602,7 +22756,7 @@ type LeadServicePauseAccountResponse struct {
 
 func (x *LeadServicePauseAccountResponse) Reset() {
 	*x = LeadServicePauseAccountResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[250]
+	mi := &file_plan_v1_plan_proto_msgTypes[252]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22614,7 +22768,7 @@ func (x *LeadServicePauseAccountResponse) String() string {
 func (*LeadServicePauseAccountResponse) ProtoMessage() {}
 
 func (x *LeadServicePauseAccountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[250]
+	mi := &file_plan_v1_plan_proto_msgTypes[252]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22627,7 +22781,7 @@ func (x *LeadServicePauseAccountResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServicePauseAccountResponse.ProtoReflect.Descriptor instead.
 func (*LeadServicePauseAccountResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{250}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{252}
 }
 
 func (x *LeadServicePauseAccountResponse) GetNote() string {
@@ -22649,7 +22803,7 @@ type LeadServiceResumeAccountRequest struct {
 
 func (x *LeadServiceResumeAccountRequest) Reset() {
 	*x = LeadServiceResumeAccountRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[251]
+	mi := &file_plan_v1_plan_proto_msgTypes[253]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22661,7 +22815,7 @@ func (x *LeadServiceResumeAccountRequest) String() string {
 func (*LeadServiceResumeAccountRequest) ProtoMessage() {}
 
 func (x *LeadServiceResumeAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[251]
+	mi := &file_plan_v1_plan_proto_msgTypes[253]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22674,7 +22828,7 @@ func (x *LeadServiceResumeAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceResumeAccountRequest.ProtoReflect.Descriptor instead.
 func (*LeadServiceResumeAccountRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{251}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{253}
 }
 
 func (x *LeadServiceResumeAccountRequest) GetName() string {
@@ -22701,7 +22855,7 @@ type LeadServiceResumeAccountResponse struct {
 
 func (x *LeadServiceResumeAccountResponse) Reset() {
 	*x = LeadServiceResumeAccountResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[252]
+	mi := &file_plan_v1_plan_proto_msgTypes[254]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22713,7 +22867,7 @@ func (x *LeadServiceResumeAccountResponse) String() string {
 func (*LeadServiceResumeAccountResponse) ProtoMessage() {}
 
 func (x *LeadServiceResumeAccountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[252]
+	mi := &file_plan_v1_plan_proto_msgTypes[254]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22726,7 +22880,7 @@ func (x *LeadServiceResumeAccountResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceResumeAccountResponse.ProtoReflect.Descriptor instead.
 func (*LeadServiceResumeAccountResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{252}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{254}
 }
 
 func (x *LeadServiceResumeAccountResponse) GetNote() string {
@@ -22751,7 +22905,7 @@ type LeadServiceChooseRequest struct {
 
 func (x *LeadServiceChooseRequest) Reset() {
 	*x = LeadServiceChooseRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[253]
+	mi := &file_plan_v1_plan_proto_msgTypes[255]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22763,7 +22917,7 @@ func (x *LeadServiceChooseRequest) String() string {
 func (*LeadServiceChooseRequest) ProtoMessage() {}
 
 func (x *LeadServiceChooseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[253]
+	mi := &file_plan_v1_plan_proto_msgTypes[255]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22776,7 +22930,7 @@ func (x *LeadServiceChooseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceChooseRequest.ProtoReflect.Descriptor instead.
 func (*LeadServiceChooseRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{253}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{255}
 }
 
 func (x *LeadServiceChooseRequest) GetOption() int32 {
@@ -22815,7 +22969,7 @@ type LeadServiceChooseResponse struct {
 
 func (x *LeadServiceChooseResponse) Reset() {
 	*x = LeadServiceChooseResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[254]
+	mi := &file_plan_v1_plan_proto_msgTypes[256]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22827,7 +22981,7 @@ func (x *LeadServiceChooseResponse) String() string {
 func (*LeadServiceChooseResponse) ProtoMessage() {}
 
 func (x *LeadServiceChooseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[254]
+	mi := &file_plan_v1_plan_proto_msgTypes[256]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22840,7 +22994,7 @@ func (x *LeadServiceChooseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceChooseResponse.ProtoReflect.Descriptor instead.
 func (*LeadServiceChooseResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{254}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{256}
 }
 
 type LeadServiceBriefRequest struct {
@@ -22854,7 +23008,7 @@ type LeadServiceBriefRequest struct {
 
 func (x *LeadServiceBriefRequest) Reset() {
 	*x = LeadServiceBriefRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[255]
+	mi := &file_plan_v1_plan_proto_msgTypes[257]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22866,7 +23020,7 @@ func (x *LeadServiceBriefRequest) String() string {
 func (*LeadServiceBriefRequest) ProtoMessage() {}
 
 func (x *LeadServiceBriefRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[255]
+	mi := &file_plan_v1_plan_proto_msgTypes[257]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22879,7 +23033,7 @@ func (x *LeadServiceBriefRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceBriefRequest.ProtoReflect.Descriptor instead.
 func (*LeadServiceBriefRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{255}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{257}
 }
 
 func (x *LeadServiceBriefRequest) GetWishes() bool {
@@ -22899,7 +23053,7 @@ type LeadServiceBriefResponse struct {
 
 func (x *LeadServiceBriefResponse) Reset() {
 	*x = LeadServiceBriefResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[256]
+	mi := &file_plan_v1_plan_proto_msgTypes[258]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22911,7 +23065,7 @@ func (x *LeadServiceBriefResponse) String() string {
 func (*LeadServiceBriefResponse) ProtoMessage() {}
 
 func (x *LeadServiceBriefResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[256]
+	mi := &file_plan_v1_plan_proto_msgTypes[258]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22924,7 +23078,7 @@ func (x *LeadServiceBriefResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceBriefResponse.ProtoReflect.Descriptor instead.
 func (*LeadServiceBriefResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{256}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{258}
 }
 
 func (x *LeadServiceBriefResponse) GetText() string {
@@ -22947,7 +23101,7 @@ type LeadServiceNotesRequest struct {
 
 func (x *LeadServiceNotesRequest) Reset() {
 	*x = LeadServiceNotesRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[257]
+	mi := &file_plan_v1_plan_proto_msgTypes[259]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22959,7 +23113,7 @@ func (x *LeadServiceNotesRequest) String() string {
 func (*LeadServiceNotesRequest) ProtoMessage() {}
 
 func (x *LeadServiceNotesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[257]
+	mi := &file_plan_v1_plan_proto_msgTypes[259]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22972,7 +23126,7 @@ func (x *LeadServiceNotesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceNotesRequest.ProtoReflect.Descriptor instead.
 func (*LeadServiceNotesRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{257}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{259}
 }
 
 func (x *LeadServiceNotesRequest) GetName() string {
@@ -22999,7 +23153,7 @@ type LeadServiceNotesResponse struct {
 
 func (x *LeadServiceNotesResponse) Reset() {
 	*x = LeadServiceNotesResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[258]
+	mi := &file_plan_v1_plan_proto_msgTypes[260]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23011,7 +23165,7 @@ func (x *LeadServiceNotesResponse) String() string {
 func (*LeadServiceNotesResponse) ProtoMessage() {}
 
 func (x *LeadServiceNotesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[258]
+	mi := &file_plan_v1_plan_proto_msgTypes[260]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23024,7 +23178,7 @@ func (x *LeadServiceNotesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceNotesResponse.ProtoReflect.Descriptor instead.
 func (*LeadServiceNotesResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{258}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{260}
 }
 
 func (x *LeadServiceNotesResponse) GetText() string {
@@ -23071,7 +23225,7 @@ type Block struct {
 
 func (x *Block) Reset() {
 	*x = Block{}
-	mi := &file_plan_v1_plan_proto_msgTypes[259]
+	mi := &file_plan_v1_plan_proto_msgTypes[261]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23083,7 +23237,7 @@ func (x *Block) String() string {
 func (*Block) ProtoMessage() {}
 
 func (x *Block) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[259]
+	mi := &file_plan_v1_plan_proto_msgTypes[261]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23096,7 +23250,7 @@ func (x *Block) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Block.ProtoReflect.Descriptor instead.
 func (*Block) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{259}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{261}
 }
 
 func (x *Block) GetId() string {
@@ -23210,7 +23364,7 @@ type BlockServicePutRequest struct {
 
 func (x *BlockServicePutRequest) Reset() {
 	*x = BlockServicePutRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[260]
+	mi := &file_plan_v1_plan_proto_msgTypes[262]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23222,7 +23376,7 @@ func (x *BlockServicePutRequest) String() string {
 func (*BlockServicePutRequest) ProtoMessage() {}
 
 func (x *BlockServicePutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[260]
+	mi := &file_plan_v1_plan_proto_msgTypes[262]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23235,7 +23389,7 @@ func (x *BlockServicePutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlockServicePutRequest.ProtoReflect.Descriptor instead.
 func (*BlockServicePutRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{260}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{262}
 }
 
 func (x *BlockServicePutRequest) GetWishId() string {
@@ -23311,7 +23465,7 @@ type BlockServicePutResponse struct {
 
 func (x *BlockServicePutResponse) Reset() {
 	*x = BlockServicePutResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[261]
+	mi := &file_plan_v1_plan_proto_msgTypes[263]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23323,7 +23477,7 @@ func (x *BlockServicePutResponse) String() string {
 func (*BlockServicePutResponse) ProtoMessage() {}
 
 func (x *BlockServicePutResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[261]
+	mi := &file_plan_v1_plan_proto_msgTypes[263]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23336,7 +23490,7 @@ func (x *BlockServicePutResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlockServicePutResponse.ProtoReflect.Descriptor instead.
 func (*BlockServicePutResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{261}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{263}
 }
 
 func (x *BlockServicePutResponse) GetBlock() *Block {
@@ -23364,7 +23518,7 @@ type BlockServiceListRequest struct {
 
 func (x *BlockServiceListRequest) Reset() {
 	*x = BlockServiceListRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[262]
+	mi := &file_plan_v1_plan_proto_msgTypes[264]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23376,7 +23530,7 @@ func (x *BlockServiceListRequest) String() string {
 func (*BlockServiceListRequest) ProtoMessage() {}
 
 func (x *BlockServiceListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[262]
+	mi := &file_plan_v1_plan_proto_msgTypes[264]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23389,7 +23543,7 @@ func (x *BlockServiceListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlockServiceListRequest.ProtoReflect.Descriptor instead.
 func (*BlockServiceListRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{262}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{264}
 }
 
 func (x *BlockServiceListRequest) GetWishId() string {
@@ -23441,7 +23595,7 @@ type BlockServiceListResponse struct {
 
 func (x *BlockServiceListResponse) Reset() {
 	*x = BlockServiceListResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[263]
+	mi := &file_plan_v1_plan_proto_msgTypes[265]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23453,7 +23607,7 @@ func (x *BlockServiceListResponse) String() string {
 func (*BlockServiceListResponse) ProtoMessage() {}
 
 func (x *BlockServiceListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[263]
+	mi := &file_plan_v1_plan_proto_msgTypes[265]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23466,7 +23620,7 @@ func (x *BlockServiceListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlockServiceListResponse.ProtoReflect.Descriptor instead.
 func (*BlockServiceListResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{263}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{265}
 }
 
 func (x *BlockServiceListResponse) GetBlocks() []*Block {
@@ -23500,7 +23654,7 @@ type BlockServiceDeleteRequest struct {
 
 func (x *BlockServiceDeleteRequest) Reset() {
 	*x = BlockServiceDeleteRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[264]
+	mi := &file_plan_v1_plan_proto_msgTypes[266]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23512,7 +23666,7 @@ func (x *BlockServiceDeleteRequest) String() string {
 func (*BlockServiceDeleteRequest) ProtoMessage() {}
 
 func (x *BlockServiceDeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[264]
+	mi := &file_plan_v1_plan_proto_msgTypes[266]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23525,7 +23679,7 @@ func (x *BlockServiceDeleteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlockServiceDeleteRequest.ProtoReflect.Descriptor instead.
 func (*BlockServiceDeleteRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{264}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{266}
 }
 
 func (x *BlockServiceDeleteRequest) GetId() string {
@@ -23543,7 +23697,7 @@ type BlockServiceDeleteResponse struct {
 
 func (x *BlockServiceDeleteResponse) Reset() {
 	*x = BlockServiceDeleteResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[265]
+	mi := &file_plan_v1_plan_proto_msgTypes[267]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23555,7 +23709,7 @@ func (x *BlockServiceDeleteResponse) String() string {
 func (*BlockServiceDeleteResponse) ProtoMessage() {}
 
 func (x *BlockServiceDeleteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[265]
+	mi := &file_plan_v1_plan_proto_msgTypes[267]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23568,7 +23722,7 @@ func (x *BlockServiceDeleteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlockServiceDeleteResponse.ProtoReflect.Descriptor instead.
 func (*BlockServiceDeleteResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{265}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{267}
 }
 
 // MarkTarget points to the question or the task a mark is on, by its code or its identifier. A block's identifier is
@@ -23587,7 +23741,7 @@ type MarkTarget struct {
 
 func (x *MarkTarget) Reset() {
 	*x = MarkTarget{}
-	mi := &file_plan_v1_plan_proto_msgTypes[266]
+	mi := &file_plan_v1_plan_proto_msgTypes[268]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23599,7 +23753,7 @@ func (x *MarkTarget) String() string {
 func (*MarkTarget) ProtoMessage() {}
 
 func (x *MarkTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[266]
+	mi := &file_plan_v1_plan_proto_msgTypes[268]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23612,7 +23766,7 @@ func (x *MarkTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkTarget.ProtoReflect.Descriptor instead.
 func (*MarkTarget) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{266}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{268}
 }
 
 func (x *MarkTarget) GetRef() isMarkTarget_Ref {
@@ -23697,7 +23851,7 @@ type Marked struct {
 
 func (x *Marked) Reset() {
 	*x = Marked{}
-	mi := &file_plan_v1_plan_proto_msgTypes[267]
+	mi := &file_plan_v1_plan_proto_msgTypes[269]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23709,7 +23863,7 @@ func (x *Marked) String() string {
 func (*Marked) ProtoMessage() {}
 
 func (x *Marked) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[267]
+	mi := &file_plan_v1_plan_proto_msgTypes[269]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23722,7 +23876,7 @@ func (x *Marked) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Marked.ProtoReflect.Descriptor instead.
 func (*Marked) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{267}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{269}
 }
 
 func (x *Marked) GetWishId() string {
@@ -23790,7 +23944,7 @@ type MarkServicePutRequest struct {
 
 func (x *MarkServicePutRequest) Reset() {
 	*x = MarkServicePutRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[268]
+	mi := &file_plan_v1_plan_proto_msgTypes[270]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23802,7 +23956,7 @@ func (x *MarkServicePutRequest) String() string {
 func (*MarkServicePutRequest) ProtoMessage() {}
 
 func (x *MarkServicePutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[268]
+	mi := &file_plan_v1_plan_proto_msgTypes[270]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23815,7 +23969,7 @@ func (x *MarkServicePutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkServicePutRequest.ProtoReflect.Descriptor instead.
 func (*MarkServicePutRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{268}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{270}
 }
 
 func (x *MarkServicePutRequest) GetTarget() *MarkTarget {
@@ -23856,7 +24010,7 @@ type MarkServicePutResponse struct {
 
 func (x *MarkServicePutResponse) Reset() {
 	*x = MarkServicePutResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[269]
+	mi := &file_plan_v1_plan_proto_msgTypes[271]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23868,7 +24022,7 @@ func (x *MarkServicePutResponse) String() string {
 func (*MarkServicePutResponse) ProtoMessage() {}
 
 func (x *MarkServicePutResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[269]
+	mi := &file_plan_v1_plan_proto_msgTypes[271]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23881,7 +24035,7 @@ func (x *MarkServicePutResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkServicePutResponse.ProtoReflect.Descriptor instead.
 func (*MarkServicePutResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{269}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{271}
 }
 
 func (x *MarkServicePutResponse) GetMarked() *Marked {
@@ -23901,7 +24055,7 @@ type MarkServiceListRequest struct {
 
 func (x *MarkServiceListRequest) Reset() {
 	*x = MarkServiceListRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[270]
+	mi := &file_plan_v1_plan_proto_msgTypes[272]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23913,7 +24067,7 @@ func (x *MarkServiceListRequest) String() string {
 func (*MarkServiceListRequest) ProtoMessage() {}
 
 func (x *MarkServiceListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[270]
+	mi := &file_plan_v1_plan_proto_msgTypes[272]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23926,7 +24080,7 @@ func (x *MarkServiceListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkServiceListRequest.ProtoReflect.Descriptor instead.
 func (*MarkServiceListRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{270}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{272}
 }
 
 func (x *MarkServiceListRequest) GetWishId() string {
@@ -23946,7 +24100,7 @@ type MarkServiceListResponse struct {
 
 func (x *MarkServiceListResponse) Reset() {
 	*x = MarkServiceListResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[271]
+	mi := &file_plan_v1_plan_proto_msgTypes[273]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23958,7 +24112,7 @@ func (x *MarkServiceListResponse) String() string {
 func (*MarkServiceListResponse) ProtoMessage() {}
 
 func (x *MarkServiceListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[271]
+	mi := &file_plan_v1_plan_proto_msgTypes[273]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23971,7 +24125,7 @@ func (x *MarkServiceListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkServiceListResponse.ProtoReflect.Descriptor instead.
 func (*MarkServiceListResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{271}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{273}
 }
 
 func (x *MarkServiceListResponse) GetMarks() []*Marked {
@@ -24079,7 +24233,7 @@ type TaskServiceSpawnRequest struct {
 
 func (x *TaskServiceSpawnRequest) Reset() {
 	*x = TaskServiceSpawnRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[272]
+	mi := &file_plan_v1_plan_proto_msgTypes[274]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24091,7 +24245,7 @@ func (x *TaskServiceSpawnRequest) String() string {
 func (*TaskServiceSpawnRequest) ProtoMessage() {}
 
 func (x *TaskServiceSpawnRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[272]
+	mi := &file_plan_v1_plan_proto_msgTypes[274]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24104,7 +24258,7 @@ func (x *TaskServiceSpawnRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceSpawnRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceSpawnRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{272}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{274}
 }
 
 func (x *TaskServiceSpawnRequest) GetWishId() string {
@@ -24316,7 +24470,7 @@ type TaskServiceSpawnResponse struct {
 
 func (x *TaskServiceSpawnResponse) Reset() {
 	*x = TaskServiceSpawnResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[273]
+	mi := &file_plan_v1_plan_proto_msgTypes[275]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24328,7 +24482,7 @@ func (x *TaskServiceSpawnResponse) String() string {
 func (*TaskServiceSpawnResponse) ProtoMessage() {}
 
 func (x *TaskServiceSpawnResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[273]
+	mi := &file_plan_v1_plan_proto_msgTypes[275]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24341,7 +24495,7 @@ func (x *TaskServiceSpawnResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceSpawnResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceSpawnResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{273}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{275}
 }
 
 func (x *TaskServiceSpawnResponse) GetTask() *Task {
@@ -24390,7 +24544,7 @@ type TaskServiceListRequest struct {
 
 func (x *TaskServiceListRequest) Reset() {
 	*x = TaskServiceListRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[274]
+	mi := &file_plan_v1_plan_proto_msgTypes[276]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24402,7 +24556,7 @@ func (x *TaskServiceListRequest) String() string {
 func (*TaskServiceListRequest) ProtoMessage() {}
 
 func (x *TaskServiceListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[274]
+	mi := &file_plan_v1_plan_proto_msgTypes[276]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24415,7 +24569,7 @@ func (x *TaskServiceListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceListRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceListRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{274}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{276}
 }
 
 func (x *TaskServiceListRequest) GetWishId() string {
@@ -24495,7 +24649,7 @@ type TaskServiceListResponse struct {
 
 func (x *TaskServiceListResponse) Reset() {
 	*x = TaskServiceListResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[275]
+	mi := &file_plan_v1_plan_proto_msgTypes[277]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24507,7 +24661,7 @@ func (x *TaskServiceListResponse) String() string {
 func (*TaskServiceListResponse) ProtoMessage() {}
 
 func (x *TaskServiceListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[275]
+	mi := &file_plan_v1_plan_proto_msgTypes[277]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24520,7 +24674,7 @@ func (x *TaskServiceListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceListResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceListResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{275}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{277}
 }
 
 func (x *TaskServiceListResponse) GetTasks() []*Task {
@@ -24554,7 +24708,7 @@ type TaskServiceOverlapsRequest struct {
 
 func (x *TaskServiceOverlapsRequest) Reset() {
 	*x = TaskServiceOverlapsRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[276]
+	mi := &file_plan_v1_plan_proto_msgTypes[278]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24566,7 +24720,7 @@ func (x *TaskServiceOverlapsRequest) String() string {
 func (*TaskServiceOverlapsRequest) ProtoMessage() {}
 
 func (x *TaskServiceOverlapsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[276]
+	mi := &file_plan_v1_plan_proto_msgTypes[278]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24579,7 +24733,7 @@ func (x *TaskServiceOverlapsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceOverlapsRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceOverlapsRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{276}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{278}
 }
 
 func (x *TaskServiceOverlapsRequest) GetWishId() string {
@@ -24603,7 +24757,7 @@ type TaskServiceOverlapsResponse struct {
 
 func (x *TaskServiceOverlapsResponse) Reset() {
 	*x = TaskServiceOverlapsResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[277]
+	mi := &file_plan_v1_plan_proto_msgTypes[279]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24615,7 +24769,7 @@ func (x *TaskServiceOverlapsResponse) String() string {
 func (*TaskServiceOverlapsResponse) ProtoMessage() {}
 
 func (x *TaskServiceOverlapsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[277]
+	mi := &file_plan_v1_plan_proto_msgTypes[279]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24628,7 +24782,7 @@ func (x *TaskServiceOverlapsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceOverlapsResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceOverlapsResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{277}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{279}
 }
 
 func (x *TaskServiceOverlapsResponse) GetText() string {
@@ -24677,7 +24831,7 @@ type TaskFiles struct {
 
 func (x *TaskFiles) Reset() {
 	*x = TaskFiles{}
-	mi := &file_plan_v1_plan_proto_msgTypes[278]
+	mi := &file_plan_v1_plan_proto_msgTypes[280]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24689,7 +24843,7 @@ func (x *TaskFiles) String() string {
 func (*TaskFiles) ProtoMessage() {}
 
 func (x *TaskFiles) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[278]
+	mi := &file_plan_v1_plan_proto_msgTypes[280]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24702,7 +24856,7 @@ func (x *TaskFiles) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskFiles.ProtoReflect.Descriptor instead.
 func (*TaskFiles) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{278}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{280}
 }
 
 func (x *TaskFiles) GetTaskId() string {
@@ -24776,7 +24930,7 @@ type TaskOverlap struct {
 
 func (x *TaskOverlap) Reset() {
 	*x = TaskOverlap{}
-	mi := &file_plan_v1_plan_proto_msgTypes[279]
+	mi := &file_plan_v1_plan_proto_msgTypes[281]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24788,7 +24942,7 @@ func (x *TaskOverlap) String() string {
 func (*TaskOverlap) ProtoMessage() {}
 
 func (x *TaskOverlap) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[279]
+	mi := &file_plan_v1_plan_proto_msgTypes[281]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24801,7 +24955,7 @@ func (x *TaskOverlap) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskOverlap.ProtoReflect.Descriptor instead.
 func (*TaskOverlap) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{279}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{281}
 }
 
 func (x *TaskOverlap) GetTaskIds() []string {
@@ -24837,7 +24991,7 @@ type TaskServiceGetRequest struct {
 
 func (x *TaskServiceGetRequest) Reset() {
 	*x = TaskServiceGetRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[280]
+	mi := &file_plan_v1_plan_proto_msgTypes[282]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24849,7 +25003,7 @@ func (x *TaskServiceGetRequest) String() string {
 func (*TaskServiceGetRequest) ProtoMessage() {}
 
 func (x *TaskServiceGetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[280]
+	mi := &file_plan_v1_plan_proto_msgTypes[282]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24862,7 +25016,7 @@ func (x *TaskServiceGetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceGetRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceGetRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{280}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{282}
 }
 
 func (x *TaskServiceGetRequest) GetTaskId() string {
@@ -24889,7 +25043,7 @@ type TaskServiceGetResponse struct {
 
 func (x *TaskServiceGetResponse) Reset() {
 	*x = TaskServiceGetResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[281]
+	mi := &file_plan_v1_plan_proto_msgTypes[283]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24901,7 +25055,7 @@ func (x *TaskServiceGetResponse) String() string {
 func (*TaskServiceGetResponse) ProtoMessage() {}
 
 func (x *TaskServiceGetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[281]
+	mi := &file_plan_v1_plan_proto_msgTypes[283]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24914,7 +25068,7 @@ func (x *TaskServiceGetResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceGetResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceGetResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{281}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{283}
 }
 
 func (x *TaskServiceGetResponse) GetTask() *Task {
@@ -24937,7 +25091,7 @@ type DiffToken struct {
 
 func (x *DiffToken) Reset() {
 	*x = DiffToken{}
-	mi := &file_plan_v1_plan_proto_msgTypes[282]
+	mi := &file_plan_v1_plan_proto_msgTypes[284]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24949,7 +25103,7 @@ func (x *DiffToken) String() string {
 func (*DiffToken) ProtoMessage() {}
 
 func (x *DiffToken) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[282]
+	mi := &file_plan_v1_plan_proto_msgTypes[284]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24962,7 +25116,7 @@ func (x *DiffToken) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiffToken.ProtoReflect.Descriptor instead.
 func (*DiffToken) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{282}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{284}
 }
 
 func (x *DiffToken) GetText() string {
@@ -24998,7 +25152,7 @@ type DiffLine struct {
 
 func (x *DiffLine) Reset() {
 	*x = DiffLine{}
-	mi := &file_plan_v1_plan_proto_msgTypes[283]
+	mi := &file_plan_v1_plan_proto_msgTypes[285]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25010,7 +25164,7 @@ func (x *DiffLine) String() string {
 func (*DiffLine) ProtoMessage() {}
 
 func (x *DiffLine) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[283]
+	mi := &file_plan_v1_plan_proto_msgTypes[285]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25023,7 +25177,7 @@ func (x *DiffLine) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiffLine.ProtoReflect.Descriptor instead.
 func (*DiffLine) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{283}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{285}
 }
 
 func (x *DiffLine) GetKind() DiffLineKind {
@@ -25084,7 +25238,7 @@ type DiffHunk struct {
 
 func (x *DiffHunk) Reset() {
 	*x = DiffHunk{}
-	mi := &file_plan_v1_plan_proto_msgTypes[284]
+	mi := &file_plan_v1_plan_proto_msgTypes[286]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25096,7 +25250,7 @@ func (x *DiffHunk) String() string {
 func (*DiffHunk) ProtoMessage() {}
 
 func (x *DiffHunk) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[284]
+	mi := &file_plan_v1_plan_proto_msgTypes[286]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25109,7 +25263,7 @@ func (x *DiffHunk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiffHunk.ProtoReflect.Descriptor instead.
 func (*DiffHunk) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{284}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{286}
 }
 
 func (x *DiffHunk) GetHeader() string {
@@ -25190,7 +25344,7 @@ type TaskDiffFile struct {
 
 func (x *TaskDiffFile) Reset() {
 	*x = TaskDiffFile{}
-	mi := &file_plan_v1_plan_proto_msgTypes[285]
+	mi := &file_plan_v1_plan_proto_msgTypes[287]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25202,7 +25356,7 @@ func (x *TaskDiffFile) String() string {
 func (*TaskDiffFile) ProtoMessage() {}
 
 func (x *TaskDiffFile) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[285]
+	mi := &file_plan_v1_plan_proto_msgTypes[287]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25215,7 +25369,7 @@ func (x *TaskDiffFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskDiffFile.ProtoReflect.Descriptor instead.
 func (*TaskDiffFile) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{285}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{287}
 }
 
 func (x *TaskDiffFile) GetPath() string {
@@ -25325,7 +25479,7 @@ type TaskFileDiff struct {
 
 func (x *TaskFileDiff) Reset() {
 	*x = TaskFileDiff{}
-	mi := &file_plan_v1_plan_proto_msgTypes[286]
+	mi := &file_plan_v1_plan_proto_msgTypes[288]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25337,7 +25491,7 @@ func (x *TaskFileDiff) String() string {
 func (*TaskFileDiff) ProtoMessage() {}
 
 func (x *TaskFileDiff) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[286]
+	mi := &file_plan_v1_plan_proto_msgTypes[288]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25350,7 +25504,7 @@ func (x *TaskFileDiff) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskFileDiff.ProtoReflect.Descriptor instead.
 func (*TaskFileDiff) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{286}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{288}
 }
 
 func (x *TaskFileDiff) GetPath() string {
@@ -25465,7 +25619,7 @@ type TaskRef struct {
 
 func (x *TaskRef) Reset() {
 	*x = TaskRef{}
-	mi := &file_plan_v1_plan_proto_msgTypes[287]
+	mi := &file_plan_v1_plan_proto_msgTypes[289]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25477,7 +25631,7 @@ func (x *TaskRef) String() string {
 func (*TaskRef) ProtoMessage() {}
 
 func (x *TaskRef) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[287]
+	mi := &file_plan_v1_plan_proto_msgTypes[289]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25490,7 +25644,7 @@ func (x *TaskRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskRef.ProtoReflect.Descriptor instead.
 func (*TaskRef) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{287}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{289}
 }
 
 func (x *TaskRef) GetRef() isTaskRef_Ref {
@@ -25557,7 +25711,7 @@ type TaskServiceDiffRequest struct {
 
 func (x *TaskServiceDiffRequest) Reset() {
 	*x = TaskServiceDiffRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[288]
+	mi := &file_plan_v1_plan_proto_msgTypes[290]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25569,7 +25723,7 @@ func (x *TaskServiceDiffRequest) String() string {
 func (*TaskServiceDiffRequest) ProtoMessage() {}
 
 func (x *TaskServiceDiffRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[288]
+	mi := &file_plan_v1_plan_proto_msgTypes[290]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25582,7 +25736,7 @@ func (x *TaskServiceDiffRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceDiffRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceDiffRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{288}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{290}
 }
 
 func (x *TaskServiceDiffRequest) GetTask() *TaskRef {
@@ -25645,7 +25799,7 @@ type TaskServiceDiffResponse struct {
 
 func (x *TaskServiceDiffResponse) Reset() {
 	*x = TaskServiceDiffResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[289]
+	mi := &file_plan_v1_plan_proto_msgTypes[291]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25657,7 +25811,7 @@ func (x *TaskServiceDiffResponse) String() string {
 func (*TaskServiceDiffResponse) ProtoMessage() {}
 
 func (x *TaskServiceDiffResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[289]
+	mi := &file_plan_v1_plan_proto_msgTypes[291]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25670,7 +25824,7 @@ func (x *TaskServiceDiffResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceDiffResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceDiffResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{289}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{291}
 }
 
 func (x *TaskServiceDiffResponse) GetFiles() []*TaskDiffFile {
@@ -25718,7 +25872,7 @@ type TaskServiceStopRequest struct {
 
 func (x *TaskServiceStopRequest) Reset() {
 	*x = TaskServiceStopRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[290]
+	mi := &file_plan_v1_plan_proto_msgTypes[292]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25730,7 +25884,7 @@ func (x *TaskServiceStopRequest) String() string {
 func (*TaskServiceStopRequest) ProtoMessage() {}
 
 func (x *TaskServiceStopRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[290]
+	mi := &file_plan_v1_plan_proto_msgTypes[292]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25743,7 +25897,7 @@ func (x *TaskServiceStopRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceStopRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceStopRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{290}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{292}
 }
 
 func (x *TaskServiceStopRequest) GetTaskId() string {
@@ -25763,7 +25917,7 @@ type TaskServiceStopResponse struct {
 
 func (x *TaskServiceStopResponse) Reset() {
 	*x = TaskServiceStopResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[291]
+	mi := &file_plan_v1_plan_proto_msgTypes[293]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25775,7 +25929,7 @@ func (x *TaskServiceStopResponse) String() string {
 func (*TaskServiceStopResponse) ProtoMessage() {}
 
 func (x *TaskServiceStopResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[291]
+	mi := &file_plan_v1_plan_proto_msgTypes[293]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25788,7 +25942,7 @@ func (x *TaskServiceStopResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceStopResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceStopResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{291}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{293}
 }
 
 func (x *TaskServiceStopResponse) GetTask() *Task {
@@ -25812,7 +25966,7 @@ type TaskServiceSendRequest struct {
 
 func (x *TaskServiceSendRequest) Reset() {
 	*x = TaskServiceSendRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[292]
+	mi := &file_plan_v1_plan_proto_msgTypes[294]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25824,7 +25978,7 @@ func (x *TaskServiceSendRequest) String() string {
 func (*TaskServiceSendRequest) ProtoMessage() {}
 
 func (x *TaskServiceSendRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[292]
+	mi := &file_plan_v1_plan_proto_msgTypes[294]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25837,7 +25991,7 @@ func (x *TaskServiceSendRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceSendRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceSendRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{292}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{294}
 }
 
 func (x *TaskServiceSendRequest) GetTaskId() string {
@@ -25871,7 +26025,7 @@ type TaskServiceSendResponse struct {
 
 func (x *TaskServiceSendResponse) Reset() {
 	*x = TaskServiceSendResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[293]
+	mi := &file_plan_v1_plan_proto_msgTypes[295]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25883,7 +26037,7 @@ func (x *TaskServiceSendResponse) String() string {
 func (*TaskServiceSendResponse) ProtoMessage() {}
 
 func (x *TaskServiceSendResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[293]
+	mi := &file_plan_v1_plan_proto_msgTypes[295]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25896,7 +26050,7 @@ func (x *TaskServiceSendResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceSendResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceSendResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{293}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{295}
 }
 
 func (x *TaskServiceSendResponse) GetEvent() *TaskEvent {
@@ -25916,7 +26070,7 @@ type TaskServicePauseRequest struct {
 
 func (x *TaskServicePauseRequest) Reset() {
 	*x = TaskServicePauseRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[294]
+	mi := &file_plan_v1_plan_proto_msgTypes[296]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25928,7 +26082,7 @@ func (x *TaskServicePauseRequest) String() string {
 func (*TaskServicePauseRequest) ProtoMessage() {}
 
 func (x *TaskServicePauseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[294]
+	mi := &file_plan_v1_plan_proto_msgTypes[296]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25941,7 +26095,7 @@ func (x *TaskServicePauseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServicePauseRequest.ProtoReflect.Descriptor instead.
 func (*TaskServicePauseRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{294}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{296}
 }
 
 func (x *TaskServicePauseRequest) GetTaskId() string {
@@ -25961,7 +26115,7 @@ type TaskServicePauseResponse struct {
 
 func (x *TaskServicePauseResponse) Reset() {
 	*x = TaskServicePauseResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[295]
+	mi := &file_plan_v1_plan_proto_msgTypes[297]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25973,7 +26127,7 @@ func (x *TaskServicePauseResponse) String() string {
 func (*TaskServicePauseResponse) ProtoMessage() {}
 
 func (x *TaskServicePauseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[295]
+	mi := &file_plan_v1_plan_proto_msgTypes[297]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25986,7 +26140,7 @@ func (x *TaskServicePauseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServicePauseResponse.ProtoReflect.Descriptor instead.
 func (*TaskServicePauseResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{295}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{297}
 }
 
 func (x *TaskServicePauseResponse) GetTask() *Task {
@@ -26006,7 +26160,7 @@ type TaskServiceResumeRequest struct {
 
 func (x *TaskServiceResumeRequest) Reset() {
 	*x = TaskServiceResumeRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[296]
+	mi := &file_plan_v1_plan_proto_msgTypes[298]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26018,7 +26172,7 @@ func (x *TaskServiceResumeRequest) String() string {
 func (*TaskServiceResumeRequest) ProtoMessage() {}
 
 func (x *TaskServiceResumeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[296]
+	mi := &file_plan_v1_plan_proto_msgTypes[298]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26031,7 +26185,7 @@ func (x *TaskServiceResumeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceResumeRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceResumeRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{296}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{298}
 }
 
 func (x *TaskServiceResumeRequest) GetTaskId() string {
@@ -26051,7 +26205,7 @@ type TaskServiceResumeResponse struct {
 
 func (x *TaskServiceResumeResponse) Reset() {
 	*x = TaskServiceResumeResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[297]
+	mi := &file_plan_v1_plan_proto_msgTypes[299]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26063,7 +26217,7 @@ func (x *TaskServiceResumeResponse) String() string {
 func (*TaskServiceResumeResponse) ProtoMessage() {}
 
 func (x *TaskServiceResumeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[297]
+	mi := &file_plan_v1_plan_proto_msgTypes[299]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26076,7 +26230,7 @@ func (x *TaskServiceResumeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceResumeResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceResumeResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{297}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{299}
 }
 
 func (x *TaskServiceResumeResponse) GetTask() *Task {
@@ -26096,7 +26250,7 @@ type TaskServiceStartRequest struct {
 
 func (x *TaskServiceStartRequest) Reset() {
 	*x = TaskServiceStartRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[298]
+	mi := &file_plan_v1_plan_proto_msgTypes[300]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26108,7 +26262,7 @@ func (x *TaskServiceStartRequest) String() string {
 func (*TaskServiceStartRequest) ProtoMessage() {}
 
 func (x *TaskServiceStartRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[298]
+	mi := &file_plan_v1_plan_proto_msgTypes[300]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26121,7 +26275,7 @@ func (x *TaskServiceStartRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceStartRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceStartRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{298}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{300}
 }
 
 func (x *TaskServiceStartRequest) GetTaskId() string {
@@ -26141,7 +26295,7 @@ type TaskServiceStartResponse struct {
 
 func (x *TaskServiceStartResponse) Reset() {
 	*x = TaskServiceStartResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[299]
+	mi := &file_plan_v1_plan_proto_msgTypes[301]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26153,7 +26307,7 @@ func (x *TaskServiceStartResponse) String() string {
 func (*TaskServiceStartResponse) ProtoMessage() {}
 
 func (x *TaskServiceStartResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[299]
+	mi := &file_plan_v1_plan_proto_msgTypes[301]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26166,7 +26320,7 @@ func (x *TaskServiceStartResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceStartResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceStartResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{299}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{301}
 }
 
 func (x *TaskServiceStartResponse) GetTask() *Task {
@@ -26198,7 +26352,7 @@ type TaskServiceWatchRequest struct {
 
 func (x *TaskServiceWatchRequest) Reset() {
 	*x = TaskServiceWatchRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[300]
+	mi := &file_plan_v1_plan_proto_msgTypes[302]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26210,7 +26364,7 @@ func (x *TaskServiceWatchRequest) String() string {
 func (*TaskServiceWatchRequest) ProtoMessage() {}
 
 func (x *TaskServiceWatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[300]
+	mi := &file_plan_v1_plan_proto_msgTypes[302]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26223,7 +26377,7 @@ func (x *TaskServiceWatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceWatchRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceWatchRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{300}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{302}
 }
 
 func (x *TaskServiceWatchRequest) GetTaskId() string {
@@ -26278,7 +26432,7 @@ type TaskServiceWatchResponse struct {
 
 func (x *TaskServiceWatchResponse) Reset() {
 	*x = TaskServiceWatchResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[301]
+	mi := &file_plan_v1_plan_proto_msgTypes[303]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26290,7 +26444,7 @@ func (x *TaskServiceWatchResponse) String() string {
 func (*TaskServiceWatchResponse) ProtoMessage() {}
 
 func (x *TaskServiceWatchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[301]
+	mi := &file_plan_v1_plan_proto_msgTypes[303]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26303,7 +26457,7 @@ func (x *TaskServiceWatchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceWatchResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceWatchResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{301}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{303}
 }
 
 func (x *TaskServiceWatchResponse) GetEvent() *TaskEvent {
@@ -26325,7 +26479,7 @@ type TaskServiceCleanRequest struct {
 
 func (x *TaskServiceCleanRequest) Reset() {
 	*x = TaskServiceCleanRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[302]
+	mi := &file_plan_v1_plan_proto_msgTypes[304]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26337,7 +26491,7 @@ func (x *TaskServiceCleanRequest) String() string {
 func (*TaskServiceCleanRequest) ProtoMessage() {}
 
 func (x *TaskServiceCleanRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[302]
+	mi := &file_plan_v1_plan_proto_msgTypes[304]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26350,7 +26504,7 @@ func (x *TaskServiceCleanRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceCleanRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceCleanRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{302}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{304}
 }
 
 func (x *TaskServiceCleanRequest) GetTaskId() string {
@@ -26377,7 +26531,7 @@ type TaskServiceCleanResponse struct {
 
 func (x *TaskServiceCleanResponse) Reset() {
 	*x = TaskServiceCleanResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[303]
+	mi := &file_plan_v1_plan_proto_msgTypes[305]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26389,7 +26543,7 @@ func (x *TaskServiceCleanResponse) String() string {
 func (*TaskServiceCleanResponse) ProtoMessage() {}
 
 func (x *TaskServiceCleanResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[303]
+	mi := &file_plan_v1_plan_proto_msgTypes[305]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26402,7 +26556,7 @@ func (x *TaskServiceCleanResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceCleanResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceCleanResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{303}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{305}
 }
 
 func (x *TaskServiceCleanResponse) GetTask() *Task {
@@ -26430,7 +26584,7 @@ type TaskServiceDependRequest struct {
 
 func (x *TaskServiceDependRequest) Reset() {
 	*x = TaskServiceDependRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[304]
+	mi := &file_plan_v1_plan_proto_msgTypes[306]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26442,7 +26596,7 @@ func (x *TaskServiceDependRequest) String() string {
 func (*TaskServiceDependRequest) ProtoMessage() {}
 
 func (x *TaskServiceDependRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[304]
+	mi := &file_plan_v1_plan_proto_msgTypes[306]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26455,7 +26609,7 @@ func (x *TaskServiceDependRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceDependRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceDependRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{304}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{306}
 }
 
 func (x *TaskServiceDependRequest) GetTaskId() string {
@@ -26499,7 +26653,7 @@ type TaskAfter struct {
 
 func (x *TaskAfter) Reset() {
 	*x = TaskAfter{}
-	mi := &file_plan_v1_plan_proto_msgTypes[305]
+	mi := &file_plan_v1_plan_proto_msgTypes[307]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26511,7 +26665,7 @@ func (x *TaskAfter) String() string {
 func (*TaskAfter) ProtoMessage() {}
 
 func (x *TaskAfter) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[305]
+	mi := &file_plan_v1_plan_proto_msgTypes[307]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26524,7 +26678,7 @@ func (x *TaskAfter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskAfter.ProtoReflect.Descriptor instead.
 func (*TaskAfter) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{305}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{307}
 }
 
 func (x *TaskAfter) GetTask() string {
@@ -26553,7 +26707,7 @@ type TaskServiceDependResponse struct {
 
 func (x *TaskServiceDependResponse) Reset() {
 	*x = TaskServiceDependResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[306]
+	mi := &file_plan_v1_plan_proto_msgTypes[308]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26565,7 +26719,7 @@ func (x *TaskServiceDependResponse) String() string {
 func (*TaskServiceDependResponse) ProtoMessage() {}
 
 func (x *TaskServiceDependResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[306]
+	mi := &file_plan_v1_plan_proto_msgTypes[308]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26578,7 +26732,7 @@ func (x *TaskServiceDependResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceDependResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceDependResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{306}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{308}
 }
 
 func (x *TaskServiceDependResponse) GetTask() *Task {
@@ -26607,7 +26761,7 @@ type TaskServiceGroupRequest struct {
 
 func (x *TaskServiceGroupRequest) Reset() {
 	*x = TaskServiceGroupRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[307]
+	mi := &file_plan_v1_plan_proto_msgTypes[309]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26619,7 +26773,7 @@ func (x *TaskServiceGroupRequest) String() string {
 func (*TaskServiceGroupRequest) ProtoMessage() {}
 
 func (x *TaskServiceGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[307]
+	mi := &file_plan_v1_plan_proto_msgTypes[309]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26632,7 +26786,7 @@ func (x *TaskServiceGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceGroupRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceGroupRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{307}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{309}
 }
 
 func (x *TaskServiceGroupRequest) GetTaskId() string {
@@ -26659,7 +26813,7 @@ type TaskServiceGroupResponse struct {
 
 func (x *TaskServiceGroupResponse) Reset() {
 	*x = TaskServiceGroupResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[308]
+	mi := &file_plan_v1_plan_proto_msgTypes[310]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26671,7 +26825,7 @@ func (x *TaskServiceGroupResponse) String() string {
 func (*TaskServiceGroupResponse) ProtoMessage() {}
 
 func (x *TaskServiceGroupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[308]
+	mi := &file_plan_v1_plan_proto_msgTypes[310]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26684,7 +26838,7 @@ func (x *TaskServiceGroupResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceGroupResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceGroupResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{308}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{310}
 }
 
 func (x *TaskServiceGroupResponse) GetTask() *Task {
@@ -26704,7 +26858,7 @@ type TaskServiceDeleteRequest struct {
 
 func (x *TaskServiceDeleteRequest) Reset() {
 	*x = TaskServiceDeleteRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[309]
+	mi := &file_plan_v1_plan_proto_msgTypes[311]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26716,7 +26870,7 @@ func (x *TaskServiceDeleteRequest) String() string {
 func (*TaskServiceDeleteRequest) ProtoMessage() {}
 
 func (x *TaskServiceDeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[309]
+	mi := &file_plan_v1_plan_proto_msgTypes[311]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26729,7 +26883,7 @@ func (x *TaskServiceDeleteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceDeleteRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceDeleteRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{309}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{311}
 }
 
 func (x *TaskServiceDeleteRequest) GetTaskId() string {
@@ -26749,7 +26903,7 @@ type TaskServiceDeleteResponse struct {
 
 func (x *TaskServiceDeleteResponse) Reset() {
 	*x = TaskServiceDeleteResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[310]
+	mi := &file_plan_v1_plan_proto_msgTypes[312]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26761,7 +26915,7 @@ func (x *TaskServiceDeleteResponse) String() string {
 func (*TaskServiceDeleteResponse) ProtoMessage() {}
 
 func (x *TaskServiceDeleteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[310]
+	mi := &file_plan_v1_plan_proto_msgTypes[312]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26774,7 +26928,7 @@ func (x *TaskServiceDeleteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceDeleteResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceDeleteResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{310}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{312}
 }
 
 func (x *TaskServiceDeleteResponse) GetTask() *Task {
@@ -26800,7 +26954,7 @@ type TaskServiceDoneRequest struct {
 
 func (x *TaskServiceDoneRequest) Reset() {
 	*x = TaskServiceDoneRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[311]
+	mi := &file_plan_v1_plan_proto_msgTypes[313]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26812,7 +26966,7 @@ func (x *TaskServiceDoneRequest) String() string {
 func (*TaskServiceDoneRequest) ProtoMessage() {}
 
 func (x *TaskServiceDoneRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[311]
+	mi := &file_plan_v1_plan_proto_msgTypes[313]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26825,7 +26979,7 @@ func (x *TaskServiceDoneRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceDoneRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceDoneRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{311}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{313}
 }
 
 func (x *TaskServiceDoneRequest) GetTaskId() string {
@@ -26866,7 +27020,7 @@ type TaskServiceDoneResponse struct {
 
 func (x *TaskServiceDoneResponse) Reset() {
 	*x = TaskServiceDoneResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[312]
+	mi := &file_plan_v1_plan_proto_msgTypes[314]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26878,7 +27032,7 @@ func (x *TaskServiceDoneResponse) String() string {
 func (*TaskServiceDoneResponse) ProtoMessage() {}
 
 func (x *TaskServiceDoneResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[312]
+	mi := &file_plan_v1_plan_proto_msgTypes[314]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26891,7 +27045,7 @@ func (x *TaskServiceDoneResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceDoneResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceDoneResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{312}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{314}
 }
 
 func (x *TaskServiceDoneResponse) GetTask() *Task {
@@ -26915,7 +27069,7 @@ type TaskServiceCancelRequest struct {
 
 func (x *TaskServiceCancelRequest) Reset() {
 	*x = TaskServiceCancelRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[313]
+	mi := &file_plan_v1_plan_proto_msgTypes[315]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26927,7 +27081,7 @@ func (x *TaskServiceCancelRequest) String() string {
 func (*TaskServiceCancelRequest) ProtoMessage() {}
 
 func (x *TaskServiceCancelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[313]
+	mi := &file_plan_v1_plan_proto_msgTypes[315]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26940,7 +27094,7 @@ func (x *TaskServiceCancelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceCancelRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceCancelRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{313}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{315}
 }
 
 func (x *TaskServiceCancelRequest) GetTaskId() string {
@@ -26974,7 +27128,7 @@ type TaskServiceCancelResponse struct {
 
 func (x *TaskServiceCancelResponse) Reset() {
 	*x = TaskServiceCancelResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[314]
+	mi := &file_plan_v1_plan_proto_msgTypes[316]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26986,7 +27140,7 @@ func (x *TaskServiceCancelResponse) String() string {
 func (*TaskServiceCancelResponse) ProtoMessage() {}
 
 func (x *TaskServiceCancelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[314]
+	mi := &file_plan_v1_plan_proto_msgTypes[316]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26999,7 +27153,7 @@ func (x *TaskServiceCancelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceCancelResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceCancelResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{314}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{316}
 }
 
 func (x *TaskServiceCancelResponse) GetTask() *Task {
@@ -27023,7 +27177,7 @@ type TaskServiceContinueRequest struct {
 
 func (x *TaskServiceContinueRequest) Reset() {
 	*x = TaskServiceContinueRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[315]
+	mi := &file_plan_v1_plan_proto_msgTypes[317]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27035,7 +27189,7 @@ func (x *TaskServiceContinueRequest) String() string {
 func (*TaskServiceContinueRequest) ProtoMessage() {}
 
 func (x *TaskServiceContinueRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[315]
+	mi := &file_plan_v1_plan_proto_msgTypes[317]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27048,7 +27202,7 @@ func (x *TaskServiceContinueRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceContinueRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceContinueRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{315}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{317}
 }
 
 func (x *TaskServiceContinueRequest) GetTaskId() string {
@@ -27082,7 +27236,7 @@ type TaskServiceContinueResponse struct {
 
 func (x *TaskServiceContinueResponse) Reset() {
 	*x = TaskServiceContinueResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[316]
+	mi := &file_plan_v1_plan_proto_msgTypes[318]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27094,7 +27248,7 @@ func (x *TaskServiceContinueResponse) String() string {
 func (*TaskServiceContinueResponse) ProtoMessage() {}
 
 func (x *TaskServiceContinueResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[316]
+	mi := &file_plan_v1_plan_proto_msgTypes[318]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27107,7 +27261,7 @@ func (x *TaskServiceContinueResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceContinueResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceContinueResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{316}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{318}
 }
 
 func (x *TaskServiceContinueResponse) GetTask() *Task {
@@ -27169,7 +27323,7 @@ type TaskServiceUpdateRequest struct {
 
 func (x *TaskServiceUpdateRequest) Reset() {
 	*x = TaskServiceUpdateRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[317]
+	mi := &file_plan_v1_plan_proto_msgTypes[319]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27181,7 +27335,7 @@ func (x *TaskServiceUpdateRequest) String() string {
 func (*TaskServiceUpdateRequest) ProtoMessage() {}
 
 func (x *TaskServiceUpdateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[317]
+	mi := &file_plan_v1_plan_proto_msgTypes[319]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27194,7 +27348,7 @@ func (x *TaskServiceUpdateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceUpdateRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceUpdateRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{317}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{319}
 }
 
 func (x *TaskServiceUpdateRequest) GetTaskId() string {
@@ -27319,7 +27473,7 @@ type TaskServiceUpdateResponse struct {
 
 func (x *TaskServiceUpdateResponse) Reset() {
 	*x = TaskServiceUpdateResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[318]
+	mi := &file_plan_v1_plan_proto_msgTypes[320]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27331,7 +27485,7 @@ func (x *TaskServiceUpdateResponse) String() string {
 func (*TaskServiceUpdateResponse) ProtoMessage() {}
 
 func (x *TaskServiceUpdateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[318]
+	mi := &file_plan_v1_plan_proto_msgTypes[320]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27344,7 +27498,7 @@ func (x *TaskServiceUpdateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceUpdateResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceUpdateResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{318}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{320}
 }
 
 func (x *TaskServiceUpdateResponse) GetTask() *Task {
@@ -27366,7 +27520,7 @@ type TaskServiceDescribeRequest struct {
 
 func (x *TaskServiceDescribeRequest) Reset() {
 	*x = TaskServiceDescribeRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[319]
+	mi := &file_plan_v1_plan_proto_msgTypes[321]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27378,7 +27532,7 @@ func (x *TaskServiceDescribeRequest) String() string {
 func (*TaskServiceDescribeRequest) ProtoMessage() {}
 
 func (x *TaskServiceDescribeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[319]
+	mi := &file_plan_v1_plan_proto_msgTypes[321]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27391,7 +27545,7 @@ func (x *TaskServiceDescribeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceDescribeRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceDescribeRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{319}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{321}
 }
 
 func (x *TaskServiceDescribeRequest) GetAzima() string {
@@ -27418,7 +27572,7 @@ type TaskServiceDescribeResponse struct {
 
 func (x *TaskServiceDescribeResponse) Reset() {
 	*x = TaskServiceDescribeResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[320]
+	mi := &file_plan_v1_plan_proto_msgTypes[322]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27430,7 +27584,7 @@ func (x *TaskServiceDescribeResponse) String() string {
 func (*TaskServiceDescribeResponse) ProtoMessage() {}
 
 func (x *TaskServiceDescribeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[320]
+	mi := &file_plan_v1_plan_proto_msgTypes[322]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27443,7 +27597,7 @@ func (x *TaskServiceDescribeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceDescribeResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceDescribeResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{320}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{322}
 }
 
 func (x *TaskServiceDescribeResponse) GetTask() *Task {
@@ -27463,7 +27617,7 @@ type TaskServiceOpenRequest struct {
 
 func (x *TaskServiceOpenRequest) Reset() {
 	*x = TaskServiceOpenRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[321]
+	mi := &file_plan_v1_plan_proto_msgTypes[323]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27475,7 +27629,7 @@ func (x *TaskServiceOpenRequest) String() string {
 func (*TaskServiceOpenRequest) ProtoMessage() {}
 
 func (x *TaskServiceOpenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[321]
+	mi := &file_plan_v1_plan_proto_msgTypes[323]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27488,7 +27642,7 @@ func (x *TaskServiceOpenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceOpenRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceOpenRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{321}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{323}
 }
 
 func (x *TaskServiceOpenRequest) GetAzima() string {
@@ -27508,7 +27662,7 @@ type TaskServiceOpenResponse struct {
 
 func (x *TaskServiceOpenResponse) Reset() {
 	*x = TaskServiceOpenResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[322]
+	mi := &file_plan_v1_plan_proto_msgTypes[324]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27520,7 +27674,7 @@ func (x *TaskServiceOpenResponse) String() string {
 func (*TaskServiceOpenResponse) ProtoMessage() {}
 
 func (x *TaskServiceOpenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[322]
+	mi := &file_plan_v1_plan_proto_msgTypes[324]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27533,7 +27687,7 @@ func (x *TaskServiceOpenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceOpenResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceOpenResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{322}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{324}
 }
 
 func (x *TaskServiceOpenResponse) GetTask() *Task {
@@ -27555,7 +27709,7 @@ type TaskServiceMoveRequest struct {
 
 func (x *TaskServiceMoveRequest) Reset() {
 	*x = TaskServiceMoveRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[323]
+	mi := &file_plan_v1_plan_proto_msgTypes[325]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27567,7 +27721,7 @@ func (x *TaskServiceMoveRequest) String() string {
 func (*TaskServiceMoveRequest) ProtoMessage() {}
 
 func (x *TaskServiceMoveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[323]
+	mi := &file_plan_v1_plan_proto_msgTypes[325]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27580,7 +27734,7 @@ func (x *TaskServiceMoveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceMoveRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceMoveRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{323}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{325}
 }
 
 func (x *TaskServiceMoveRequest) GetAzima() string {
@@ -27607,7 +27761,7 @@ type TaskServiceMoveResponse struct {
 
 func (x *TaskServiceMoveResponse) Reset() {
 	*x = TaskServiceMoveResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[324]
+	mi := &file_plan_v1_plan_proto_msgTypes[326]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27619,7 +27773,7 @@ func (x *TaskServiceMoveResponse) String() string {
 func (*TaskServiceMoveResponse) ProtoMessage() {}
 
 func (x *TaskServiceMoveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[324]
+	mi := &file_plan_v1_plan_proto_msgTypes[326]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27632,7 +27786,7 @@ func (x *TaskServiceMoveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceMoveResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceMoveResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{324}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{326}
 }
 
 func (x *TaskServiceMoveResponse) GetTask() *Task {
@@ -27661,7 +27815,7 @@ type TaskServiceRankRequest struct {
 
 func (x *TaskServiceRankRequest) Reset() {
 	*x = TaskServiceRankRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[325]
+	mi := &file_plan_v1_plan_proto_msgTypes[327]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27673,7 +27827,7 @@ func (x *TaskServiceRankRequest) String() string {
 func (*TaskServiceRankRequest) ProtoMessage() {}
 
 func (x *TaskServiceRankRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[325]
+	mi := &file_plan_v1_plan_proto_msgTypes[327]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27686,7 +27840,7 @@ func (x *TaskServiceRankRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceRankRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceRankRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{325}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{327}
 }
 
 func (x *TaskServiceRankRequest) GetAzima() string {
@@ -27734,7 +27888,7 @@ type TaskServiceRankResponse struct {
 
 func (x *TaskServiceRankResponse) Reset() {
 	*x = TaskServiceRankResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[326]
+	mi := &file_plan_v1_plan_proto_msgTypes[328]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27746,7 +27900,7 @@ func (x *TaskServiceRankResponse) String() string {
 func (*TaskServiceRankResponse) ProtoMessage() {}
 
 func (x *TaskServiceRankResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[326]
+	mi := &file_plan_v1_plan_proto_msgTypes[328]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27759,7 +27913,7 @@ func (x *TaskServiceRankResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceRankResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceRankResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{326}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{328}
 }
 
 func (x *TaskServiceRankResponse) GetAzimas() []*Task {
@@ -27791,7 +27945,7 @@ type TaskServiceCommentRequest struct {
 
 func (x *TaskServiceCommentRequest) Reset() {
 	*x = TaskServiceCommentRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[327]
+	mi := &file_plan_v1_plan_proto_msgTypes[329]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27803,7 +27957,7 @@ func (x *TaskServiceCommentRequest) String() string {
 func (*TaskServiceCommentRequest) ProtoMessage() {}
 
 func (x *TaskServiceCommentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[327]
+	mi := &file_plan_v1_plan_proto_msgTypes[329]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27816,7 +27970,7 @@ func (x *TaskServiceCommentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceCommentRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceCommentRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{327}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{329}
 }
 
 func (x *TaskServiceCommentRequest) GetTaskId() string {
@@ -27880,7 +28034,7 @@ type TaskServiceCommentResponse struct {
 
 func (x *TaskServiceCommentResponse) Reset() {
 	*x = TaskServiceCommentResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[328]
+	mi := &file_plan_v1_plan_proto_msgTypes[330]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27892,7 +28046,7 @@ func (x *TaskServiceCommentResponse) String() string {
 func (*TaskServiceCommentResponse) ProtoMessage() {}
 
 func (x *TaskServiceCommentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[328]
+	mi := &file_plan_v1_plan_proto_msgTypes[330]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27905,7 +28059,7 @@ func (x *TaskServiceCommentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceCommentResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceCommentResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{328}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{330}
 }
 
 func (x *TaskServiceCommentResponse) GetComment() *TaskComment {
@@ -27934,7 +28088,7 @@ type TaskServiceTurnCommentsRequest struct {
 
 func (x *TaskServiceTurnCommentsRequest) Reset() {
 	*x = TaskServiceTurnCommentsRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[329]
+	mi := &file_plan_v1_plan_proto_msgTypes[331]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27946,7 +28100,7 @@ func (x *TaskServiceTurnCommentsRequest) String() string {
 func (*TaskServiceTurnCommentsRequest) ProtoMessage() {}
 
 func (x *TaskServiceTurnCommentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[329]
+	mi := &file_plan_v1_plan_proto_msgTypes[331]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27959,7 +28113,7 @@ func (x *TaskServiceTurnCommentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceTurnCommentsRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceTurnCommentsRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{329}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{331}
 }
 
 func (x *TaskServiceTurnCommentsRequest) GetTaskId() string {
@@ -27988,7 +28142,7 @@ type TaskServiceTurnCommentsResponse struct {
 
 func (x *TaskServiceTurnCommentsResponse) Reset() {
 	*x = TaskServiceTurnCommentsResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[330]
+	mi := &file_plan_v1_plan_proto_msgTypes[332]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28000,7 +28154,7 @@ func (x *TaskServiceTurnCommentsResponse) String() string {
 func (*TaskServiceTurnCommentsResponse) ProtoMessage() {}
 
 func (x *TaskServiceTurnCommentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[330]
+	mi := &file_plan_v1_plan_proto_msgTypes[332]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28013,7 +28167,7 @@ func (x *TaskServiceTurnCommentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceTurnCommentsResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceTurnCommentsResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{330}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{332}
 }
 
 func (x *TaskServiceTurnCommentsResponse) GetTask() *Task {
@@ -28050,7 +28204,7 @@ type TaskServiceUpdateModelsRequest struct {
 
 func (x *TaskServiceUpdateModelsRequest) Reset() {
 	*x = TaskServiceUpdateModelsRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[331]
+	mi := &file_plan_v1_plan_proto_msgTypes[333]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28062,7 +28216,7 @@ func (x *TaskServiceUpdateModelsRequest) String() string {
 func (*TaskServiceUpdateModelsRequest) ProtoMessage() {}
 
 func (x *TaskServiceUpdateModelsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[331]
+	mi := &file_plan_v1_plan_proto_msgTypes[333]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28075,7 +28229,7 @@ func (x *TaskServiceUpdateModelsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceUpdateModelsRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceUpdateModelsRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{331}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{333}
 }
 
 func (x *TaskServiceUpdateModelsRequest) GetProvider() Provider {
@@ -28142,7 +28296,7 @@ type TaskServiceUpdateModelsResponse struct {
 
 func (x *TaskServiceUpdateModelsResponse) Reset() {
 	*x = TaskServiceUpdateModelsResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[332]
+	mi := &file_plan_v1_plan_proto_msgTypes[334]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28154,7 +28308,7 @@ func (x *TaskServiceUpdateModelsResponse) String() string {
 func (*TaskServiceUpdateModelsResponse) ProtoMessage() {}
 
 func (x *TaskServiceUpdateModelsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[332]
+	mi := &file_plan_v1_plan_proto_msgTypes[334]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28167,7 +28321,7 @@ func (x *TaskServiceUpdateModelsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceUpdateModelsResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceUpdateModelsResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{332}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{334}
 }
 
 func (x *TaskServiceUpdateModelsResponse) GetText() string {
@@ -28243,7 +28397,7 @@ type ServeServiceRunRequest struct {
 
 func (x *ServeServiceRunRequest) Reset() {
 	*x = ServeServiceRunRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[333]
+	mi := &file_plan_v1_plan_proto_msgTypes[335]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28255,7 +28409,7 @@ func (x *ServeServiceRunRequest) String() string {
 func (*ServeServiceRunRequest) ProtoMessage() {}
 
 func (x *ServeServiceRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[333]
+	mi := &file_plan_v1_plan_proto_msgTypes[335]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28268,7 +28422,7 @@ func (x *ServeServiceRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServeServiceRunRequest.ProtoReflect.Descriptor instead.
 func (*ServeServiceRunRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{333}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{335}
 }
 
 func (x *ServeServiceRunRequest) GetName() string {
@@ -28330,7 +28484,7 @@ type ServeServiceRunResponse struct {
 
 func (x *ServeServiceRunResponse) Reset() {
 	*x = ServeServiceRunResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[334]
+	mi := &file_plan_v1_plan_proto_msgTypes[336]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28342,7 +28496,7 @@ func (x *ServeServiceRunResponse) String() string {
 func (*ServeServiceRunResponse) ProtoMessage() {}
 
 func (x *ServeServiceRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[334]
+	mi := &file_plan_v1_plan_proto_msgTypes[336]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28355,7 +28509,7 @@ func (x *ServeServiceRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServeServiceRunResponse.ProtoReflect.Descriptor instead.
 func (*ServeServiceRunResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{334}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{336}
 }
 
 func (x *ServeServiceRunResponse) GetServe() *Serve {
@@ -28375,7 +28529,7 @@ type ServeServiceListRequest struct {
 
 func (x *ServeServiceListRequest) Reset() {
 	*x = ServeServiceListRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[335]
+	mi := &file_plan_v1_plan_proto_msgTypes[337]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28387,7 +28541,7 @@ func (x *ServeServiceListRequest) String() string {
 func (*ServeServiceListRequest) ProtoMessage() {}
 
 func (x *ServeServiceListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[335]
+	mi := &file_plan_v1_plan_proto_msgTypes[337]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28400,7 +28554,7 @@ func (x *ServeServiceListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServeServiceListRequest.ProtoReflect.Descriptor instead.
 func (*ServeServiceListRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{335}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{337}
 }
 
 func (x *ServeServiceListRequest) GetTaskId() string {
@@ -28420,7 +28574,7 @@ type ServeServiceListResponse struct {
 
 func (x *ServeServiceListResponse) Reset() {
 	*x = ServeServiceListResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[336]
+	mi := &file_plan_v1_plan_proto_msgTypes[338]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28432,7 +28586,7 @@ func (x *ServeServiceListResponse) String() string {
 func (*ServeServiceListResponse) ProtoMessage() {}
 
 func (x *ServeServiceListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[336]
+	mi := &file_plan_v1_plan_proto_msgTypes[338]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28445,7 +28599,7 @@ func (x *ServeServiceListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServeServiceListResponse.ProtoReflect.Descriptor instead.
 func (*ServeServiceListResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{336}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{338}
 }
 
 func (x *ServeServiceListResponse) GetServes() []*Serve {
@@ -28467,7 +28621,7 @@ type ServeServiceStopRequest struct {
 
 func (x *ServeServiceStopRequest) Reset() {
 	*x = ServeServiceStopRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[337]
+	mi := &file_plan_v1_plan_proto_msgTypes[339]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28479,7 +28633,7 @@ func (x *ServeServiceStopRequest) String() string {
 func (*ServeServiceStopRequest) ProtoMessage() {}
 
 func (x *ServeServiceStopRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[337]
+	mi := &file_plan_v1_plan_proto_msgTypes[339]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28492,7 +28646,7 @@ func (x *ServeServiceStopRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServeServiceStopRequest.ProtoReflect.Descriptor instead.
 func (*ServeServiceStopRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{337}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{339}
 }
 
 func (x *ServeServiceStopRequest) GetName() string {
@@ -28519,7 +28673,7 @@ type ServeServiceStopResponse struct {
 
 func (x *ServeServiceStopResponse) Reset() {
 	*x = ServeServiceStopResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[338]
+	mi := &file_plan_v1_plan_proto_msgTypes[340]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28531,7 +28685,7 @@ func (x *ServeServiceStopResponse) String() string {
 func (*ServeServiceStopResponse) ProtoMessage() {}
 
 func (x *ServeServiceStopResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[338]
+	mi := &file_plan_v1_plan_proto_msgTypes[340]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28544,7 +28698,7 @@ func (x *ServeServiceStopResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServeServiceStopResponse.ProtoReflect.Descriptor instead.
 func (*ServeServiceStopResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{338}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{340}
 }
 
 func (x *ServeServiceStopResponse) GetServe() *Serve {
@@ -28568,7 +28722,7 @@ type ServeServiceLogsRequest struct {
 
 func (x *ServeServiceLogsRequest) Reset() {
 	*x = ServeServiceLogsRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[339]
+	mi := &file_plan_v1_plan_proto_msgTypes[341]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28580,7 +28734,7 @@ func (x *ServeServiceLogsRequest) String() string {
 func (*ServeServiceLogsRequest) ProtoMessage() {}
 
 func (x *ServeServiceLogsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[339]
+	mi := &file_plan_v1_plan_proto_msgTypes[341]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28593,7 +28747,7 @@ func (x *ServeServiceLogsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServeServiceLogsRequest.ProtoReflect.Descriptor instead.
 func (*ServeServiceLogsRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{339}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{341}
 }
 
 func (x *ServeServiceLogsRequest) GetName() string {
@@ -28627,7 +28781,7 @@ type ServeServiceLogsResponse struct {
 
 func (x *ServeServiceLogsResponse) Reset() {
 	*x = ServeServiceLogsResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[340]
+	mi := &file_plan_v1_plan_proto_msgTypes[342]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28639,7 +28793,7 @@ func (x *ServeServiceLogsResponse) String() string {
 func (*ServeServiceLogsResponse) ProtoMessage() {}
 
 func (x *ServeServiceLogsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[340]
+	mi := &file_plan_v1_plan_proto_msgTypes[342]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28652,7 +28806,7 @@ func (x *ServeServiceLogsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServeServiceLogsResponse.ProtoReflect.Descriptor instead.
 func (*ServeServiceLogsResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{340}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{342}
 }
 
 func (x *ServeServiceLogsResponse) GetLines() []string {
@@ -28674,7 +28828,7 @@ type PlanServiceSyncRequest struct {
 
 func (x *PlanServiceSyncRequest) Reset() {
 	*x = PlanServiceSyncRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[341]
+	mi := &file_plan_v1_plan_proto_msgTypes[343]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28686,7 +28840,7 @@ func (x *PlanServiceSyncRequest) String() string {
 func (*PlanServiceSyncRequest) ProtoMessage() {}
 
 func (x *PlanServiceSyncRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[341]
+	mi := &file_plan_v1_plan_proto_msgTypes[343]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28699,7 +28853,7 @@ func (x *PlanServiceSyncRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlanServiceSyncRequest.ProtoReflect.Descriptor instead.
 func (*PlanServiceSyncRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{341}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{343}
 }
 
 func (x *PlanServiceSyncRequest) GetWishId() string {
@@ -28734,7 +28888,7 @@ type PlanServiceSyncResponse struct {
 
 func (x *PlanServiceSyncResponse) Reset() {
 	*x = PlanServiceSyncResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[342]
+	mi := &file_plan_v1_plan_proto_msgTypes[344]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28746,7 +28900,7 @@ func (x *PlanServiceSyncResponse) String() string {
 func (*PlanServiceSyncResponse) ProtoMessage() {}
 
 func (x *PlanServiceSyncResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[342]
+	mi := &file_plan_v1_plan_proto_msgTypes[344]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28759,7 +28913,7 @@ func (x *PlanServiceSyncResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlanServiceSyncResponse.ProtoReflect.Descriptor instead.
 func (*PlanServiceSyncResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{342}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{344}
 }
 
 func (x *PlanServiceSyncResponse) GetAzimas() []*Task {
@@ -28807,7 +28961,7 @@ type LeadServiceAccountModeRequest struct {
 
 func (x *LeadServiceAccountModeRequest) Reset() {
 	*x = LeadServiceAccountModeRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[343]
+	mi := &file_plan_v1_plan_proto_msgTypes[345]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28819,7 +28973,7 @@ func (x *LeadServiceAccountModeRequest) String() string {
 func (*LeadServiceAccountModeRequest) ProtoMessage() {}
 
 func (x *LeadServiceAccountModeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[343]
+	mi := &file_plan_v1_plan_proto_msgTypes[345]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28832,7 +28986,7 @@ func (x *LeadServiceAccountModeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceAccountModeRequest.ProtoReflect.Descriptor instead.
 func (*LeadServiceAccountModeRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{343}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{345}
 }
 
 func (x *LeadServiceAccountModeRequest) GetMode() AccountMode {
@@ -28854,7 +29008,7 @@ type LeadServiceAccountModeResponse struct {
 
 func (x *LeadServiceAccountModeResponse) Reset() {
 	*x = LeadServiceAccountModeResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[344]
+	mi := &file_plan_v1_plan_proto_msgTypes[346]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28866,7 +29020,7 @@ func (x *LeadServiceAccountModeResponse) String() string {
 func (*LeadServiceAccountModeResponse) ProtoMessage() {}
 
 func (x *LeadServiceAccountModeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[344]
+	mi := &file_plan_v1_plan_proto_msgTypes[346]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28879,7 +29033,7 @@ func (x *LeadServiceAccountModeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceAccountModeResponse.ProtoReflect.Descriptor instead.
 func (*LeadServiceAccountModeResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{344}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{346}
 }
 
 func (x *LeadServiceAccountModeResponse) GetMode() AccountMode {
@@ -28908,7 +29062,7 @@ type LeadServiceUnlimitedRequest struct {
 
 func (x *LeadServiceUnlimitedRequest) Reset() {
 	*x = LeadServiceUnlimitedRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[345]
+	mi := &file_plan_v1_plan_proto_msgTypes[347]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28920,7 +29074,7 @@ func (x *LeadServiceUnlimitedRequest) String() string {
 func (*LeadServiceUnlimitedRequest) ProtoMessage() {}
 
 func (x *LeadServiceUnlimitedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[345]
+	mi := &file_plan_v1_plan_proto_msgTypes[347]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28933,7 +29087,7 @@ func (x *LeadServiceUnlimitedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceUnlimitedRequest.ProtoReflect.Descriptor instead.
 func (*LeadServiceUnlimitedRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{345}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{347}
 }
 
 func (x *LeadServiceUnlimitedRequest) GetSignIn() string {
@@ -28962,7 +29116,7 @@ type LeadServiceUnlimitedResponse struct {
 
 func (x *LeadServiceUnlimitedResponse) Reset() {
 	*x = LeadServiceUnlimitedResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[346]
+	mi := &file_plan_v1_plan_proto_msgTypes[348]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28974,7 +29128,7 @@ func (x *LeadServiceUnlimitedResponse) String() string {
 func (*LeadServiceUnlimitedResponse) ProtoMessage() {}
 
 func (x *LeadServiceUnlimitedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[346]
+	mi := &file_plan_v1_plan_proto_msgTypes[348]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28987,7 +29141,7 @@ func (x *LeadServiceUnlimitedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceUnlimitedResponse.ProtoReflect.Descriptor instead.
 func (*LeadServiceUnlimitedResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{346}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{348}
 }
 
 func (x *LeadServiceUnlimitedResponse) GetUnlimited() UnlimitedSetting {
@@ -29864,7 +30018,7 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\x04kind\x18\x01 \x01(\x0e2\x11.plan.v1.MarkKindR\x04kind\x12\x14\n" +
 	"\x05actor\x18\x02 \x01(\tR\x05actor\x12;\n" +
 	"\vcreate_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime\"\xdb\x01\n" +
+	"createTime\"\xf1\x01\n" +
 	"\x06Answer\x12'\n" +
 	"\x06choice\x18\x01 \x01(\x0e2\x0f.plan.v1.ChoiceR\x06choice\x12\x12\n" +
 	"\x04note\x18\x02 \x01(\tR\x04note\x12;\n" +
@@ -29872,7 +30026,8 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"createTime\x12%\n" +
 	"\x05actor\x18\x04 \x01(\x0e2\x0f.plan.v1.CloserR\x05actor\x12\x17\n" +
 	"\atask_id\x18\x05 \x01(\tR\x06taskId\x12\x17\n" +
-	"\asend_id\x18\x06 \x01(\tR\x06sendId\"\xa7\x01\n" +
+	"\asend_id\x18\x06 \x01(\tR\x06sendId\x12\x14\n" +
+	"\x05files\x18\a \x03(\tR\x05files\"\xa7\x01\n" +
 	"\n" +
 	"Withdrawal\x12\x1c\n" +
 	"\x04note\x18\x01 \x01(\tB\b\xbaH\x05r\x03\x18\xc0>R\x04note\x12;\n" +
@@ -29953,7 +30108,7 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\x05holds\x18\x10 \x03(\tB\x11\xbaH\x0e\x92\x01\v\x10d\"\ar\x05\x10\x01\x18\xe8\aR\x05holdsJ\x04\b\f\x10\rJ\x04\b\x0f\x10\x10R\tplan_fileR\fcontext_file\"g\n" +
 	"\x1aQuestionServiceAskResponse\x12-\n" +
 	"\bquestion\x18\x01 \x01(\v2\x11.plan.v1.QuestionR\bquestion\x12\x1a\n" +
-	"\bwarnings\x18\x02 \x03(\tR\bwarnings\"\xde\x02\n" +
+	"\bwarnings\x18\x02 \x03(\tR\bwarnings\"\x91\x03\n" +
 	"\x1cQuestionServiceAnswerRequest\x128\n" +
 	"\bquestion\x18\x01 \x01(\v2\x14.plan.v1.QuestionRefB\x06\xbaH\x03\xc8\x01\x01R\bquestion\x124\n" +
 	"\x06choice\x18\x02 \x01(\x0e2\x0f.plan.v1.ChoiceB\v\xbaH\b\xc8\x01\x01\x82\x01\x02\x10\x01R\x06choice\x12\x1c\n" +
@@ -29962,7 +30117,9 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\atask_id\x18\x05 \x01(\tB\x1c\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01\xf2\xf3\x18\rDJINN_TASK_IDR\x06taskId\x12)\n" +
 	"\x02by\x18\x06 \x01(\x0e2\x0f.plan.v1.CloserB\b\xbaH\x05\x82\x01\x02\x10\x01R\x02by\x12(\n" +
 	"\x04lead\x18\a \x01(\tB\x14\xbaH\x03\xd8\x01\x01\xf2\xf3\x18\n" +
-	"DJINN_LEADR\x04lead\"N\n" +
+	"DJINN_LEADR\x04lead\x121\n" +
+	"\x05files\x18\b \x03(\v2\x11.plan.v1.LeadFileB\b\xbaH\x05\x92\x01\x02\x10\n" +
+	"R\x05files\"N\n" +
 	"\x1dQuestionServiceAnswerResponse\x12-\n" +
 	"\bquestion\x18\x01 \x01(\v2\x11.plan.v1.QuestionR\bquestion\"\xda\x01\n" +
 	"\x1aQuestionServiceListRequest\x12\x12\n" +
@@ -30532,15 +30689,25 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\x04text\x18\x01 \x01(\tB\r\xbaH\x06r\x04\x18\xa0\x9c\x01\x88\xf4\x18\x01R\x04text\x12$\n" +
 	"\awish_id\x18\x02 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\x06wishId\x121\n" +
 	"\x05files\x18\x03 \x03(\v2\x11.plan.v1.LeadFileB\b\xbaH\x05\x92\x01\x02\x10\n" +
-	"R\x05files\"i\n" +
+	"R\x05files\"\xcb\x01\n" +
 	"\bLeadFile\x12\x1c\n" +
 	"\x04name\x18\x01 \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\x04name\x12\x1c\n" +
 	"\x04type\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\xff\x01R\x04type\x12!\n" +
 	"\x04data\x18\x03 \x01(\fB\r\xbaH\n" +
 	"\xc8\x01\x01z\x05\x18\x80\x80\x80\n" +
-	"R\x04data\"3\n" +
+	"R\x04data\x12 \n" +
+	"\x05agent\x18\x04 \x01(\fB\n" +
+	"\xbaH\az\x05\x18\x80\x80\x80\n" +
+	"R\x05agent\x12\x1d\n" +
+	"\x05width\x18\x05 \x01(\x05B\a\xbaH\x04\x1a\x02(\x00R\x05width\x12\x1f\n" +
+	"\x06height\x18\x06 \x01(\x05B\a\xbaH\x04\x1a\x02(\x00R\x06height\"3\n" +
 	"\x17LeadServiceTellResponse\x12\x18\n" +
-	"\awaiting\x18\x01 \x01(\bR\awaiting\"z\n" +
+	"\awaiting\x18\x01 \x01(\bR\awaiting\"^\n" +
+	"\x1aLeadServiceDescribeRequest\x12\x1f\n" +
+	"\x04path\x18\x01 \x01(\tB\v\xbaH\b\xc8\x01\x01r\x03\x18\x80 R\x04path\x12\x1f\n" +
+	"\x04text\x18\x02 \x01(\tB\v\xbaH\b\xc8\x01\x01r\x03\x18\xf4\x03R\x04text\"C\n" +
+	"\x1bLeadServiceDescribeResponse\x12$\n" +
+	"\x05block\x18\x01 \x01(\v2\x0e.plan.v1.BlockR\x05block\"z\n" +
 	"\x15LeadServiceSayRequest\x12$\n" +
 	"\awish_id\x18\x01 \x01(\tB\v\xbaH\b\xc8\x01\x01r\x03\xb0\x01\x01R\x06wishId\x12!\n" +
 	"\x04text\x18\x02 \x01(\tB\r\xbaH\x06r\x04\x18\xa0\x9c\x01\x88\xf4\x18\x01R\x04text\x12\x18\n" +
@@ -31522,7 +31689,7 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\x06Render\x12!.plan.v1.WishServiceRenderRequest\x1a\".plan.v1.WishServiceRenderResponse\"\b\xc8\xf3\x18\x01\xe0\xf3\x18\x02\x12S\n" +
 	"\x04Sync\x12\x1f.plan.v1.WishServiceSyncRequest\x1a .plan.v1.WishServiceSyncResponse\"\b\xc8\xf3\x18\x01\xe0\xf3\x18\x01\x12V\n" +
 	"\x05Route\x12 .plan.v1.WishServiceRouteRequest\x1a!.plan.v1.WishServiceRouteResponse\"\b\xc8\xf3\x18\x01\xe0\xf3\x18\x01\x12T\n" +
-	"\x05Watch\x12 .plan.v1.WishServiceWatchRequest\x1a!.plan.v1.WishServiceWatchResponse\"\x04\xc8\xf3\x18\x010\x012\x9c\x13\n" +
+	"\x05Watch\x12 .plan.v1.WishServiceWatchRequest\x1a!.plan.v1.WishServiceWatchResponse\"\x04\xc8\xf3\x18\x010\x012\xfd\x13\n" +
 	"\vLeadService\x12T\n" +
 	"\x03Set\x12\x1e.plan.v1.LeadServiceSetRequest\x1a\x1f.plan.v1.LeadServiceSetResponse\"\f\xc8\xf3\x18\x01\xd8\xf3\x18\x01\xe0\xf3\x18\x01\x12]\n" +
 	"\x06Resume\x12!.plan.v1.LeadServiceResumeRequest\x1a\".plan.v1.LeadServiceResumeResponse\"\f\xc8\xf3\x18\x01\xd8\xf3\x18\x01\xe0\xf3\x18\x01\x12O\n" +
@@ -31532,7 +31699,8 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\x05Watch\x12 .plan.v1.LeadServiceWatchRequest\x1a!.plan.v1.LeadServiceWatchResponse\"\b\xc8\xf3\x18\x01\xe0\xf3\x18\x01\x12U\n" +
 	"\x05Event\x12 .plan.v1.LeadServiceEventRequest\x1a!.plan.v1.LeadServiceEventResponse\"\a\xc8\xf3\x18\x01\x90\x02\x01\x12W\n" +
 	"\x04Tell\x12\x1f.plan.v1.LeadServiceTellRequest\x1a .plan.v1.LeadServiceTellResponse\"\f\xc8\xf3\x18\x01\xe0\xf3\x18\x01\x80\xf4\x18\x01\x12P\n" +
-	"\x03Say\x12\x1e.plan.v1.LeadServiceSayRequest\x1a\x1f.plan.v1.LeadServiceSayResponse\"\b\xc8\xf3\x18\x01\xe0\xf3\x18\x01\x12[\n" +
+	"\x03Say\x12\x1e.plan.v1.LeadServiceSayRequest\x1a\x1f.plan.v1.LeadServiceSayResponse\"\b\xc8\xf3\x18\x01\xe0\xf3\x18\x01\x12_\n" +
+	"\bDescribe\x12#.plan.v1.LeadServiceDescribeRequest\x1a$.plan.v1.LeadServiceDescribeResponse\"\b\xc8\xf3\x18\x01\xe0\xf3\x18\x01\x12[\n" +
 	"\aJournal\x12\".plan.v1.LeadServiceJournalRequest\x1a#.plan.v1.LeadServiceJournalResponse\"\a\xc8\xf3\x18\x01\x90\x02\x01\x12^\n" +
 	"\bSessions\x12#.plan.v1.LeadServiceSessionsRequest\x1a$.plan.v1.LeadServiceSessionsResponse\"\a\xc8\xf3\x18\x01\x90\x02\x01\x12R\n" +
 	"\x04Show\x12\x1f.plan.v1.LeadServiceShowRequest\x1a .plan.v1.LeadServiceShowResponse\"\a\xc8\xf3\x18\x01\x90\x02\x01\x12S\n" +
@@ -31607,7 +31775,7 @@ func file_plan_v1_plan_proto_rawDescGZIP() []byte {
 }
 
 var file_plan_v1_plan_proto_enumTypes = make([]protoimpl.EnumInfo, 48)
-var file_plan_v1_plan_proto_msgTypes = make([]protoimpl.MessageInfo, 350)
+var file_plan_v1_plan_proto_msgTypes = make([]protoimpl.MessageInfo, 352)
 var file_plan_v1_plan_proto_goTypes = []any{
 	(ProjectNoticeKind)(0),                     // 0: plan.v1.ProjectNoticeKind
 	(ProjectNoticeTopic)(0),                    // 1: plan.v1.ProjectNoticeTopic
@@ -31877,147 +32045,149 @@ var file_plan_v1_plan_proto_goTypes = []any{
 	(*LeadServiceTellRequest)(nil),             // 265: plan.v1.LeadServiceTellRequest
 	(*LeadFile)(nil),                           // 266: plan.v1.LeadFile
 	(*LeadServiceTellResponse)(nil),            // 267: plan.v1.LeadServiceTellResponse
-	(*LeadServiceSayRequest)(nil),              // 268: plan.v1.LeadServiceSayRequest
-	(*LeadServiceSayResponse)(nil),             // 269: plan.v1.LeadServiceSayResponse
-	(*LeadServiceJournalRequest)(nil),          // 270: plan.v1.LeadServiceJournalRequest
-	(*LeadServiceJournalResponse)(nil),         // 271: plan.v1.LeadServiceJournalResponse
-	(*LeadSession)(nil),                        // 272: plan.v1.LeadSession
-	(*LeadServiceSessionsRequest)(nil),         // 273: plan.v1.LeadServiceSessionsRequest
-	(*LeadServiceSessionsResponse)(nil),        // 274: plan.v1.LeadServiceSessionsResponse
-	(*LeadServiceShowRequest)(nil),             // 275: plan.v1.LeadServiceShowRequest
-	(*LeadServiceShowResponse)(nil),            // 276: plan.v1.LeadServiceShowResponse
-	(*LeadServiceMoveRequest)(nil),             // 277: plan.v1.LeadServiceMoveRequest
-	(*LeadServiceMoveResponse)(nil),            // 278: plan.v1.LeadServiceMoveResponse
-	(*CircleModel)(nil),                        // 279: plan.v1.CircleModel
-	(*CircleProvider)(nil),                     // 280: plan.v1.CircleProvider
-	(*LeadServiceGetCircleRequest)(nil),        // 281: plan.v1.LeadServiceGetCircleRequest
-	(*LeadServiceGetCircleResponse)(nil),       // 282: plan.v1.LeadServiceGetCircleResponse
-	(*LeadServiceInstructionsRequest)(nil),     // 283: plan.v1.LeadServiceInstructionsRequest
-	(*LeadServiceInstructionsResponse)(nil),    // 284: plan.v1.LeadServiceInstructionsResponse
-	(*LeadServiceSetCircleRequest)(nil),        // 285: plan.v1.LeadServiceSetCircleRequest
-	(*LeadServiceSetCircleResponse)(nil),       // 286: plan.v1.LeadServiceSetCircleResponse
-	(*LeadServiceAccountsRequest)(nil),         // 287: plan.v1.LeadServiceAccountsRequest
-	(*LeadServiceAccountsResponse)(nil),        // 288: plan.v1.LeadServiceAccountsResponse
-	(*LeadServiceOrderRequest)(nil),            // 289: plan.v1.LeadServiceOrderRequest
-	(*LeadServiceOrderResponse)(nil),           // 290: plan.v1.LeadServiceOrderResponse
-	(*LeadServicePinRequest)(nil),              // 291: plan.v1.LeadServicePinRequest
-	(*LeadServicePinResponse)(nil),             // 292: plan.v1.LeadServicePinResponse
-	(*LeadServiceAddAccountRequest)(nil),       // 293: plan.v1.LeadServiceAddAccountRequest
-	(*LeadServiceAddAccountResponse)(nil),      // 294: plan.v1.LeadServiceAddAccountResponse
-	(*LeadServiceRemoveAccountRequest)(nil),    // 295: plan.v1.LeadServiceRemoveAccountRequest
-	(*LeadServiceRemoveAccountResponse)(nil),   // 296: plan.v1.LeadServiceRemoveAccountResponse
-	(*LeadServicePauseAccountRequest)(nil),     // 297: plan.v1.LeadServicePauseAccountRequest
-	(*LeadServicePauseAccountResponse)(nil),    // 298: plan.v1.LeadServicePauseAccountResponse
-	(*LeadServiceResumeAccountRequest)(nil),    // 299: plan.v1.LeadServiceResumeAccountRequest
-	(*LeadServiceResumeAccountResponse)(nil),   // 300: plan.v1.LeadServiceResumeAccountResponse
-	(*LeadServiceChooseRequest)(nil),           // 301: plan.v1.LeadServiceChooseRequest
-	(*LeadServiceChooseResponse)(nil),          // 302: plan.v1.LeadServiceChooseResponse
-	(*LeadServiceBriefRequest)(nil),            // 303: plan.v1.LeadServiceBriefRequest
-	(*LeadServiceBriefResponse)(nil),           // 304: plan.v1.LeadServiceBriefResponse
-	(*LeadServiceNotesRequest)(nil),            // 305: plan.v1.LeadServiceNotesRequest
-	(*LeadServiceNotesResponse)(nil),           // 306: plan.v1.LeadServiceNotesResponse
-	(*Block)(nil),                              // 307: plan.v1.Block
-	(*BlockServicePutRequest)(nil),             // 308: plan.v1.BlockServicePutRequest
-	(*BlockServicePutResponse)(nil),            // 309: plan.v1.BlockServicePutResponse
-	(*BlockServiceListRequest)(nil),            // 310: plan.v1.BlockServiceListRequest
-	(*BlockServiceListResponse)(nil),           // 311: plan.v1.BlockServiceListResponse
-	(*BlockServiceDeleteRequest)(nil),          // 312: plan.v1.BlockServiceDeleteRequest
-	(*BlockServiceDeleteResponse)(nil),         // 313: plan.v1.BlockServiceDeleteResponse
-	(*MarkTarget)(nil),                         // 314: plan.v1.MarkTarget
-	(*Marked)(nil),                             // 315: plan.v1.Marked
-	(*MarkServicePutRequest)(nil),              // 316: plan.v1.MarkServicePutRequest
-	(*MarkServicePutResponse)(nil),             // 317: plan.v1.MarkServicePutResponse
-	(*MarkServiceListRequest)(nil),             // 318: plan.v1.MarkServiceListRequest
-	(*MarkServiceListResponse)(nil),            // 319: plan.v1.MarkServiceListResponse
-	(*TaskServiceSpawnRequest)(nil),            // 320: plan.v1.TaskServiceSpawnRequest
-	(*TaskServiceSpawnResponse)(nil),           // 321: plan.v1.TaskServiceSpawnResponse
-	(*TaskServiceListRequest)(nil),             // 322: plan.v1.TaskServiceListRequest
-	(*TaskServiceListResponse)(nil),            // 323: plan.v1.TaskServiceListResponse
-	(*TaskServiceOverlapsRequest)(nil),         // 324: plan.v1.TaskServiceOverlapsRequest
-	(*TaskServiceOverlapsResponse)(nil),        // 325: plan.v1.TaskServiceOverlapsResponse
-	(*TaskFiles)(nil),                          // 326: plan.v1.TaskFiles
-	(*TaskOverlap)(nil),                        // 327: plan.v1.TaskOverlap
-	(*TaskServiceGetRequest)(nil),              // 328: plan.v1.TaskServiceGetRequest
-	(*TaskServiceGetResponse)(nil),             // 329: plan.v1.TaskServiceGetResponse
-	(*DiffToken)(nil),                          // 330: plan.v1.DiffToken
-	(*DiffLine)(nil),                           // 331: plan.v1.DiffLine
-	(*DiffHunk)(nil),                           // 332: plan.v1.DiffHunk
-	(*TaskDiffFile)(nil),                       // 333: plan.v1.TaskDiffFile
-	(*TaskFileDiff)(nil),                       // 334: plan.v1.TaskFileDiff
-	(*TaskRef)(nil),                            // 335: plan.v1.TaskRef
-	(*TaskServiceDiffRequest)(nil),             // 336: plan.v1.TaskServiceDiffRequest
-	(*TaskServiceDiffResponse)(nil),            // 337: plan.v1.TaskServiceDiffResponse
-	(*TaskServiceStopRequest)(nil),             // 338: plan.v1.TaskServiceStopRequest
-	(*TaskServiceStopResponse)(nil),            // 339: plan.v1.TaskServiceStopResponse
-	(*TaskServiceSendRequest)(nil),             // 340: plan.v1.TaskServiceSendRequest
-	(*TaskServiceSendResponse)(nil),            // 341: plan.v1.TaskServiceSendResponse
-	(*TaskServicePauseRequest)(nil),            // 342: plan.v1.TaskServicePauseRequest
-	(*TaskServicePauseResponse)(nil),           // 343: plan.v1.TaskServicePauseResponse
-	(*TaskServiceResumeRequest)(nil),           // 344: plan.v1.TaskServiceResumeRequest
-	(*TaskServiceResumeResponse)(nil),          // 345: plan.v1.TaskServiceResumeResponse
-	(*TaskServiceStartRequest)(nil),            // 346: plan.v1.TaskServiceStartRequest
-	(*TaskServiceStartResponse)(nil),           // 347: plan.v1.TaskServiceStartResponse
-	(*TaskServiceWatchRequest)(nil),            // 348: plan.v1.TaskServiceWatchRequest
-	(*TaskServiceWatchResponse)(nil),           // 349: plan.v1.TaskServiceWatchResponse
-	(*TaskServiceCleanRequest)(nil),            // 350: plan.v1.TaskServiceCleanRequest
-	(*TaskServiceCleanResponse)(nil),           // 351: plan.v1.TaskServiceCleanResponse
-	(*TaskServiceDependRequest)(nil),           // 352: plan.v1.TaskServiceDependRequest
-	(*TaskAfter)(nil),                          // 353: plan.v1.TaskAfter
-	(*TaskServiceDependResponse)(nil),          // 354: plan.v1.TaskServiceDependResponse
-	(*TaskServiceGroupRequest)(nil),            // 355: plan.v1.TaskServiceGroupRequest
-	(*TaskServiceGroupResponse)(nil),           // 356: plan.v1.TaskServiceGroupResponse
-	(*TaskServiceDeleteRequest)(nil),           // 357: plan.v1.TaskServiceDeleteRequest
-	(*TaskServiceDeleteResponse)(nil),          // 358: plan.v1.TaskServiceDeleteResponse
-	(*TaskServiceDoneRequest)(nil),             // 359: plan.v1.TaskServiceDoneRequest
-	(*TaskServiceDoneResponse)(nil),            // 360: plan.v1.TaskServiceDoneResponse
-	(*TaskServiceCancelRequest)(nil),           // 361: plan.v1.TaskServiceCancelRequest
-	(*TaskServiceCancelResponse)(nil),          // 362: plan.v1.TaskServiceCancelResponse
-	(*TaskServiceContinueRequest)(nil),         // 363: plan.v1.TaskServiceContinueRequest
-	(*TaskServiceContinueResponse)(nil),        // 364: plan.v1.TaskServiceContinueResponse
-	(*TaskServiceUpdateRequest)(nil),           // 365: plan.v1.TaskServiceUpdateRequest
-	(*TaskServiceUpdateResponse)(nil),          // 366: plan.v1.TaskServiceUpdateResponse
-	(*TaskServiceDescribeRequest)(nil),         // 367: plan.v1.TaskServiceDescribeRequest
-	(*TaskServiceDescribeResponse)(nil),        // 368: plan.v1.TaskServiceDescribeResponse
-	(*TaskServiceOpenRequest)(nil),             // 369: plan.v1.TaskServiceOpenRequest
-	(*TaskServiceOpenResponse)(nil),            // 370: plan.v1.TaskServiceOpenResponse
-	(*TaskServiceMoveRequest)(nil),             // 371: plan.v1.TaskServiceMoveRequest
-	(*TaskServiceMoveResponse)(nil),            // 372: plan.v1.TaskServiceMoveResponse
-	(*TaskServiceRankRequest)(nil),             // 373: plan.v1.TaskServiceRankRequest
-	(*TaskServiceRankResponse)(nil),            // 374: plan.v1.TaskServiceRankResponse
-	(*TaskServiceCommentRequest)(nil),          // 375: plan.v1.TaskServiceCommentRequest
-	(*TaskServiceCommentResponse)(nil),         // 376: plan.v1.TaskServiceCommentResponse
-	(*TaskServiceTurnCommentsRequest)(nil),     // 377: plan.v1.TaskServiceTurnCommentsRequest
-	(*TaskServiceTurnCommentsResponse)(nil),    // 378: plan.v1.TaskServiceTurnCommentsResponse
-	(*TaskServiceUpdateModelsRequest)(nil),     // 379: plan.v1.TaskServiceUpdateModelsRequest
-	(*TaskServiceUpdateModelsResponse)(nil),    // 380: plan.v1.TaskServiceUpdateModelsResponse
-	(*ServeServiceRunRequest)(nil),             // 381: plan.v1.ServeServiceRunRequest
-	(*ServeServiceRunResponse)(nil),            // 382: plan.v1.ServeServiceRunResponse
-	(*ServeServiceListRequest)(nil),            // 383: plan.v1.ServeServiceListRequest
-	(*ServeServiceListResponse)(nil),           // 384: plan.v1.ServeServiceListResponse
-	(*ServeServiceStopRequest)(nil),            // 385: plan.v1.ServeServiceStopRequest
-	(*ServeServiceStopResponse)(nil),           // 386: plan.v1.ServeServiceStopResponse
-	(*ServeServiceLogsRequest)(nil),            // 387: plan.v1.ServeServiceLogsRequest
-	(*ServeServiceLogsResponse)(nil),           // 388: plan.v1.ServeServiceLogsResponse
-	(*PlanServiceSyncRequest)(nil),             // 389: plan.v1.PlanServiceSyncRequest
-	(*PlanServiceSyncResponse)(nil),            // 390: plan.v1.PlanServiceSyncResponse
-	(*LeadServiceAccountModeRequest)(nil),      // 391: plan.v1.LeadServiceAccountModeRequest
-	(*LeadServiceAccountModeResponse)(nil),     // 392: plan.v1.LeadServiceAccountModeResponse
-	(*LeadServiceUnlimitedRequest)(nil),        // 393: plan.v1.LeadServiceUnlimitedRequest
-	(*LeadServiceUnlimitedResponse)(nil),       // 394: plan.v1.LeadServiceUnlimitedResponse
-	nil,                                        // 395: plan.v1.WishPush.ForgottenEntry
-	nil,                                        // 396: plan.v1.WishPush.HoldsEntry
-	nil,                                        // 397: plan.v1.GateWait.AskedEntry
-	(*timestamppb.Timestamp)(nil),              // 398: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),                // 399: google.protobuf.Duration
-	(*v1.Permissions)(nil),                     // 400: djinn.v1.Permissions
-	(*v1.Containers)(nil),                      // 401: djinn.v1.Containers
-	(*v1.ProjectGate)(nil),                     // 402: djinn.v1.ProjectGate
-	(v1.LoadNotch)(0),                          // 403: djinn.v1.LoadNotch
-	(*TilasmExport)(nil),                       // 404: plan.v1.TilasmExport
-	(*anypb.Any)(nil),                          // 405: google.protobuf.Any
+	(*LeadServiceDescribeRequest)(nil),         // 268: plan.v1.LeadServiceDescribeRequest
+	(*LeadServiceDescribeResponse)(nil),        // 269: plan.v1.LeadServiceDescribeResponse
+	(*LeadServiceSayRequest)(nil),              // 270: plan.v1.LeadServiceSayRequest
+	(*LeadServiceSayResponse)(nil),             // 271: plan.v1.LeadServiceSayResponse
+	(*LeadServiceJournalRequest)(nil),          // 272: plan.v1.LeadServiceJournalRequest
+	(*LeadServiceJournalResponse)(nil),         // 273: plan.v1.LeadServiceJournalResponse
+	(*LeadSession)(nil),                        // 274: plan.v1.LeadSession
+	(*LeadServiceSessionsRequest)(nil),         // 275: plan.v1.LeadServiceSessionsRequest
+	(*LeadServiceSessionsResponse)(nil),        // 276: plan.v1.LeadServiceSessionsResponse
+	(*LeadServiceShowRequest)(nil),             // 277: plan.v1.LeadServiceShowRequest
+	(*LeadServiceShowResponse)(nil),            // 278: plan.v1.LeadServiceShowResponse
+	(*LeadServiceMoveRequest)(nil),             // 279: plan.v1.LeadServiceMoveRequest
+	(*LeadServiceMoveResponse)(nil),            // 280: plan.v1.LeadServiceMoveResponse
+	(*CircleModel)(nil),                        // 281: plan.v1.CircleModel
+	(*CircleProvider)(nil),                     // 282: plan.v1.CircleProvider
+	(*LeadServiceGetCircleRequest)(nil),        // 283: plan.v1.LeadServiceGetCircleRequest
+	(*LeadServiceGetCircleResponse)(nil),       // 284: plan.v1.LeadServiceGetCircleResponse
+	(*LeadServiceInstructionsRequest)(nil),     // 285: plan.v1.LeadServiceInstructionsRequest
+	(*LeadServiceInstructionsResponse)(nil),    // 286: plan.v1.LeadServiceInstructionsResponse
+	(*LeadServiceSetCircleRequest)(nil),        // 287: plan.v1.LeadServiceSetCircleRequest
+	(*LeadServiceSetCircleResponse)(nil),       // 288: plan.v1.LeadServiceSetCircleResponse
+	(*LeadServiceAccountsRequest)(nil),         // 289: plan.v1.LeadServiceAccountsRequest
+	(*LeadServiceAccountsResponse)(nil),        // 290: plan.v1.LeadServiceAccountsResponse
+	(*LeadServiceOrderRequest)(nil),            // 291: plan.v1.LeadServiceOrderRequest
+	(*LeadServiceOrderResponse)(nil),           // 292: plan.v1.LeadServiceOrderResponse
+	(*LeadServicePinRequest)(nil),              // 293: plan.v1.LeadServicePinRequest
+	(*LeadServicePinResponse)(nil),             // 294: plan.v1.LeadServicePinResponse
+	(*LeadServiceAddAccountRequest)(nil),       // 295: plan.v1.LeadServiceAddAccountRequest
+	(*LeadServiceAddAccountResponse)(nil),      // 296: plan.v1.LeadServiceAddAccountResponse
+	(*LeadServiceRemoveAccountRequest)(nil),    // 297: plan.v1.LeadServiceRemoveAccountRequest
+	(*LeadServiceRemoveAccountResponse)(nil),   // 298: plan.v1.LeadServiceRemoveAccountResponse
+	(*LeadServicePauseAccountRequest)(nil),     // 299: plan.v1.LeadServicePauseAccountRequest
+	(*LeadServicePauseAccountResponse)(nil),    // 300: plan.v1.LeadServicePauseAccountResponse
+	(*LeadServiceResumeAccountRequest)(nil),    // 301: plan.v1.LeadServiceResumeAccountRequest
+	(*LeadServiceResumeAccountResponse)(nil),   // 302: plan.v1.LeadServiceResumeAccountResponse
+	(*LeadServiceChooseRequest)(nil),           // 303: plan.v1.LeadServiceChooseRequest
+	(*LeadServiceChooseResponse)(nil),          // 304: plan.v1.LeadServiceChooseResponse
+	(*LeadServiceBriefRequest)(nil),            // 305: plan.v1.LeadServiceBriefRequest
+	(*LeadServiceBriefResponse)(nil),           // 306: plan.v1.LeadServiceBriefResponse
+	(*LeadServiceNotesRequest)(nil),            // 307: plan.v1.LeadServiceNotesRequest
+	(*LeadServiceNotesResponse)(nil),           // 308: plan.v1.LeadServiceNotesResponse
+	(*Block)(nil),                              // 309: plan.v1.Block
+	(*BlockServicePutRequest)(nil),             // 310: plan.v1.BlockServicePutRequest
+	(*BlockServicePutResponse)(nil),            // 311: plan.v1.BlockServicePutResponse
+	(*BlockServiceListRequest)(nil),            // 312: plan.v1.BlockServiceListRequest
+	(*BlockServiceListResponse)(nil),           // 313: plan.v1.BlockServiceListResponse
+	(*BlockServiceDeleteRequest)(nil),          // 314: plan.v1.BlockServiceDeleteRequest
+	(*BlockServiceDeleteResponse)(nil),         // 315: plan.v1.BlockServiceDeleteResponse
+	(*MarkTarget)(nil),                         // 316: plan.v1.MarkTarget
+	(*Marked)(nil),                             // 317: plan.v1.Marked
+	(*MarkServicePutRequest)(nil),              // 318: plan.v1.MarkServicePutRequest
+	(*MarkServicePutResponse)(nil),             // 319: plan.v1.MarkServicePutResponse
+	(*MarkServiceListRequest)(nil),             // 320: plan.v1.MarkServiceListRequest
+	(*MarkServiceListResponse)(nil),            // 321: plan.v1.MarkServiceListResponse
+	(*TaskServiceSpawnRequest)(nil),            // 322: plan.v1.TaskServiceSpawnRequest
+	(*TaskServiceSpawnResponse)(nil),           // 323: plan.v1.TaskServiceSpawnResponse
+	(*TaskServiceListRequest)(nil),             // 324: plan.v1.TaskServiceListRequest
+	(*TaskServiceListResponse)(nil),            // 325: plan.v1.TaskServiceListResponse
+	(*TaskServiceOverlapsRequest)(nil),         // 326: plan.v1.TaskServiceOverlapsRequest
+	(*TaskServiceOverlapsResponse)(nil),        // 327: plan.v1.TaskServiceOverlapsResponse
+	(*TaskFiles)(nil),                          // 328: plan.v1.TaskFiles
+	(*TaskOverlap)(nil),                        // 329: plan.v1.TaskOverlap
+	(*TaskServiceGetRequest)(nil),              // 330: plan.v1.TaskServiceGetRequest
+	(*TaskServiceGetResponse)(nil),             // 331: plan.v1.TaskServiceGetResponse
+	(*DiffToken)(nil),                          // 332: plan.v1.DiffToken
+	(*DiffLine)(nil),                           // 333: plan.v1.DiffLine
+	(*DiffHunk)(nil),                           // 334: plan.v1.DiffHunk
+	(*TaskDiffFile)(nil),                       // 335: plan.v1.TaskDiffFile
+	(*TaskFileDiff)(nil),                       // 336: plan.v1.TaskFileDiff
+	(*TaskRef)(nil),                            // 337: plan.v1.TaskRef
+	(*TaskServiceDiffRequest)(nil),             // 338: plan.v1.TaskServiceDiffRequest
+	(*TaskServiceDiffResponse)(nil),            // 339: plan.v1.TaskServiceDiffResponse
+	(*TaskServiceStopRequest)(nil),             // 340: plan.v1.TaskServiceStopRequest
+	(*TaskServiceStopResponse)(nil),            // 341: plan.v1.TaskServiceStopResponse
+	(*TaskServiceSendRequest)(nil),             // 342: plan.v1.TaskServiceSendRequest
+	(*TaskServiceSendResponse)(nil),            // 343: plan.v1.TaskServiceSendResponse
+	(*TaskServicePauseRequest)(nil),            // 344: plan.v1.TaskServicePauseRequest
+	(*TaskServicePauseResponse)(nil),           // 345: plan.v1.TaskServicePauseResponse
+	(*TaskServiceResumeRequest)(nil),           // 346: plan.v1.TaskServiceResumeRequest
+	(*TaskServiceResumeResponse)(nil),          // 347: plan.v1.TaskServiceResumeResponse
+	(*TaskServiceStartRequest)(nil),            // 348: plan.v1.TaskServiceStartRequest
+	(*TaskServiceStartResponse)(nil),           // 349: plan.v1.TaskServiceStartResponse
+	(*TaskServiceWatchRequest)(nil),            // 350: plan.v1.TaskServiceWatchRequest
+	(*TaskServiceWatchResponse)(nil),           // 351: plan.v1.TaskServiceWatchResponse
+	(*TaskServiceCleanRequest)(nil),            // 352: plan.v1.TaskServiceCleanRequest
+	(*TaskServiceCleanResponse)(nil),           // 353: plan.v1.TaskServiceCleanResponse
+	(*TaskServiceDependRequest)(nil),           // 354: plan.v1.TaskServiceDependRequest
+	(*TaskAfter)(nil),                          // 355: plan.v1.TaskAfter
+	(*TaskServiceDependResponse)(nil),          // 356: plan.v1.TaskServiceDependResponse
+	(*TaskServiceGroupRequest)(nil),            // 357: plan.v1.TaskServiceGroupRequest
+	(*TaskServiceGroupResponse)(nil),           // 358: plan.v1.TaskServiceGroupResponse
+	(*TaskServiceDeleteRequest)(nil),           // 359: plan.v1.TaskServiceDeleteRequest
+	(*TaskServiceDeleteResponse)(nil),          // 360: plan.v1.TaskServiceDeleteResponse
+	(*TaskServiceDoneRequest)(nil),             // 361: plan.v1.TaskServiceDoneRequest
+	(*TaskServiceDoneResponse)(nil),            // 362: plan.v1.TaskServiceDoneResponse
+	(*TaskServiceCancelRequest)(nil),           // 363: plan.v1.TaskServiceCancelRequest
+	(*TaskServiceCancelResponse)(nil),          // 364: plan.v1.TaskServiceCancelResponse
+	(*TaskServiceContinueRequest)(nil),         // 365: plan.v1.TaskServiceContinueRequest
+	(*TaskServiceContinueResponse)(nil),        // 366: plan.v1.TaskServiceContinueResponse
+	(*TaskServiceUpdateRequest)(nil),           // 367: plan.v1.TaskServiceUpdateRequest
+	(*TaskServiceUpdateResponse)(nil),          // 368: plan.v1.TaskServiceUpdateResponse
+	(*TaskServiceDescribeRequest)(nil),         // 369: plan.v1.TaskServiceDescribeRequest
+	(*TaskServiceDescribeResponse)(nil),        // 370: plan.v1.TaskServiceDescribeResponse
+	(*TaskServiceOpenRequest)(nil),             // 371: plan.v1.TaskServiceOpenRequest
+	(*TaskServiceOpenResponse)(nil),            // 372: plan.v1.TaskServiceOpenResponse
+	(*TaskServiceMoveRequest)(nil),             // 373: plan.v1.TaskServiceMoveRequest
+	(*TaskServiceMoveResponse)(nil),            // 374: plan.v1.TaskServiceMoveResponse
+	(*TaskServiceRankRequest)(nil),             // 375: plan.v1.TaskServiceRankRequest
+	(*TaskServiceRankResponse)(nil),            // 376: plan.v1.TaskServiceRankResponse
+	(*TaskServiceCommentRequest)(nil),          // 377: plan.v1.TaskServiceCommentRequest
+	(*TaskServiceCommentResponse)(nil),         // 378: plan.v1.TaskServiceCommentResponse
+	(*TaskServiceTurnCommentsRequest)(nil),     // 379: plan.v1.TaskServiceTurnCommentsRequest
+	(*TaskServiceTurnCommentsResponse)(nil),    // 380: plan.v1.TaskServiceTurnCommentsResponse
+	(*TaskServiceUpdateModelsRequest)(nil),     // 381: plan.v1.TaskServiceUpdateModelsRequest
+	(*TaskServiceUpdateModelsResponse)(nil),    // 382: plan.v1.TaskServiceUpdateModelsResponse
+	(*ServeServiceRunRequest)(nil),             // 383: plan.v1.ServeServiceRunRequest
+	(*ServeServiceRunResponse)(nil),            // 384: plan.v1.ServeServiceRunResponse
+	(*ServeServiceListRequest)(nil),            // 385: plan.v1.ServeServiceListRequest
+	(*ServeServiceListResponse)(nil),           // 386: plan.v1.ServeServiceListResponse
+	(*ServeServiceStopRequest)(nil),            // 387: plan.v1.ServeServiceStopRequest
+	(*ServeServiceStopResponse)(nil),           // 388: plan.v1.ServeServiceStopResponse
+	(*ServeServiceLogsRequest)(nil),            // 389: plan.v1.ServeServiceLogsRequest
+	(*ServeServiceLogsResponse)(nil),           // 390: plan.v1.ServeServiceLogsResponse
+	(*PlanServiceSyncRequest)(nil),             // 391: plan.v1.PlanServiceSyncRequest
+	(*PlanServiceSyncResponse)(nil),            // 392: plan.v1.PlanServiceSyncResponse
+	(*LeadServiceAccountModeRequest)(nil),      // 393: plan.v1.LeadServiceAccountModeRequest
+	(*LeadServiceAccountModeResponse)(nil),     // 394: plan.v1.LeadServiceAccountModeResponse
+	(*LeadServiceUnlimitedRequest)(nil),        // 395: plan.v1.LeadServiceUnlimitedRequest
+	(*LeadServiceUnlimitedResponse)(nil),       // 396: plan.v1.LeadServiceUnlimitedResponse
+	nil,                                        // 397: plan.v1.WishPush.ForgottenEntry
+	nil,                                        // 398: plan.v1.WishPush.HoldsEntry
+	nil,                                        // 399: plan.v1.GateWait.AskedEntry
+	(*timestamppb.Timestamp)(nil),              // 400: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),                // 401: google.protobuf.Duration
+	(*v1.Permissions)(nil),                     // 402: djinn.v1.Permissions
+	(*v1.Containers)(nil),                      // 403: djinn.v1.Containers
+	(*v1.ProjectGate)(nil),                     // 404: djinn.v1.ProjectGate
+	(v1.LoadNotch)(0),                          // 405: djinn.v1.LoadNotch
+	(*TilasmExport)(nil),                       // 406: plan.v1.TilasmExport
+	(*anypb.Any)(nil),                          // 407: google.protobuf.Any
 }
 var file_plan_v1_plan_proto_depIdxs = []int32{
-	398, // 0: plan.v1.Project.create_time:type_name -> google.protobuf.Timestamp
+	400, // 0: plan.v1.Project.create_time:type_name -> google.protobuf.Timestamp
 	56,  // 1: plan.v1.Project.summons:type_name -> plan.v1.Summon
 	55,  // 2: plan.v1.Project.check_runs:type_name -> plan.v1.CheckRun
 	5,   // 3: plan.v1.Project.push:type_name -> plan.v1.ProjectPush
@@ -32027,16 +32197,16 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	1,   // 7: plan.v1.ProjectNotice.topic:type_name -> plan.v1.ProjectNoticeTopic
 	2,   // 8: plan.v1.ProjectNotice.action:type_name -> plan.v1.ProjectNoticeAction
 	7,   // 9: plan.v1.ProjectReference.source:type_name -> plan.v1.SettingSource
-	398, // 10: plan.v1.ConfigWatch.find_time:type_name -> google.protobuf.Timestamp
-	398, // 11: plan.v1.ConfigChange.commit_time:type_name -> google.protobuf.Timestamp
-	398, // 12: plan.v1.ConfigChange.find_time:type_name -> google.protobuf.Timestamp
+	400, // 10: plan.v1.ConfigWatch.find_time:type_name -> google.protobuf.Timestamp
+	400, // 11: plan.v1.ConfigChange.commit_time:type_name -> google.protobuf.Timestamp
+	400, // 12: plan.v1.ConfigChange.find_time:type_name -> google.protobuf.Timestamp
 	53,  // 13: plan.v1.ConfigChange.lines:type_name -> plan.v1.ConfigChangeLine
-	398, // 14: plan.v1.ConfigChange.seen_time:type_name -> google.protobuf.Timestamp
+	400, // 14: plan.v1.ConfigChange.seen_time:type_name -> google.protobuf.Timestamp
 	1,   // 15: plan.v1.ConfigChangeLine.topic:type_name -> plan.v1.ProjectNoticeTopic
 	65,  // 16: plan.v1.ProjectSync.push:type_name -> plan.v1.PushRun
 	6,   // 17: plan.v1.CheckRun.when:type_name -> plan.v1.CheckWhen
-	398, // 18: plan.v1.CheckRun.end_time:type_name -> google.protobuf.Timestamp
-	398, // 19: plan.v1.Summon.create_time:type_name -> google.protobuf.Timestamp
+	400, // 18: plan.v1.CheckRun.end_time:type_name -> google.protobuf.Timestamp
+	400, // 19: plan.v1.Summon.create_time:type_name -> google.protobuf.Timestamp
 	21,  // 20: plan.v1.ProjectSettings.provider:type_name -> plan.v1.Provider
 	60,  // 21: plan.v1.ProjectSettings.checks:type_name -> plan.v1.ProjectCheck
 	4,   // 22: plan.v1.ProjectSettings.merge_main:type_name -> plan.v1.MergeMain
@@ -32049,10 +32219,10 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	7,   // 29: plan.v1.WorkerInstruction.source:type_name -> plan.v1.SettingSource
 	6,   // 30: plan.v1.ProjectCheck.when:type_name -> plan.v1.CheckWhen
 	7,   // 31: plan.v1.ProjectSetting.source:type_name -> plan.v1.SettingSource
-	398, // 32: plan.v1.Wish.create_time:type_name -> google.protobuf.Timestamp
+	400, // 32: plan.v1.Wish.create_time:type_name -> google.protobuf.Timestamp
 	80,  // 33: plan.v1.Wish.allowances:type_name -> plan.v1.ProjectAllowance
 	12,  // 34: plan.v1.Wish.state:type_name -> plan.v1.WishState
-	398, // 35: plan.v1.Wish.grant_time:type_name -> google.protobuf.Timestamp
+	400, // 35: plan.v1.Wish.grant_time:type_name -> google.protobuf.Timestamp
 	70,  // 36: plan.v1.Wish.template:type_name -> plan.v1.WishTemplate
 	69,  // 37: plan.v1.Wish.integration_branches:type_name -> plan.v1.IntegrationBranch
 	8,   // 38: plan.v1.Wish.push_mode:type_name -> plan.v1.PushMode
@@ -32061,22 +32231,22 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	9,   // 41: plan.v1.Wish.push_strategy:type_name -> plan.v1.PushStrategy
 	66,  // 42: plan.v1.WishPush.last:type_name -> plan.v1.IntegrationPush
 	65,  // 43: plan.v1.WishPush.run:type_name -> plan.v1.PushRun
-	395, // 44: plan.v1.WishPush.forgotten:type_name -> plan.v1.WishPush.ForgottenEntry
-	396, // 45: plan.v1.WishPush.holds:type_name -> plan.v1.WishPush.HoldsEntry
+	397, // 44: plan.v1.WishPush.forgotten:type_name -> plan.v1.WishPush.ForgottenEntry
+	398, // 45: plan.v1.WishPush.holds:type_name -> plan.v1.WishPush.HoldsEntry
 	91,  // 46: plan.v1.PushHold.failure:type_name -> plan.v1.IntegrationFailure
 	11,  // 47: plan.v1.PushRun.stage:type_name -> plan.v1.PushStage
-	398, // 48: plan.v1.PushRun.start_time:type_name -> google.protobuf.Timestamp
-	398, // 49: plan.v1.PushRun.end_time:type_name -> google.protobuf.Timestamp
-	398, // 50: plan.v1.IntegrationPush.push_time:type_name -> google.protobuf.Timestamp
+	400, // 48: plan.v1.PushRun.start_time:type_name -> google.protobuf.Timestamp
+	400, // 49: plan.v1.PushRun.end_time:type_name -> google.protobuf.Timestamp
+	400, // 50: plan.v1.IntegrationPush.push_time:type_name -> google.protobuf.Timestamp
 	68,  // 51: plan.v1.WishMain.last:type_name -> plan.v1.MainMerge
-	398, // 52: plan.v1.WishMain.check_time:type_name -> google.protobuf.Timestamp
-	398, // 53: plan.v1.MainMerge.merge_time:type_name -> google.protobuf.Timestamp
+	400, // 52: plan.v1.WishMain.check_time:type_name -> google.protobuf.Timestamp
+	400, // 53: plan.v1.MainMerge.merge_time:type_name -> google.protobuf.Timestamp
 	21,  // 54: plan.v1.Lead.provider:type_name -> plan.v1.Provider
-	398, // 55: plan.v1.LeadEvent.create_time:type_name -> google.protobuf.Timestamp
+	400, // 55: plan.v1.LeadEvent.create_time:type_name -> google.protobuf.Timestamp
 	13,  // 56: plan.v1.LeadEvent.kind:type_name -> plan.v1.LeadEventKind
-	398, // 57: plan.v1.LeadEvent.ack_time:type_name -> google.protobuf.Timestamp
-	398, // 58: plan.v1.LeadBatch.start_time:type_name -> google.protobuf.Timestamp
-	398, // 59: plan.v1.LeadBatch.end_time:type_name -> google.protobuf.Timestamp
+	400, // 57: plan.v1.LeadEvent.ack_time:type_name -> google.protobuf.Timestamp
+	400, // 58: plan.v1.LeadBatch.start_time:type_name -> google.protobuf.Timestamp
+	400, // 59: plan.v1.LeadBatch.end_time:type_name -> google.protobuf.Timestamp
 	21,  // 60: plan.v1.LeadBatch.provider:type_name -> plan.v1.Provider
 	16,  // 61: plan.v1.LeadBatch.state:type_name -> plan.v1.LeadBatchState
 	81,  // 62: plan.v1.LeadBatch.usage:type_name -> plan.v1.Usage
@@ -32084,27 +32254,27 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	21,  // 64: plan.v1.AccountUsage.provider:type_name -> plan.v1.Provider
 	76,  // 65: plan.v1.AccountUsage.five_hour:type_name -> plan.v1.UsageWindow
 	76,  // 66: plan.v1.AccountUsage.seven_day:type_name -> plan.v1.UsageWindow
-	398, // 67: plan.v1.AccountUsage.read_time:type_name -> google.protobuf.Timestamp
+	400, // 67: plan.v1.AccountUsage.read_time:type_name -> google.protobuf.Timestamp
 	14,  // 68: plan.v1.AccountUsage.source:type_name -> plan.v1.UsageSource
-	398, // 69: plan.v1.AccountUsage.limited_until:type_name -> google.protobuf.Timestamp
+	400, // 69: plan.v1.AccountUsage.limited_until:type_name -> google.protobuf.Timestamp
 	47,  // 70: plan.v1.AccountUsage.unlimited_setting:type_name -> plan.v1.UnlimitedSetting
-	398, // 71: plan.v1.UsageWindow.resets_time:type_name -> google.protobuf.Timestamp
+	400, // 71: plan.v1.UsageWindow.resets_time:type_name -> google.protobuf.Timestamp
 	15,  // 72: plan.v1.WorkerSeat.kind:type_name -> plan.v1.WorkerKind
 	21,  // 73: plan.v1.WorkerSeat.provider:type_name -> plan.v1.Provider
 	21,  // 74: plan.v1.LeadSeat.provider:type_name -> plan.v1.Provider
-	398, // 75: plan.v1.LeadLimit.until:type_name -> google.protobuf.Timestamp
+	400, // 75: plan.v1.LeadLimit.until:type_name -> google.protobuf.Timestamp
 	78,  // 76: plan.v1.LeadLimit.seat:type_name -> plan.v1.LeadSeat
 	78,  // 77: plan.v1.LeadLimit.moves:type_name -> plan.v1.LeadSeat
 	17,  // 78: plan.v1.ProjectAllowance.allowance:type_name -> plan.v1.Allowance
 	18,  // 79: plan.v1.Task.status:type_name -> plan.v1.TaskStatus
 	21,  // 80: plan.v1.Task.provider:type_name -> plan.v1.Provider
 	81,  // 81: plan.v1.Task.usage:type_name -> plan.v1.Usage
-	398, // 82: plan.v1.Task.create_time:type_name -> google.protobuf.Timestamp
-	398, // 83: plan.v1.Task.start_time:type_name -> google.protobuf.Timestamp
-	398, // 84: plan.v1.Task.end_time:type_name -> google.protobuf.Timestamp
+	400, // 82: plan.v1.Task.create_time:type_name -> google.protobuf.Timestamp
+	400, // 83: plan.v1.Task.start_time:type_name -> google.protobuf.Timestamp
+	400, // 84: plan.v1.Task.end_time:type_name -> google.protobuf.Timestamp
 	19,  // 85: plan.v1.Task.access:type_name -> plan.v1.TaskAccess
-	398, // 86: plan.v1.Task.resume_after:type_name -> google.protobuf.Timestamp
-	398, // 87: plan.v1.Task.last_line_time:type_name -> google.protobuf.Timestamp
+	400, // 86: plan.v1.Task.resume_after:type_name -> google.protobuf.Timestamp
+	400, // 87: plan.v1.Task.last_line_time:type_name -> google.protobuf.Timestamp
 	104, // 88: plan.v1.Task.closed:type_name -> plan.v1.Closure
 	103, // 89: plan.v1.Task.resources:type_name -> plan.v1.Resources
 	27,  // 90: plan.v1.Task.kind:type_name -> plan.v1.TaskKind
@@ -32115,13 +32285,13 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	20,  // 95: plan.v1.Task.role:type_name -> plan.v1.TaskRole
 	89,  // 96: plan.v1.Task.review:type_name -> plan.v1.TaskReview
 	21,  // 97: plan.v1.Task.prior_provider:type_name -> plan.v1.Provider
-	398, // 98: plan.v1.Task.first_start_time:type_name -> google.protobuf.Timestamp
+	400, // 98: plan.v1.Task.first_start_time:type_name -> google.protobuf.Timestamp
 	87,  // 99: plan.v1.Task.runs:type_name -> plan.v1.TaskRun
-	399, // 100: plan.v1.Task.running:type_name -> google.protobuf.Duration
-	399, // 101: plan.v1.Task.waiting_gate:type_name -> google.protobuf.Duration
-	399, // 102: plan.v1.Task.paused:type_name -> google.protobuf.Duration
-	399, // 103: plan.v1.Task.waiting_before_start:type_name -> google.protobuf.Duration
-	398, // 104: plan.v1.Task.last_activity_time:type_name -> google.protobuf.Timestamp
+	401, // 100: plan.v1.Task.running:type_name -> google.protobuf.Duration
+	401, // 101: plan.v1.Task.waiting_gate:type_name -> google.protobuf.Duration
+	401, // 102: plan.v1.Task.paused:type_name -> google.protobuf.Duration
+	401, // 103: plan.v1.Task.waiting_before_start:type_name -> google.protobuf.Duration
+	400, // 104: plan.v1.Task.last_activity_time:type_name -> google.protobuf.Timestamp
 	105, // 105: plan.v1.Task.cancelled:type_name -> plan.v1.Cancellation
 	88,  // 106: plan.v1.Task.comments:type_name -> plan.v1.TaskComment
 	118, // 107: plan.v1.Task.marks:type_name -> plan.v1.Mark
@@ -32133,48 +32303,48 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	95,  // 113: plan.v1.Task.investigation:type_name -> plan.v1.TaskInvestigation
 	23,  // 114: plan.v1.Task.hold:type_name -> plan.v1.TaskHold
 	83,  // 115: plan.v1.Task.freed:type_name -> plan.v1.Freed
-	398, // 116: plan.v1.Freed.time:type_name -> google.protobuf.Timestamp
+	400, // 116: plan.v1.Freed.time:type_name -> google.protobuf.Timestamp
 	22,  // 117: plan.v1.Freed.rule:type_name -> plan.v1.FreeRule
 	24,  // 118: plan.v1.TaskHealth.state:type_name -> plan.v1.HealthState
-	398, // 119: plan.v1.TaskHealth.since:type_name -> google.protobuf.Timestamp
-	398, // 120: plan.v1.TaskBabysit.done_time:type_name -> google.protobuf.Timestamp
-	398, // 121: plan.v1.TaskRun.start_time:type_name -> google.protobuf.Timestamp
-	398, // 122: plan.v1.TaskRun.end_time:type_name -> google.protobuf.Timestamp
-	398, // 123: plan.v1.TaskComment.create_time:type_name -> google.protobuf.Timestamp
-	398, // 124: plan.v1.TaskComment.resolve_time:type_name -> google.protobuf.Timestamp
+	400, // 119: plan.v1.TaskHealth.since:type_name -> google.protobuf.Timestamp
+	400, // 120: plan.v1.TaskBabysit.done_time:type_name -> google.protobuf.Timestamp
+	400, // 121: plan.v1.TaskRun.start_time:type_name -> google.protobuf.Timestamp
+	400, // 122: plan.v1.TaskRun.end_time:type_name -> google.protobuf.Timestamp
+	400, // 123: plan.v1.TaskComment.create_time:type_name -> google.protobuf.Timestamp
+	400, // 124: plan.v1.TaskComment.resolve_time:type_name -> google.protobuf.Timestamp
 	91,  // 125: plan.v1.TaskCorrection.failure:type_name -> plan.v1.IntegrationFailure
 	25,  // 126: plan.v1.IntegrationFailure.state:type_name -> plan.v1.IntegrationState
 	25,  // 127: plan.v1.TaskIntegration.state:type_name -> plan.v1.IntegrationState
-	398, // 128: plan.v1.TaskIntegration.update_time:type_name -> google.protobuf.Timestamp
+	400, // 128: plan.v1.TaskIntegration.update_time:type_name -> google.protobuf.Timestamp
 	91,  // 129: plan.v1.TaskIntegration.failure:type_name -> plan.v1.IntegrationFailure
 	26,  // 130: plan.v1.ProofNeed.provers:type_name -> plan.v1.Prover
-	398, // 131: plan.v1.TaskInvestigation.publish_time:type_name -> google.protobuf.Timestamp
+	400, // 131: plan.v1.TaskInvestigation.publish_time:type_name -> google.protobuf.Timestamp
 	28,  // 132: plan.v1.TaskIfrit.state:type_name -> plan.v1.IfritState
-	398, // 133: plan.v1.TaskIfrit.out_time:type_name -> google.protobuf.Timestamp
-	398, // 134: plan.v1.TaskIfrit.warn_time:type_name -> google.protobuf.Timestamp
+	400, // 133: plan.v1.TaskIfrit.out_time:type_name -> google.protobuf.Timestamp
+	400, // 134: plan.v1.TaskIfrit.warn_time:type_name -> google.protobuf.Timestamp
 	97,  // 135: plan.v1.TaskIfrit.serves:type_name -> plan.v1.Serve
-	399, // 136: plan.v1.TaskIfrit.listened:type_name -> google.protobuf.Duration
+	401, // 136: plan.v1.TaskIfrit.listened:type_name -> google.protobuf.Duration
 	29,  // 137: plan.v1.Serve.state:type_name -> plan.v1.ServeState
-	398, // 138: plan.v1.Serve.start_time:type_name -> google.protobuf.Timestamp
+	400, // 138: plan.v1.Serve.start_time:type_name -> google.protobuf.Timestamp
 	98,  // 139: plan.v1.Serve.ports:type_name -> plan.v1.Port
 	30,  // 140: plan.v1.Azima.state:type_name -> plan.v1.AzimaState
 	54,  // 141: plan.v1.Azima.sync:type_name -> plan.v1.ProjectSync
 	101, // 142: plan.v1.Azima.pr:type_name -> plan.v1.AzimaPr
 	67,  // 143: plan.v1.Azima.main:type_name -> plan.v1.WishMain
 	100, // 144: plan.v1.Azima.merged:type_name -> plan.v1.AzimaMerged
-	398, // 145: plan.v1.AzimaMerged.time:type_name -> google.protobuf.Timestamp
+	400, // 145: plan.v1.AzimaMerged.time:type_name -> google.protobuf.Timestamp
 	31,  // 146: plan.v1.AzimaPr.state:type_name -> plan.v1.AzimaPrState
-	398, // 147: plan.v1.Resources.read_time:type_name -> google.protobuf.Timestamp
+	400, // 147: plan.v1.Resources.read_time:type_name -> google.protobuf.Timestamp
 	32,  // 148: plan.v1.Closure.actor:type_name -> plan.v1.Closer
-	398, // 149: plan.v1.Closure.create_time:type_name -> google.protobuf.Timestamp
+	400, // 149: plan.v1.Closure.create_time:type_name -> google.protobuf.Timestamp
 	32,  // 150: plan.v1.Cancellation.actor:type_name -> plan.v1.Closer
-	398, // 151: plan.v1.Cancellation.create_time:type_name -> google.protobuf.Timestamp
+	400, // 151: plan.v1.Cancellation.create_time:type_name -> google.protobuf.Timestamp
 	33,  // 152: plan.v1.TaskEvent.kind:type_name -> plan.v1.TaskEventKind
 	81,  // 153: plan.v1.TaskEvent.usage:type_name -> plan.v1.Usage
-	398, // 154: plan.v1.TaskEvent.create_time:type_name -> google.protobuf.Timestamp
-	397, // 155: plan.v1.GateWait.asked:type_name -> plan.v1.GateWait.AskedEntry
-	399, // 156: plan.v1.GateWait.waited:type_name -> google.protobuf.Duration
-	398, // 157: plan.v1.Question.create_time:type_name -> google.protobuf.Timestamp
+	400, // 154: plan.v1.TaskEvent.create_time:type_name -> google.protobuf.Timestamp
+	399, // 155: plan.v1.GateWait.asked:type_name -> plan.v1.GateWait.AskedEntry
+	401, // 156: plan.v1.GateWait.waited:type_name -> google.protobuf.Duration
+	400, // 157: plan.v1.Question.create_time:type_name -> google.protobuf.Timestamp
 	119, // 158: plan.v1.Question.answer:type_name -> plan.v1.Answer
 	118, // 159: plan.v1.Question.marks:type_name -> plan.v1.Mark
 	117, // 160: plan.v1.Question.rounds:type_name -> plan.v1.Round
@@ -32184,10 +32354,10 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	112, // 164: plan.v1.Question.plans:type_name -> plan.v1.PlannedTask
 	110, // 165: plan.v1.Question.sleep:type_name -> plan.v1.QuestionSleep
 	111, // 166: plan.v1.QuestionSleep.conditions:type_name -> plan.v1.SleepCondition
-	398, // 167: plan.v1.QuestionSleep.create_time:type_name -> google.protobuf.Timestamp
-	398, // 168: plan.v1.QuestionSleep.wake_time:type_name -> google.protobuf.Timestamp
+	400, // 167: plan.v1.QuestionSleep.create_time:type_name -> google.protobuf.Timestamp
+	400, // 168: plan.v1.QuestionSleep.wake_time:type_name -> google.protobuf.Timestamp
 	35,  // 169: plan.v1.SleepCondition.kind:type_name -> plan.v1.SleepKind
-	398, // 170: plan.v1.SleepCondition.time:type_name -> google.protobuf.Timestamp
+	400, // 170: plan.v1.SleepCondition.time:type_name -> google.protobuf.Timestamp
 	34,  // 171: plan.v1.PlannedTask.option:type_name -> plan.v1.Choice
 	21,  // 172: plan.v1.PlannedTask.provider:type_name -> plan.v1.Provider
 	27,  // 173: plan.v1.PlannedTask.kind:type_name -> plan.v1.TaskKind
@@ -32198,14 +32368,14 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	37,  // 178: plan.v1.RouteOption.kind:type_name -> plan.v1.RouteKind
 	70,  // 179: plan.v1.RouteOption.template:type_name -> plan.v1.WishTemplate
 	38,  // 180: plan.v1.Round.kind:type_name -> plan.v1.RoundKind
-	398, // 181: plan.v1.Round.create_time:type_name -> google.protobuf.Timestamp
+	400, // 181: plan.v1.Round.create_time:type_name -> google.protobuf.Timestamp
 	34,  // 182: plan.v1.Round.option:type_name -> plan.v1.Choice
 	39,  // 183: plan.v1.Mark.kind:type_name -> plan.v1.MarkKind
-	398, // 184: plan.v1.Mark.create_time:type_name -> google.protobuf.Timestamp
+	400, // 184: plan.v1.Mark.create_time:type_name -> google.protobuf.Timestamp
 	34,  // 185: plan.v1.Answer.choice:type_name -> plan.v1.Choice
-	398, // 186: plan.v1.Answer.create_time:type_name -> google.protobuf.Timestamp
+	400, // 186: plan.v1.Answer.create_time:type_name -> google.protobuf.Timestamp
 	32,  // 187: plan.v1.Answer.actor:type_name -> plan.v1.Closer
-	398, // 188: plan.v1.Withdrawal.create_time:type_name -> google.protobuf.Timestamp
+	400, // 188: plan.v1.Withdrawal.create_time:type_name -> google.protobuf.Timestamp
 	32,  // 189: plan.v1.Withdrawal.actor:type_name -> plan.v1.Closer
 	121, // 190: plan.v1.QuestionServiceLaunchRequest.question:type_name -> plan.v1.QuestionRef
 	21,  // 191: plan.v1.QuestionServiceLaunchRequest.provider:type_name -> plan.v1.Provider
@@ -32220,478 +32390,482 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	121, // 200: plan.v1.QuestionServiceAnswerRequest.question:type_name -> plan.v1.QuestionRef
 	34,  // 201: plan.v1.QuestionServiceAnswerRequest.choice:type_name -> plan.v1.Choice
 	32,  // 202: plan.v1.QuestionServiceAnswerRequest.by:type_name -> plan.v1.Closer
-	109, // 203: plan.v1.QuestionServiceAnswerResponse.question:type_name -> plan.v1.Question
-	398, // 204: plan.v1.QuestionServiceListRequest.since:type_name -> google.protobuf.Timestamp
-	109, // 205: plan.v1.QuestionServiceListResponse.questions:type_name -> plan.v1.Question
-	121, // 206: plan.v1.QuestionServiceGetRequest.question:type_name -> plan.v1.QuestionRef
-	109, // 207: plan.v1.QuestionServiceGetResponse.question:type_name -> plan.v1.Question
-	121, // 208: plan.v1.QuestionServiceMoveRequest.question:type_name -> plan.v1.QuestionRef
-	109, // 209: plan.v1.QuestionServiceMoveResponse.question:type_name -> plan.v1.Question
-	82,  // 210: plan.v1.QuestionServiceMoveResponse.tasks:type_name -> plan.v1.Task
-	121, // 211: plan.v1.QuestionServiceWithdrawRequest.question:type_name -> plan.v1.QuestionRef
-	32,  // 212: plan.v1.QuestionServiceWithdrawRequest.by:type_name -> plan.v1.Closer
-	109, // 213: plan.v1.QuestionServiceWithdrawResponse.question:type_name -> plan.v1.Question
-	121, // 214: plan.v1.QuestionServiceLaterRequest.question:type_name -> plan.v1.QuestionRef
-	121, // 215: plan.v1.QuestionServiceSleepRequest.question:type_name -> plan.v1.QuestionRef
-	109, // 216: plan.v1.QuestionServiceSleepResponse.question:type_name -> plan.v1.Question
-	48,  // 217: plan.v1.ProjectServiceAddResponse.project:type_name -> plan.v1.Project
-	48,  // 218: plan.v1.ProjectServiceListResponse.projects:type_name -> plan.v1.Project
-	48,  // 219: plan.v1.ProjectServiceShowResponse.project:type_name -> plan.v1.Project
-	61,  // 220: plan.v1.ProjectServiceShowResponse.settings:type_name -> plan.v1.ProjectSetting
-	49,  // 221: plan.v1.ProjectServiceShowResponse.notices:type_name -> plan.v1.ProjectNotice
-	50,  // 222: plan.v1.ProjectServiceShowResponse.reference:type_name -> plan.v1.ProjectReference
-	51,  // 223: plan.v1.ProjectServiceShowResponse.watch:type_name -> plan.v1.ConfigWatch
-	52,  // 224: plan.v1.ProjectServiceShowResponse.changes:type_name -> plan.v1.ConfigChange
-	60,  // 225: plan.v1.ProjectServiceShowResponse.checks:type_name -> plan.v1.ProjectCheck
-	400, // 226: plan.v1.ProjectServiceShowResponse.permissions:type_name -> djinn.v1.Permissions
-	401, // 227: plan.v1.ProjectServiceShowResponse.containers:type_name -> djinn.v1.Containers
-	59,  // 228: plan.v1.ProjectServiceShowResponse.instructions:type_name -> plan.v1.WorkerInstruction
-	66,  // 229: plan.v1.ProjectServicePushResponse.push:type_name -> plan.v1.IntegrationPush
-	5,   // 230: plan.v1.ProjectServiceSetPushRequest.push:type_name -> plan.v1.ProjectPush
-	48,  // 231: plan.v1.ProjectServiceSetPushResponse.project:type_name -> plan.v1.Project
-	3,   // 232: plan.v1.ProjectServiceInstructionsRequest.kind:type_name -> plan.v1.InstructionKind
-	59,  // 233: plan.v1.ProjectServiceInstructionsResponse.instructions:type_name -> plan.v1.WorkerInstruction
-	9,   // 234: plan.v1.ProjectServicePushStrategyRequest.strategy:type_name -> plan.v1.PushStrategy
-	9,   // 235: plan.v1.ProjectServicePushStrategyResponse.strategy:type_name -> plan.v1.PushStrategy
-	7,   // 236: plan.v1.ProjectServicePushStrategyResponse.source:type_name -> plan.v1.SettingSource
-	402, // 237: plan.v1.ProjectServiceGatesResponse.gates:type_name -> djinn.v1.ProjectGate
-	402, // 238: plan.v1.ProjectServiceGatesResponse.off_gates:type_name -> djinn.v1.ProjectGate
-	165, // 239: plan.v1.ProjectServicePullResponse.pulls:type_name -> plan.v1.BranchPull
-	52,  // 240: plan.v1.ProjectServiceAcknowledgeResponse.changes:type_name -> plan.v1.ConfigChange
-	50,  // 241: plan.v1.ProjectServiceSetBranchResponse.reference:type_name -> plan.v1.ProjectReference
-	172, // 242: plan.v1.SkillServiceSummonResponse.skill:type_name -> plan.v1.Skill
-	172, // 243: plan.v1.SkillServiceListResponse.skills:type_name -> plan.v1.Skill
-	48,  // 244: plan.v1.SkillServiceUnsummonResponse.project:type_name -> plan.v1.Project
-	40,  // 245: plan.v1.InboxItem.state:type_name -> plan.v1.InboxState
-	398, // 246: plan.v1.InboxItem.create_time:type_name -> google.protobuf.Timestamp
-	115, // 247: plan.v1.InboxItem.route:type_name -> plan.v1.Route
-	398, // 248: plan.v1.InboxItem.settle_time:type_name -> google.protobuf.Timestamp
-	181, // 249: plan.v1.InboxSource.last_run:type_name -> plan.v1.SourceRun
-	398, // 250: plan.v1.SourceRun.end_time:type_name -> google.protobuf.Timestamp
-	398, // 251: plan.v1.SourceRun.failing_since:type_name -> google.protobuf.Timestamp
-	398, // 252: plan.v1.PluggedSource.create_time:type_name -> google.protobuf.Timestamp
-	398, // 253: plan.v1.DeclinedSource.create_time:type_name -> google.protobuf.Timestamp
-	180, // 254: plan.v1.InboxServiceSourcesResponse.sources:type_name -> plan.v1.InboxSource
-	180, // 255: plan.v1.InboxServicePlugResponse.source:type_name -> plan.v1.InboxSource
-	180, // 256: plan.v1.InboxServiceUnplugResponse.source:type_name -> plan.v1.InboxSource
-	179, // 257: plan.v1.InboxServiceListResponse.items:type_name -> plan.v1.InboxItem
-	179, // 258: plan.v1.InboxServiceDismissResponse.item:type_name -> plan.v1.InboxItem
-	34,  // 259: plan.v1.InboxServiceRouteRequest.choice:type_name -> plan.v1.Choice
-	179, // 260: plan.v1.InboxServiceRouteResponse.item:type_name -> plan.v1.InboxItem
-	115, // 261: plan.v1.WishServiceRouteResponse.route:type_name -> plan.v1.Route
-	109, // 262: plan.v1.WishServiceRouteResponse.question:type_name -> plan.v1.Question
-	41,  // 263: plan.v1.WishServiceWatchResponse.changes:type_name -> plan.v1.Change
-	200, // 264: plan.v1.WishServiceWatchResponse.changed:type_name -> plan.v1.WishChanges
-	403, // 265: plan.v1.WishServiceWatchResponse.load:type_name -> djinn.v1.LoadNotch
-	82,  // 266: plan.v1.WishChanges.tasks:type_name -> plan.v1.Task
-	109, // 267: plan.v1.WishChanges.questions:type_name -> plan.v1.Question
-	307, // 268: plan.v1.WishChanges.blocks:type_name -> plan.v1.Block
-	17,  // 269: plan.v1.WishServiceAllowRequest.mode:type_name -> plan.v1.Allowance
-	62,  // 270: plan.v1.WishServiceAllowResponse.wish:type_name -> plan.v1.Wish
-	8,   // 271: plan.v1.WishServiceSetIntegrationRequest.push_mode:type_name -> plan.v1.PushMode
-	9,   // 272: plan.v1.WishServiceSetIntegrationRequest.push_strategy:type_name -> plan.v1.PushStrategy
-	62,  // 273: plan.v1.WishServiceSetIntegrationResponse.wish:type_name -> plan.v1.Wish
-	9,   // 274: plan.v1.WishServicePushStrategyRequest.strategy:type_name -> plan.v1.PushStrategy
-	9,   // 275: plan.v1.WishServicePushStrategyResponse.strategy:type_name -> plan.v1.PushStrategy
-	7,   // 276: plan.v1.WishServicePushStrategyResponse.source:type_name -> plan.v1.SettingSource
-	62,  // 277: plan.v1.WishServiceGrantResponse.wish:type_name -> plan.v1.Wish
-	62,  // 278: plan.v1.WishServicePauseResponse.wish:type_name -> plan.v1.Wish
-	62,  // 279: plan.v1.WishServiceActivateResponse.wish:type_name -> plan.v1.Wish
-	62,  // 280: plan.v1.WishServiceActivateResponse.paused:type_name -> plan.v1.Wish
-	62,  // 281: plan.v1.WishServiceDeleteResponse.wish:type_name -> plan.v1.Wish
-	219, // 282: plan.v1.WishServiceDeleteResponse.kept:type_name -> plan.v1.KeptWorktree
-	62,  // 283: plan.v1.WishServiceMoveResponse.wishes:type_name -> plan.v1.Wish
-	62,  // 284: plan.v1.WishServiceMoveResponse.paused:type_name -> plan.v1.Wish
-	62,  // 285: plan.v1.WishServiceReorderResponse.wishes:type_name -> plan.v1.Wish
-	9,   // 286: plan.v1.WishServiceMakeRequest.push_strategy:type_name -> plan.v1.PushStrategy
-	62,  // 287: plan.v1.WishServiceMakeResponse.wish:type_name -> plan.v1.Wish
-	62,  // 288: plan.v1.WishServiceListResponse.wishes:type_name -> plan.v1.Wish
-	62,  // 289: plan.v1.WishServiceImportResponse.wish:type_name -> plan.v1.Wish
-	249, // 290: plan.v1.WishServiceImportResponse.projects:type_name -> plan.v1.ProjectMatch
-	62,  // 291: plan.v1.WishServiceImportDataResponse.wish:type_name -> plan.v1.Wish
-	249, // 292: plan.v1.WishServiceImportDataResponse.projects:type_name -> plan.v1.ProjectMatch
-	62,  // 293: plan.v1.WishServiceDescribeResponse.wish:type_name -> plan.v1.Wish
-	62,  // 294: plan.v1.WishServiceRenameResponse.wish:type_name -> plan.v1.Wish
-	62,  // 295: plan.v1.WishServiceIconResponse.wish:type_name -> plan.v1.Wish
-	242, // 296: plan.v1.WishServiceIconsResponse.icons:type_name -> plan.v1.WishIcon
-	62,  // 297: plan.v1.WishServiceAddProjectResponse.wish:type_name -> plan.v1.Wish
-	250, // 298: plan.v1.WishServiceSnapshotResponse.export:type_name -> plan.v1.WishExport
-	48,  // 299: plan.v1.WishServiceSnapshotResponse.projects:type_name -> plan.v1.Project
-	48,  // 300: plan.v1.ProjectMatch.project:type_name -> plan.v1.Project
-	42,  // 301: plan.v1.ProjectMatch.match:type_name -> plan.v1.ProjectMatchKind
-	398, // 302: plan.v1.WishExport.create_time:type_name -> google.protobuf.Timestamp
-	62,  // 303: plan.v1.WishExport.wish:type_name -> plan.v1.Wish
-	251, // 304: plan.v1.WishExport.projects:type_name -> plan.v1.ProjectRef
-	82,  // 305: plan.v1.WishExport.tasks:type_name -> plan.v1.Task
-	106, // 306: plan.v1.WishExport.events:type_name -> plan.v1.TaskEvent
-	109, // 307: plan.v1.WishExport.questions:type_name -> plan.v1.Question
-	307, // 308: plan.v1.WishExport.blocks:type_name -> plan.v1.Block
-	252, // 309: plan.v1.WishExport.commands:type_name -> plan.v1.Command
-	404, // 310: plan.v1.WishExport.tilasms:type_name -> plan.v1.TilasmExport
-	73,  // 311: plan.v1.WishExport.lead_batches:type_name -> plan.v1.LeadBatch
-	398, // 312: plan.v1.Command.at:type_name -> google.protobuf.Timestamp
-	405, // 313: plan.v1.Command.request:type_name -> google.protobuf.Any
-	21,  // 314: plan.v1.LeadServiceSetRequest.provider:type_name -> plan.v1.Provider
-	71,  // 315: plan.v1.LeadServiceSetResponse.lead:type_name -> plan.v1.Lead
-	21,  // 316: plan.v1.LeadServiceResumeRequest.provider:type_name -> plan.v1.Provider
-	71,  // 317: plan.v1.LeadServiceResumeResponse.lead:type_name -> plan.v1.Lead
-	71,  // 318: plan.v1.LeadServiceGetResponse.lead:type_name -> plan.v1.Lead
-	253, // 319: plan.v1.LeadServiceGetResponse.prompt:type_name -> plan.v1.LeadPrompt
-	260, // 320: plan.v1.LeadServiceGetResponse.exit:type_name -> plan.v1.LeadExit
-	73,  // 321: plan.v1.LeadServiceGetResponse.batch:type_name -> plan.v1.LeadBatch
-	78,  // 322: plan.v1.LeadServiceGetResponse.seat:type_name -> plan.v1.LeadSeat
-	74,  // 323: plan.v1.LeadServiceGetResponse.accounts:type_name -> plan.v1.Account
-	79,  // 324: plan.v1.LeadServiceGetResponse.limit:type_name -> plan.v1.LeadLimit
-	77,  // 325: plan.v1.LeadServiceGetResponse.circle:type_name -> plan.v1.WorkerSeat
-	73,  // 326: plan.v1.LeadServiceGetResponse.journal:type_name -> plan.v1.LeadBatch
-	399, // 327: plan.v1.LeadServiceWatchRequest.timeout:type_name -> google.protobuf.Duration
-	266, // 328: plan.v1.LeadServiceTellRequest.files:type_name -> plan.v1.LeadFile
-	307, // 329: plan.v1.LeadServiceSayResponse.block:type_name -> plan.v1.Block
-	73,  // 330: plan.v1.LeadServiceJournalResponse.batches:type_name -> plan.v1.LeadBatch
-	73,  // 331: plan.v1.LeadSession.batch:type_name -> plan.v1.LeadBatch
-	272, // 332: plan.v1.LeadServiceSessionsResponse.sessions:type_name -> plan.v1.LeadSession
-	73,  // 333: plan.v1.LeadServiceShowResponse.batch:type_name -> plan.v1.LeadBatch
-	21,  // 334: plan.v1.LeadServiceMoveRequest.provider:type_name -> plan.v1.Provider
-	78,  // 335: plan.v1.LeadServiceMoveResponse.seat:type_name -> plan.v1.LeadSeat
-	21,  // 336: plan.v1.CircleModel.provider:type_name -> plan.v1.Provider
-	21,  // 337: plan.v1.CircleProvider.provider:type_name -> plan.v1.Provider
-	77,  // 338: plan.v1.LeadServiceGetCircleResponse.rows:type_name -> plan.v1.WorkerSeat
-	279, // 339: plan.v1.LeadServiceGetCircleResponse.models:type_name -> plan.v1.CircleModel
-	280, // 340: plan.v1.LeadServiceGetCircleResponse.providers:type_name -> plan.v1.CircleProvider
-	58,  // 341: plan.v1.LeadServiceGetCircleResponse.instructions:type_name -> plan.v1.WorkerInstructions
-	3,   // 342: plan.v1.LeadServiceInstructionsRequest.kind:type_name -> plan.v1.InstructionKind
-	58,  // 343: plan.v1.LeadServiceInstructionsResponse.instructions:type_name -> plan.v1.WorkerInstructions
-	15,  // 344: plan.v1.LeadServiceSetCircleRequest.kind:type_name -> plan.v1.WorkerKind
-	21,  // 345: plan.v1.LeadServiceSetCircleRequest.provider:type_name -> plan.v1.Provider
-	77,  // 346: plan.v1.LeadServiceSetCircleResponse.rows:type_name -> plan.v1.WorkerSeat
-	279, // 347: plan.v1.LeadServiceSetCircleResponse.models:type_name -> plan.v1.CircleModel
-	280, // 348: plan.v1.LeadServiceSetCircleResponse.providers:type_name -> plan.v1.CircleProvider
-	74,  // 349: plan.v1.LeadServiceAccountsResponse.accounts:type_name -> plan.v1.Account
-	78,  // 350: plan.v1.LeadServiceAccountsResponse.seat:type_name -> plan.v1.LeadSeat
-	75,  // 351: plan.v1.LeadServiceAccountsResponse.usage:type_name -> plan.v1.AccountUsage
-	46,  // 352: plan.v1.LeadServiceAccountsResponse.mode:type_name -> plan.v1.AccountMode
-	78,  // 353: plan.v1.LeadServicePinResponse.seat:type_name -> plan.v1.LeadSeat
-	21,  // 354: plan.v1.LeadServiceAddAccountRequest.provider:type_name -> plan.v1.Provider
-	74,  // 355: plan.v1.LeadServiceAddAccountResponse.account:type_name -> plan.v1.Account
-	21,  // 356: plan.v1.LeadServicePauseAccountRequest.provider:type_name -> plan.v1.Provider
-	21,  // 357: plan.v1.LeadServiceResumeAccountRequest.provider:type_name -> plan.v1.Provider
-	398, // 358: plan.v1.Block.create_time:type_name -> google.protobuf.Timestamp
-	398, // 359: plan.v1.Block.update_time:type_name -> google.protobuf.Timestamp
-	118, // 360: plan.v1.Block.marks:type_name -> plan.v1.Mark
-	307, // 361: plan.v1.BlockServicePutResponse.block:type_name -> plan.v1.Block
-	307, // 362: plan.v1.BlockServiceListResponse.blocks:type_name -> plan.v1.Block
-	118, // 363: plan.v1.Marked.mark:type_name -> plan.v1.Mark
-	314, // 364: plan.v1.MarkServicePutRequest.target:type_name -> plan.v1.MarkTarget
-	39,  // 365: plan.v1.MarkServicePutRequest.kind:type_name -> plan.v1.MarkKind
-	315, // 366: plan.v1.MarkServicePutResponse.marked:type_name -> plan.v1.Marked
-	315, // 367: plan.v1.MarkServiceListResponse.marks:type_name -> plan.v1.Marked
-	21,  // 368: plan.v1.TaskServiceSpawnRequest.provider:type_name -> plan.v1.Provider
-	27,  // 369: plan.v1.TaskServiceSpawnRequest.kind:type_name -> plan.v1.TaskKind
-	82,  // 370: plan.v1.TaskServiceSpawnResponse.task:type_name -> plan.v1.Task
-	18,  // 371: plan.v1.TaskServiceListRequest.status:type_name -> plan.v1.TaskStatus
-	82,  // 372: plan.v1.TaskServiceListResponse.tasks:type_name -> plan.v1.Task
-	326, // 373: plan.v1.TaskServiceOverlapsResponse.tasks:type_name -> plan.v1.TaskFiles
-	327, // 374: plan.v1.TaskServiceOverlapsResponse.overlaps:type_name -> plan.v1.TaskOverlap
-	18,  // 375: plan.v1.TaskFiles.status:type_name -> plan.v1.TaskStatus
-	43,  // 376: plan.v1.TaskFiles.source:type_name -> plan.v1.TaskFilesSource
-	82,  // 377: plan.v1.TaskServiceGetResponse.task:type_name -> plan.v1.Task
-	45,  // 378: plan.v1.DiffLine.kind:type_name -> plan.v1.DiffLineKind
-	330, // 379: plan.v1.DiffLine.tokens:type_name -> plan.v1.DiffToken
-	331, // 380: plan.v1.DiffHunk.lines:type_name -> plan.v1.DiffLine
-	44,  // 381: plan.v1.TaskDiffFile.status:type_name -> plan.v1.DiffStatus
-	44,  // 382: plan.v1.TaskFileDiff.status:type_name -> plan.v1.DiffStatus
-	332, // 383: plan.v1.TaskFileDiff.hunks:type_name -> plan.v1.DiffHunk
-	335, // 384: plan.v1.TaskServiceDiffRequest.task:type_name -> plan.v1.TaskRef
-	333, // 385: plan.v1.TaskServiceDiffResponse.files:type_name -> plan.v1.TaskDiffFile
-	334, // 386: plan.v1.TaskServiceDiffResponse.file:type_name -> plan.v1.TaskFileDiff
-	82,  // 387: plan.v1.TaskServiceStopResponse.task:type_name -> plan.v1.Task
-	106, // 388: plan.v1.TaskServiceSendResponse.event:type_name -> plan.v1.TaskEvent
-	82,  // 389: plan.v1.TaskServicePauseResponse.task:type_name -> plan.v1.Task
-	82,  // 390: plan.v1.TaskServiceResumeResponse.task:type_name -> plan.v1.Task
-	82,  // 391: plan.v1.TaskServiceStartResponse.task:type_name -> plan.v1.Task
-	106, // 392: plan.v1.TaskServiceWatchResponse.event:type_name -> plan.v1.TaskEvent
-	82,  // 393: plan.v1.TaskServiceCleanResponse.task:type_name -> plan.v1.Task
-	353, // 394: plan.v1.TaskServiceDependRequest.also:type_name -> plan.v1.TaskAfter
-	82,  // 395: plan.v1.TaskServiceDependResponse.task:type_name -> plan.v1.Task
-	82,  // 396: plan.v1.TaskServiceDependResponse.also:type_name -> plan.v1.Task
-	82,  // 397: plan.v1.TaskServiceGroupResponse.task:type_name -> plan.v1.Task
-	82,  // 398: plan.v1.TaskServiceDeleteResponse.task:type_name -> plan.v1.Task
-	32,  // 399: plan.v1.TaskServiceDoneRequest.by:type_name -> plan.v1.Closer
-	82,  // 400: plan.v1.TaskServiceDoneResponse.task:type_name -> plan.v1.Task
-	32,  // 401: plan.v1.TaskServiceCancelRequest.by:type_name -> plan.v1.Closer
-	82,  // 402: plan.v1.TaskServiceCancelResponse.task:type_name -> plan.v1.Task
-	32,  // 403: plan.v1.TaskServiceContinueRequest.by:type_name -> plan.v1.Closer
-	82,  // 404: plan.v1.TaskServiceContinueResponse.task:type_name -> plan.v1.Task
-	21,  // 405: plan.v1.TaskServiceUpdateRequest.provider:type_name -> plan.v1.Provider
-	82,  // 406: plan.v1.TaskServiceUpdateResponse.task:type_name -> plan.v1.Task
-	82,  // 407: plan.v1.TaskServiceDescribeResponse.task:type_name -> plan.v1.Task
-	82,  // 408: plan.v1.TaskServiceOpenResponse.task:type_name -> plan.v1.Task
-	82,  // 409: plan.v1.TaskServiceMoveResponse.task:type_name -> plan.v1.Task
-	82,  // 410: plan.v1.TaskServiceRankResponse.azimas:type_name -> plan.v1.Task
-	88,  // 411: plan.v1.TaskServiceCommentResponse.comment:type_name -> plan.v1.TaskComment
-	82,  // 412: plan.v1.TaskServiceCommentResponse.task:type_name -> plan.v1.Task
-	32,  // 413: plan.v1.TaskServiceTurnCommentsRequest.by:type_name -> plan.v1.Closer
-	82,  // 414: plan.v1.TaskServiceTurnCommentsResponse.task:type_name -> plan.v1.Task
-	21,  // 415: plan.v1.TaskServiceUpdateModelsRequest.provider:type_name -> plan.v1.Provider
-	21,  // 416: plan.v1.TaskServiceUpdateModelsResponse.provider:type_name -> plan.v1.Provider
-	82,  // 417: plan.v1.TaskServiceUpdateModelsResponse.tasks:type_name -> plan.v1.Task
-	82,  // 418: plan.v1.TaskServiceUpdateModelsResponse.skipped:type_name -> plan.v1.Task
-	77,  // 419: plan.v1.TaskServiceUpdateModelsResponse.circle:type_name -> plan.v1.WorkerSeat
-	97,  // 420: plan.v1.ServeServiceRunResponse.serve:type_name -> plan.v1.Serve
-	97,  // 421: plan.v1.ServeServiceListResponse.serves:type_name -> plan.v1.Serve
-	97,  // 422: plan.v1.ServeServiceStopResponse.serve:type_name -> plan.v1.Serve
-	82,  // 423: plan.v1.PlanServiceSyncResponse.azimas:type_name -> plan.v1.Task
-	46,  // 424: plan.v1.LeadServiceAccountModeRequest.mode:type_name -> plan.v1.AccountMode
-	46,  // 425: plan.v1.LeadServiceAccountModeResponse.mode:type_name -> plan.v1.AccountMode
-	47,  // 426: plan.v1.LeadServiceUnlimitedRequest.unlimited:type_name -> plan.v1.UnlimitedSetting
-	47,  // 427: plan.v1.LeadServiceUnlimitedResponse.unlimited:type_name -> plan.v1.UnlimitedSetting
-	64,  // 428: plan.v1.WishPush.HoldsEntry.value:type_name -> plan.v1.PushHold
-	398, // 429: plan.v1.GateWait.AskedEntry.value:type_name -> google.protobuf.Timestamp
-	128, // 430: plan.v1.QuestionService.Ask:input_type -> plan.v1.QuestionServiceAskRequest
-	130, // 431: plan.v1.QuestionService.Answer:input_type -> plan.v1.QuestionServiceAnswerRequest
-	132, // 432: plan.v1.QuestionService.List:input_type -> plan.v1.QuestionServiceListRequest
-	134, // 433: plan.v1.QuestionService.Get:input_type -> plan.v1.QuestionServiceGetRequest
-	124, // 434: plan.v1.QuestionService.Enlighten:input_type -> plan.v1.QuestionServiceEnlightenRequest
-	126, // 435: plan.v1.QuestionService.Revise:input_type -> plan.v1.QuestionServiceReviseRequest
-	136, // 436: plan.v1.QuestionService.Move:input_type -> plan.v1.QuestionServiceMoveRequest
-	138, // 437: plan.v1.QuestionService.Withdraw:input_type -> plan.v1.QuestionServiceWithdrawRequest
-	141, // 438: plan.v1.QuestionService.Sleep:input_type -> plan.v1.QuestionServiceSleepRequest
-	122, // 439: plan.v1.QuestionService.Launch:input_type -> plan.v1.QuestionServiceLaunchRequest
-	143, // 440: plan.v1.ProjectService.Add:input_type -> plan.v1.ProjectServiceAddRequest
-	145, // 441: plan.v1.ProjectService.List:input_type -> plan.v1.ProjectServiceListRequest
-	147, // 442: plan.v1.ProjectService.Show:input_type -> plan.v1.ProjectServiceShowRequest
-	149, // 443: plan.v1.ProjectService.Push:input_type -> plan.v1.ProjectServicePushRequest
-	151, // 444: plan.v1.ProjectService.SetPush:input_type -> plan.v1.ProjectServiceSetPushRequest
-	153, // 445: plan.v1.ProjectService.Instructions:input_type -> plan.v1.ProjectServiceInstructionsRequest
-	155, // 446: plan.v1.ProjectService.PushStrategy:input_type -> plan.v1.ProjectServicePushStrategyRequest
-	157, // 447: plan.v1.ProjectService.Allow:input_type -> plan.v1.ProjectServiceAllowRequest
-	159, // 448: plan.v1.ProjectService.Gates:input_type -> plan.v1.ProjectServiceGatesRequest
-	161, // 449: plan.v1.ProjectService.ForgetSync:input_type -> plan.v1.ProjectServiceForgetSyncRequest
-	163, // 450: plan.v1.ProjectService.Pull:input_type -> plan.v1.ProjectServicePullRequest
-	166, // 451: plan.v1.ProjectService.Branches:input_type -> plan.v1.ProjectServiceBranchesRequest
-	168, // 452: plan.v1.ProjectService.SetBranch:input_type -> plan.v1.ProjectServiceSetBranchRequest
-	169, // 453: plan.v1.ProjectService.Acknowledge:input_type -> plan.v1.ProjectServiceAcknowledgeRequest
-	173, // 454: plan.v1.SkillService.Summon:input_type -> plan.v1.SkillServiceSummonRequest
-	175, // 455: plan.v1.SkillService.List:input_type -> plan.v1.SkillServiceListRequest
-	177, // 456: plan.v1.SkillService.Unsummon:input_type -> plan.v1.SkillServiceUnsummonRequest
-	190, // 457: plan.v1.InboxService.List:input_type -> plan.v1.InboxServiceListRequest
-	192, // 458: plan.v1.InboxService.Dismiss:input_type -> plan.v1.InboxServiceDismissRequest
-	194, // 459: plan.v1.InboxService.Route:input_type -> plan.v1.InboxServiceRouteRequest
-	184, // 460: plan.v1.InboxService.Sources:input_type -> plan.v1.InboxServiceSourcesRequest
-	186, // 461: plan.v1.InboxService.Plug:input_type -> plan.v1.InboxServicePlugRequest
-	188, // 462: plan.v1.InboxService.Unplug:input_type -> plan.v1.InboxServiceUnplugRequest
-	224, // 463: plan.v1.WishService.Make:input_type -> plan.v1.WishServiceMakeRequest
-	226, // 464: plan.v1.WishService.List:input_type -> plan.v1.WishServiceListRequest
-	228, // 465: plan.v1.WishService.Export:input_type -> plan.v1.WishServiceExportRequest
-	230, // 466: plan.v1.WishService.Import:input_type -> plan.v1.WishServiceImportRequest
-	232, // 467: plan.v1.WishService.ImportData:input_type -> plan.v1.WishServiceImportDataRequest
-	234, // 468: plan.v1.WishService.Describe:input_type -> plan.v1.WishServiceDescribeRequest
-	236, // 469: plan.v1.WishService.Rename:input_type -> plan.v1.WishServiceRenameRequest
-	238, // 470: plan.v1.WishService.Icon:input_type -> plan.v1.WishServiceIconRequest
-	240, // 471: plan.v1.WishService.Icons:input_type -> plan.v1.WishServiceIconsRequest
-	243, // 472: plan.v1.WishService.AddProject:input_type -> plan.v1.WishServiceAddProjectRequest
-	245, // 473: plan.v1.WishService.Brief:input_type -> plan.v1.WishServiceBriefRequest
-	247, // 474: plan.v1.WishService.Snapshot:input_type -> plan.v1.WishServiceSnapshotRequest
-	205, // 475: plan.v1.WishService.Allow:input_type -> plan.v1.WishServiceAllowRequest
-	207, // 476: plan.v1.WishService.SetIntegration:input_type -> plan.v1.WishServiceSetIntegrationRequest
-	209, // 477: plan.v1.WishService.PushStrategy:input_type -> plan.v1.WishServicePushStrategyRequest
-	211, // 478: plan.v1.WishService.Grant:input_type -> plan.v1.WishServiceGrantRequest
-	213, // 479: plan.v1.WishService.Pause:input_type -> plan.v1.WishServicePauseRequest
-	215, // 480: plan.v1.WishService.Activate:input_type -> plan.v1.WishServiceActivateRequest
-	217, // 481: plan.v1.WishService.Delete:input_type -> plan.v1.WishServiceDeleteRequest
-	220, // 482: plan.v1.WishService.Move:input_type -> plan.v1.WishServiceMoveRequest
-	222, // 483: plan.v1.WishService.Reorder:input_type -> plan.v1.WishServiceReorderRequest
-	201, // 484: plan.v1.WishService.Render:input_type -> plan.v1.WishServiceRenderRequest
-	203, // 485: plan.v1.WishService.Sync:input_type -> plan.v1.WishServiceSyncRequest
-	196, // 486: plan.v1.WishService.Route:input_type -> plan.v1.WishServiceRouteRequest
-	198, // 487: plan.v1.WishService.Watch:input_type -> plan.v1.WishServiceWatchRequest
-	254, // 488: plan.v1.LeadService.Set:input_type -> plan.v1.LeadServiceSetRequest
-	256, // 489: plan.v1.LeadService.Resume:input_type -> plan.v1.LeadServiceResumeRequest
-	258, // 490: plan.v1.LeadService.Get:input_type -> plan.v1.LeadServiceGetRequest
-	303, // 491: plan.v1.LeadService.Brief:input_type -> plan.v1.LeadServiceBriefRequest
-	305, // 492: plan.v1.LeadService.Notes:input_type -> plan.v1.LeadServiceNotesRequest
-	261, // 493: plan.v1.LeadService.Watch:input_type -> plan.v1.LeadServiceWatchRequest
-	263, // 494: plan.v1.LeadService.Event:input_type -> plan.v1.LeadServiceEventRequest
-	265, // 495: plan.v1.LeadService.Tell:input_type -> plan.v1.LeadServiceTellRequest
-	268, // 496: plan.v1.LeadService.Say:input_type -> plan.v1.LeadServiceSayRequest
-	270, // 497: plan.v1.LeadService.Journal:input_type -> plan.v1.LeadServiceJournalRequest
-	273, // 498: plan.v1.LeadService.Sessions:input_type -> plan.v1.LeadServiceSessionsRequest
-	275, // 499: plan.v1.LeadService.Show:input_type -> plan.v1.LeadServiceShowRequest
-	277, // 500: plan.v1.LeadService.Move:input_type -> plan.v1.LeadServiceMoveRequest
-	287, // 501: plan.v1.LeadService.Accounts:input_type -> plan.v1.LeadServiceAccountsRequest
-	293, // 502: plan.v1.LeadService.AddAccount:input_type -> plan.v1.LeadServiceAddAccountRequest
-	295, // 503: plan.v1.LeadService.RemoveAccount:input_type -> plan.v1.LeadServiceRemoveAccountRequest
-	297, // 504: plan.v1.LeadService.PauseAccount:input_type -> plan.v1.LeadServicePauseAccountRequest
-	299, // 505: plan.v1.LeadService.ResumeAccount:input_type -> plan.v1.LeadServiceResumeAccountRequest
-	289, // 506: plan.v1.LeadService.Order:input_type -> plan.v1.LeadServiceOrderRequest
-	291, // 507: plan.v1.LeadService.Pin:input_type -> plan.v1.LeadServicePinRequest
-	301, // 508: plan.v1.LeadService.Choose:input_type -> plan.v1.LeadServiceChooseRequest
-	391, // 509: plan.v1.LeadService.AccountMode:input_type -> plan.v1.LeadServiceAccountModeRequest
-	393, // 510: plan.v1.LeadService.Unlimited:input_type -> plan.v1.LeadServiceUnlimitedRequest
-	281, // 511: plan.v1.LeadService.GetCircle:input_type -> plan.v1.LeadServiceGetCircleRequest
-	285, // 512: plan.v1.LeadService.SetCircle:input_type -> plan.v1.LeadServiceSetCircleRequest
-	283, // 513: plan.v1.LeadService.Instructions:input_type -> plan.v1.LeadServiceInstructionsRequest
-	308, // 514: plan.v1.BlockService.Put:input_type -> plan.v1.BlockServicePutRequest
-	310, // 515: plan.v1.BlockService.List:input_type -> plan.v1.BlockServiceListRequest
-	312, // 516: plan.v1.BlockService.Delete:input_type -> plan.v1.BlockServiceDeleteRequest
-	316, // 517: plan.v1.MarkService.Put:input_type -> plan.v1.MarkServicePutRequest
-	318, // 518: plan.v1.MarkService.List:input_type -> plan.v1.MarkServiceListRequest
-	320, // 519: plan.v1.TaskService.Spawn:input_type -> plan.v1.TaskServiceSpawnRequest
-	322, // 520: plan.v1.TaskService.List:input_type -> plan.v1.TaskServiceListRequest
-	324, // 521: plan.v1.TaskService.Overlaps:input_type -> plan.v1.TaskServiceOverlapsRequest
-	328, // 522: plan.v1.TaskService.Get:input_type -> plan.v1.TaskServiceGetRequest
-	336, // 523: plan.v1.TaskService.Diff:input_type -> plan.v1.TaskServiceDiffRequest
-	338, // 524: plan.v1.TaskService.Stop:input_type -> plan.v1.TaskServiceStopRequest
-	342, // 525: plan.v1.TaskService.Pause:input_type -> plan.v1.TaskServicePauseRequest
-	344, // 526: plan.v1.TaskService.Resume:input_type -> plan.v1.TaskServiceResumeRequest
-	346, // 527: plan.v1.TaskService.Start:input_type -> plan.v1.TaskServiceStartRequest
-	348, // 528: plan.v1.TaskService.Watch:input_type -> plan.v1.TaskServiceWatchRequest
-	350, // 529: plan.v1.TaskService.Clean:input_type -> plan.v1.TaskServiceCleanRequest
-	352, // 530: plan.v1.TaskService.Depend:input_type -> plan.v1.TaskServiceDependRequest
-	355, // 531: plan.v1.TaskService.Group:input_type -> plan.v1.TaskServiceGroupRequest
-	357, // 532: plan.v1.TaskService.Delete:input_type -> plan.v1.TaskServiceDeleteRequest
-	359, // 533: plan.v1.TaskService.Done:input_type -> plan.v1.TaskServiceDoneRequest
-	361, // 534: plan.v1.TaskService.Cancel:input_type -> plan.v1.TaskServiceCancelRequest
-	363, // 535: plan.v1.TaskService.Continue:input_type -> plan.v1.TaskServiceContinueRequest
-	340, // 536: plan.v1.TaskService.Send:input_type -> plan.v1.TaskServiceSendRequest
-	365, // 537: plan.v1.TaskService.Update:input_type -> plan.v1.TaskServiceUpdateRequest
-	367, // 538: plan.v1.TaskService.Describe:input_type -> plan.v1.TaskServiceDescribeRequest
-	369, // 539: plan.v1.TaskService.Open:input_type -> plan.v1.TaskServiceOpenRequest
-	371, // 540: plan.v1.TaskService.Move:input_type -> plan.v1.TaskServiceMoveRequest
-	373, // 541: plan.v1.TaskService.Rank:input_type -> plan.v1.TaskServiceRankRequest
-	375, // 542: plan.v1.TaskService.Comment:input_type -> plan.v1.TaskServiceCommentRequest
-	377, // 543: plan.v1.TaskService.TurnComments:input_type -> plan.v1.TaskServiceTurnCommentsRequest
-	379, // 544: plan.v1.TaskService.UpdateModels:input_type -> plan.v1.TaskServiceUpdateModelsRequest
-	381, // 545: plan.v1.ServeService.Run:input_type -> plan.v1.ServeServiceRunRequest
-	383, // 546: plan.v1.ServeService.List:input_type -> plan.v1.ServeServiceListRequest
-	385, // 547: plan.v1.ServeService.Stop:input_type -> plan.v1.ServeServiceStopRequest
-	387, // 548: plan.v1.ServeService.Logs:input_type -> plan.v1.ServeServiceLogsRequest
-	389, // 549: plan.v1.PlanService.Sync:input_type -> plan.v1.PlanServiceSyncRequest
-	129, // 550: plan.v1.QuestionService.Ask:output_type -> plan.v1.QuestionServiceAskResponse
-	131, // 551: plan.v1.QuestionService.Answer:output_type -> plan.v1.QuestionServiceAnswerResponse
-	133, // 552: plan.v1.QuestionService.List:output_type -> plan.v1.QuestionServiceListResponse
-	135, // 553: plan.v1.QuestionService.Get:output_type -> plan.v1.QuestionServiceGetResponse
-	125, // 554: plan.v1.QuestionService.Enlighten:output_type -> plan.v1.QuestionServiceEnlightenResponse
-	127, // 555: plan.v1.QuestionService.Revise:output_type -> plan.v1.QuestionServiceReviseResponse
-	137, // 556: plan.v1.QuestionService.Move:output_type -> plan.v1.QuestionServiceMoveResponse
-	139, // 557: plan.v1.QuestionService.Withdraw:output_type -> plan.v1.QuestionServiceWithdrawResponse
-	142, // 558: plan.v1.QuestionService.Sleep:output_type -> plan.v1.QuestionServiceSleepResponse
-	123, // 559: plan.v1.QuestionService.Launch:output_type -> plan.v1.QuestionServiceLaunchResponse
-	144, // 560: plan.v1.ProjectService.Add:output_type -> plan.v1.ProjectServiceAddResponse
-	146, // 561: plan.v1.ProjectService.List:output_type -> plan.v1.ProjectServiceListResponse
-	148, // 562: plan.v1.ProjectService.Show:output_type -> plan.v1.ProjectServiceShowResponse
-	150, // 563: plan.v1.ProjectService.Push:output_type -> plan.v1.ProjectServicePushResponse
-	152, // 564: plan.v1.ProjectService.SetPush:output_type -> plan.v1.ProjectServiceSetPushResponse
-	154, // 565: plan.v1.ProjectService.Instructions:output_type -> plan.v1.ProjectServiceInstructionsResponse
-	156, // 566: plan.v1.ProjectService.PushStrategy:output_type -> plan.v1.ProjectServicePushStrategyResponse
-	158, // 567: plan.v1.ProjectService.Allow:output_type -> plan.v1.ProjectServiceAllowResponse
-	160, // 568: plan.v1.ProjectService.Gates:output_type -> plan.v1.ProjectServiceGatesResponse
-	162, // 569: plan.v1.ProjectService.ForgetSync:output_type -> plan.v1.ProjectServiceForgetSyncResponse
-	164, // 570: plan.v1.ProjectService.Pull:output_type -> plan.v1.ProjectServicePullResponse
-	167, // 571: plan.v1.ProjectService.Branches:output_type -> plan.v1.ProjectServiceBranchesResponse
-	171, // 572: plan.v1.ProjectService.SetBranch:output_type -> plan.v1.ProjectServiceSetBranchResponse
-	170, // 573: plan.v1.ProjectService.Acknowledge:output_type -> plan.v1.ProjectServiceAcknowledgeResponse
-	174, // 574: plan.v1.SkillService.Summon:output_type -> plan.v1.SkillServiceSummonResponse
-	176, // 575: plan.v1.SkillService.List:output_type -> plan.v1.SkillServiceListResponse
-	178, // 576: plan.v1.SkillService.Unsummon:output_type -> plan.v1.SkillServiceUnsummonResponse
-	191, // 577: plan.v1.InboxService.List:output_type -> plan.v1.InboxServiceListResponse
-	193, // 578: plan.v1.InboxService.Dismiss:output_type -> plan.v1.InboxServiceDismissResponse
-	195, // 579: plan.v1.InboxService.Route:output_type -> plan.v1.InboxServiceRouteResponse
-	185, // 580: plan.v1.InboxService.Sources:output_type -> plan.v1.InboxServiceSourcesResponse
-	187, // 581: plan.v1.InboxService.Plug:output_type -> plan.v1.InboxServicePlugResponse
-	189, // 582: plan.v1.InboxService.Unplug:output_type -> plan.v1.InboxServiceUnplugResponse
-	225, // 583: plan.v1.WishService.Make:output_type -> plan.v1.WishServiceMakeResponse
-	227, // 584: plan.v1.WishService.List:output_type -> plan.v1.WishServiceListResponse
-	229, // 585: plan.v1.WishService.Export:output_type -> plan.v1.WishServiceExportResponse
-	231, // 586: plan.v1.WishService.Import:output_type -> plan.v1.WishServiceImportResponse
-	233, // 587: plan.v1.WishService.ImportData:output_type -> plan.v1.WishServiceImportDataResponse
-	235, // 588: plan.v1.WishService.Describe:output_type -> plan.v1.WishServiceDescribeResponse
-	237, // 589: plan.v1.WishService.Rename:output_type -> plan.v1.WishServiceRenameResponse
-	239, // 590: plan.v1.WishService.Icon:output_type -> plan.v1.WishServiceIconResponse
-	241, // 591: plan.v1.WishService.Icons:output_type -> plan.v1.WishServiceIconsResponse
-	244, // 592: plan.v1.WishService.AddProject:output_type -> plan.v1.WishServiceAddProjectResponse
-	246, // 593: plan.v1.WishService.Brief:output_type -> plan.v1.WishServiceBriefResponse
-	248, // 594: plan.v1.WishService.Snapshot:output_type -> plan.v1.WishServiceSnapshotResponse
-	206, // 595: plan.v1.WishService.Allow:output_type -> plan.v1.WishServiceAllowResponse
-	208, // 596: plan.v1.WishService.SetIntegration:output_type -> plan.v1.WishServiceSetIntegrationResponse
-	210, // 597: plan.v1.WishService.PushStrategy:output_type -> plan.v1.WishServicePushStrategyResponse
-	212, // 598: plan.v1.WishService.Grant:output_type -> plan.v1.WishServiceGrantResponse
-	214, // 599: plan.v1.WishService.Pause:output_type -> plan.v1.WishServicePauseResponse
-	216, // 600: plan.v1.WishService.Activate:output_type -> plan.v1.WishServiceActivateResponse
-	218, // 601: plan.v1.WishService.Delete:output_type -> plan.v1.WishServiceDeleteResponse
-	221, // 602: plan.v1.WishService.Move:output_type -> plan.v1.WishServiceMoveResponse
-	223, // 603: plan.v1.WishService.Reorder:output_type -> plan.v1.WishServiceReorderResponse
-	202, // 604: plan.v1.WishService.Render:output_type -> plan.v1.WishServiceRenderResponse
-	204, // 605: plan.v1.WishService.Sync:output_type -> plan.v1.WishServiceSyncResponse
-	197, // 606: plan.v1.WishService.Route:output_type -> plan.v1.WishServiceRouteResponse
-	199, // 607: plan.v1.WishService.Watch:output_type -> plan.v1.WishServiceWatchResponse
-	255, // 608: plan.v1.LeadService.Set:output_type -> plan.v1.LeadServiceSetResponse
-	257, // 609: plan.v1.LeadService.Resume:output_type -> plan.v1.LeadServiceResumeResponse
-	259, // 610: plan.v1.LeadService.Get:output_type -> plan.v1.LeadServiceGetResponse
-	304, // 611: plan.v1.LeadService.Brief:output_type -> plan.v1.LeadServiceBriefResponse
-	306, // 612: plan.v1.LeadService.Notes:output_type -> plan.v1.LeadServiceNotesResponse
-	262, // 613: plan.v1.LeadService.Watch:output_type -> plan.v1.LeadServiceWatchResponse
-	264, // 614: plan.v1.LeadService.Event:output_type -> plan.v1.LeadServiceEventResponse
-	267, // 615: plan.v1.LeadService.Tell:output_type -> plan.v1.LeadServiceTellResponse
-	269, // 616: plan.v1.LeadService.Say:output_type -> plan.v1.LeadServiceSayResponse
-	271, // 617: plan.v1.LeadService.Journal:output_type -> plan.v1.LeadServiceJournalResponse
-	274, // 618: plan.v1.LeadService.Sessions:output_type -> plan.v1.LeadServiceSessionsResponse
-	276, // 619: plan.v1.LeadService.Show:output_type -> plan.v1.LeadServiceShowResponse
-	278, // 620: plan.v1.LeadService.Move:output_type -> plan.v1.LeadServiceMoveResponse
-	288, // 621: plan.v1.LeadService.Accounts:output_type -> plan.v1.LeadServiceAccountsResponse
-	294, // 622: plan.v1.LeadService.AddAccount:output_type -> plan.v1.LeadServiceAddAccountResponse
-	296, // 623: plan.v1.LeadService.RemoveAccount:output_type -> plan.v1.LeadServiceRemoveAccountResponse
-	298, // 624: plan.v1.LeadService.PauseAccount:output_type -> plan.v1.LeadServicePauseAccountResponse
-	300, // 625: plan.v1.LeadService.ResumeAccount:output_type -> plan.v1.LeadServiceResumeAccountResponse
-	290, // 626: plan.v1.LeadService.Order:output_type -> plan.v1.LeadServiceOrderResponse
-	292, // 627: plan.v1.LeadService.Pin:output_type -> plan.v1.LeadServicePinResponse
-	302, // 628: plan.v1.LeadService.Choose:output_type -> plan.v1.LeadServiceChooseResponse
-	392, // 629: plan.v1.LeadService.AccountMode:output_type -> plan.v1.LeadServiceAccountModeResponse
-	394, // 630: plan.v1.LeadService.Unlimited:output_type -> plan.v1.LeadServiceUnlimitedResponse
-	282, // 631: plan.v1.LeadService.GetCircle:output_type -> plan.v1.LeadServiceGetCircleResponse
-	286, // 632: plan.v1.LeadService.SetCircle:output_type -> plan.v1.LeadServiceSetCircleResponse
-	284, // 633: plan.v1.LeadService.Instructions:output_type -> plan.v1.LeadServiceInstructionsResponse
-	309, // 634: plan.v1.BlockService.Put:output_type -> plan.v1.BlockServicePutResponse
-	311, // 635: plan.v1.BlockService.List:output_type -> plan.v1.BlockServiceListResponse
-	313, // 636: plan.v1.BlockService.Delete:output_type -> plan.v1.BlockServiceDeleteResponse
-	317, // 637: plan.v1.MarkService.Put:output_type -> plan.v1.MarkServicePutResponse
-	319, // 638: plan.v1.MarkService.List:output_type -> plan.v1.MarkServiceListResponse
-	321, // 639: plan.v1.TaskService.Spawn:output_type -> plan.v1.TaskServiceSpawnResponse
-	323, // 640: plan.v1.TaskService.List:output_type -> plan.v1.TaskServiceListResponse
-	325, // 641: plan.v1.TaskService.Overlaps:output_type -> plan.v1.TaskServiceOverlapsResponse
-	329, // 642: plan.v1.TaskService.Get:output_type -> plan.v1.TaskServiceGetResponse
-	337, // 643: plan.v1.TaskService.Diff:output_type -> plan.v1.TaskServiceDiffResponse
-	339, // 644: plan.v1.TaskService.Stop:output_type -> plan.v1.TaskServiceStopResponse
-	343, // 645: plan.v1.TaskService.Pause:output_type -> plan.v1.TaskServicePauseResponse
-	345, // 646: plan.v1.TaskService.Resume:output_type -> plan.v1.TaskServiceResumeResponse
-	347, // 647: plan.v1.TaskService.Start:output_type -> plan.v1.TaskServiceStartResponse
-	349, // 648: plan.v1.TaskService.Watch:output_type -> plan.v1.TaskServiceWatchResponse
-	351, // 649: plan.v1.TaskService.Clean:output_type -> plan.v1.TaskServiceCleanResponse
-	354, // 650: plan.v1.TaskService.Depend:output_type -> plan.v1.TaskServiceDependResponse
-	356, // 651: plan.v1.TaskService.Group:output_type -> plan.v1.TaskServiceGroupResponse
-	358, // 652: plan.v1.TaskService.Delete:output_type -> plan.v1.TaskServiceDeleteResponse
-	360, // 653: plan.v1.TaskService.Done:output_type -> plan.v1.TaskServiceDoneResponse
-	362, // 654: plan.v1.TaskService.Cancel:output_type -> plan.v1.TaskServiceCancelResponse
-	364, // 655: plan.v1.TaskService.Continue:output_type -> plan.v1.TaskServiceContinueResponse
-	341, // 656: plan.v1.TaskService.Send:output_type -> plan.v1.TaskServiceSendResponse
-	366, // 657: plan.v1.TaskService.Update:output_type -> plan.v1.TaskServiceUpdateResponse
-	368, // 658: plan.v1.TaskService.Describe:output_type -> plan.v1.TaskServiceDescribeResponse
-	370, // 659: plan.v1.TaskService.Open:output_type -> plan.v1.TaskServiceOpenResponse
-	372, // 660: plan.v1.TaskService.Move:output_type -> plan.v1.TaskServiceMoveResponse
-	374, // 661: plan.v1.TaskService.Rank:output_type -> plan.v1.TaskServiceRankResponse
-	376, // 662: plan.v1.TaskService.Comment:output_type -> plan.v1.TaskServiceCommentResponse
-	378, // 663: plan.v1.TaskService.TurnComments:output_type -> plan.v1.TaskServiceTurnCommentsResponse
-	380, // 664: plan.v1.TaskService.UpdateModels:output_type -> plan.v1.TaskServiceUpdateModelsResponse
-	382, // 665: plan.v1.ServeService.Run:output_type -> plan.v1.ServeServiceRunResponse
-	384, // 666: plan.v1.ServeService.List:output_type -> plan.v1.ServeServiceListResponse
-	386, // 667: plan.v1.ServeService.Stop:output_type -> plan.v1.ServeServiceStopResponse
-	388, // 668: plan.v1.ServeService.Logs:output_type -> plan.v1.ServeServiceLogsResponse
-	390, // 669: plan.v1.PlanService.Sync:output_type -> plan.v1.PlanServiceSyncResponse
-	550, // [550:670] is the sub-list for method output_type
-	430, // [430:550] is the sub-list for method input_type
-	430, // [430:430] is the sub-list for extension type_name
-	430, // [430:430] is the sub-list for extension extendee
-	0,   // [0:430] is the sub-list for field type_name
+	266, // 203: plan.v1.QuestionServiceAnswerRequest.files:type_name -> plan.v1.LeadFile
+	109, // 204: plan.v1.QuestionServiceAnswerResponse.question:type_name -> plan.v1.Question
+	400, // 205: plan.v1.QuestionServiceListRequest.since:type_name -> google.protobuf.Timestamp
+	109, // 206: plan.v1.QuestionServiceListResponse.questions:type_name -> plan.v1.Question
+	121, // 207: plan.v1.QuestionServiceGetRequest.question:type_name -> plan.v1.QuestionRef
+	109, // 208: plan.v1.QuestionServiceGetResponse.question:type_name -> plan.v1.Question
+	121, // 209: plan.v1.QuestionServiceMoveRequest.question:type_name -> plan.v1.QuestionRef
+	109, // 210: plan.v1.QuestionServiceMoveResponse.question:type_name -> plan.v1.Question
+	82,  // 211: plan.v1.QuestionServiceMoveResponse.tasks:type_name -> plan.v1.Task
+	121, // 212: plan.v1.QuestionServiceWithdrawRequest.question:type_name -> plan.v1.QuestionRef
+	32,  // 213: plan.v1.QuestionServiceWithdrawRequest.by:type_name -> plan.v1.Closer
+	109, // 214: plan.v1.QuestionServiceWithdrawResponse.question:type_name -> plan.v1.Question
+	121, // 215: plan.v1.QuestionServiceLaterRequest.question:type_name -> plan.v1.QuestionRef
+	121, // 216: plan.v1.QuestionServiceSleepRequest.question:type_name -> plan.v1.QuestionRef
+	109, // 217: plan.v1.QuestionServiceSleepResponse.question:type_name -> plan.v1.Question
+	48,  // 218: plan.v1.ProjectServiceAddResponse.project:type_name -> plan.v1.Project
+	48,  // 219: plan.v1.ProjectServiceListResponse.projects:type_name -> plan.v1.Project
+	48,  // 220: plan.v1.ProjectServiceShowResponse.project:type_name -> plan.v1.Project
+	61,  // 221: plan.v1.ProjectServiceShowResponse.settings:type_name -> plan.v1.ProjectSetting
+	49,  // 222: plan.v1.ProjectServiceShowResponse.notices:type_name -> plan.v1.ProjectNotice
+	50,  // 223: plan.v1.ProjectServiceShowResponse.reference:type_name -> plan.v1.ProjectReference
+	51,  // 224: plan.v1.ProjectServiceShowResponse.watch:type_name -> plan.v1.ConfigWatch
+	52,  // 225: plan.v1.ProjectServiceShowResponse.changes:type_name -> plan.v1.ConfigChange
+	60,  // 226: plan.v1.ProjectServiceShowResponse.checks:type_name -> plan.v1.ProjectCheck
+	402, // 227: plan.v1.ProjectServiceShowResponse.permissions:type_name -> djinn.v1.Permissions
+	403, // 228: plan.v1.ProjectServiceShowResponse.containers:type_name -> djinn.v1.Containers
+	59,  // 229: plan.v1.ProjectServiceShowResponse.instructions:type_name -> plan.v1.WorkerInstruction
+	66,  // 230: plan.v1.ProjectServicePushResponse.push:type_name -> plan.v1.IntegrationPush
+	5,   // 231: plan.v1.ProjectServiceSetPushRequest.push:type_name -> plan.v1.ProjectPush
+	48,  // 232: plan.v1.ProjectServiceSetPushResponse.project:type_name -> plan.v1.Project
+	3,   // 233: plan.v1.ProjectServiceInstructionsRequest.kind:type_name -> plan.v1.InstructionKind
+	59,  // 234: plan.v1.ProjectServiceInstructionsResponse.instructions:type_name -> plan.v1.WorkerInstruction
+	9,   // 235: plan.v1.ProjectServicePushStrategyRequest.strategy:type_name -> plan.v1.PushStrategy
+	9,   // 236: plan.v1.ProjectServicePushStrategyResponse.strategy:type_name -> plan.v1.PushStrategy
+	7,   // 237: plan.v1.ProjectServicePushStrategyResponse.source:type_name -> plan.v1.SettingSource
+	404, // 238: plan.v1.ProjectServiceGatesResponse.gates:type_name -> djinn.v1.ProjectGate
+	404, // 239: plan.v1.ProjectServiceGatesResponse.off_gates:type_name -> djinn.v1.ProjectGate
+	165, // 240: plan.v1.ProjectServicePullResponse.pulls:type_name -> plan.v1.BranchPull
+	52,  // 241: plan.v1.ProjectServiceAcknowledgeResponse.changes:type_name -> plan.v1.ConfigChange
+	50,  // 242: plan.v1.ProjectServiceSetBranchResponse.reference:type_name -> plan.v1.ProjectReference
+	172, // 243: plan.v1.SkillServiceSummonResponse.skill:type_name -> plan.v1.Skill
+	172, // 244: plan.v1.SkillServiceListResponse.skills:type_name -> plan.v1.Skill
+	48,  // 245: plan.v1.SkillServiceUnsummonResponse.project:type_name -> plan.v1.Project
+	40,  // 246: plan.v1.InboxItem.state:type_name -> plan.v1.InboxState
+	400, // 247: plan.v1.InboxItem.create_time:type_name -> google.protobuf.Timestamp
+	115, // 248: plan.v1.InboxItem.route:type_name -> plan.v1.Route
+	400, // 249: plan.v1.InboxItem.settle_time:type_name -> google.protobuf.Timestamp
+	181, // 250: plan.v1.InboxSource.last_run:type_name -> plan.v1.SourceRun
+	400, // 251: plan.v1.SourceRun.end_time:type_name -> google.protobuf.Timestamp
+	400, // 252: plan.v1.SourceRun.failing_since:type_name -> google.protobuf.Timestamp
+	400, // 253: plan.v1.PluggedSource.create_time:type_name -> google.protobuf.Timestamp
+	400, // 254: plan.v1.DeclinedSource.create_time:type_name -> google.protobuf.Timestamp
+	180, // 255: plan.v1.InboxServiceSourcesResponse.sources:type_name -> plan.v1.InboxSource
+	180, // 256: plan.v1.InboxServicePlugResponse.source:type_name -> plan.v1.InboxSource
+	180, // 257: plan.v1.InboxServiceUnplugResponse.source:type_name -> plan.v1.InboxSource
+	179, // 258: plan.v1.InboxServiceListResponse.items:type_name -> plan.v1.InboxItem
+	179, // 259: plan.v1.InboxServiceDismissResponse.item:type_name -> plan.v1.InboxItem
+	34,  // 260: plan.v1.InboxServiceRouteRequest.choice:type_name -> plan.v1.Choice
+	179, // 261: plan.v1.InboxServiceRouteResponse.item:type_name -> plan.v1.InboxItem
+	115, // 262: plan.v1.WishServiceRouteResponse.route:type_name -> plan.v1.Route
+	109, // 263: plan.v1.WishServiceRouteResponse.question:type_name -> plan.v1.Question
+	41,  // 264: plan.v1.WishServiceWatchResponse.changes:type_name -> plan.v1.Change
+	200, // 265: plan.v1.WishServiceWatchResponse.changed:type_name -> plan.v1.WishChanges
+	405, // 266: plan.v1.WishServiceWatchResponse.load:type_name -> djinn.v1.LoadNotch
+	82,  // 267: plan.v1.WishChanges.tasks:type_name -> plan.v1.Task
+	109, // 268: plan.v1.WishChanges.questions:type_name -> plan.v1.Question
+	309, // 269: plan.v1.WishChanges.blocks:type_name -> plan.v1.Block
+	17,  // 270: plan.v1.WishServiceAllowRequest.mode:type_name -> plan.v1.Allowance
+	62,  // 271: plan.v1.WishServiceAllowResponse.wish:type_name -> plan.v1.Wish
+	8,   // 272: plan.v1.WishServiceSetIntegrationRequest.push_mode:type_name -> plan.v1.PushMode
+	9,   // 273: plan.v1.WishServiceSetIntegrationRequest.push_strategy:type_name -> plan.v1.PushStrategy
+	62,  // 274: plan.v1.WishServiceSetIntegrationResponse.wish:type_name -> plan.v1.Wish
+	9,   // 275: plan.v1.WishServicePushStrategyRequest.strategy:type_name -> plan.v1.PushStrategy
+	9,   // 276: plan.v1.WishServicePushStrategyResponse.strategy:type_name -> plan.v1.PushStrategy
+	7,   // 277: plan.v1.WishServicePushStrategyResponse.source:type_name -> plan.v1.SettingSource
+	62,  // 278: plan.v1.WishServiceGrantResponse.wish:type_name -> plan.v1.Wish
+	62,  // 279: plan.v1.WishServicePauseResponse.wish:type_name -> plan.v1.Wish
+	62,  // 280: plan.v1.WishServiceActivateResponse.wish:type_name -> plan.v1.Wish
+	62,  // 281: plan.v1.WishServiceActivateResponse.paused:type_name -> plan.v1.Wish
+	62,  // 282: plan.v1.WishServiceDeleteResponse.wish:type_name -> plan.v1.Wish
+	219, // 283: plan.v1.WishServiceDeleteResponse.kept:type_name -> plan.v1.KeptWorktree
+	62,  // 284: plan.v1.WishServiceMoveResponse.wishes:type_name -> plan.v1.Wish
+	62,  // 285: plan.v1.WishServiceMoveResponse.paused:type_name -> plan.v1.Wish
+	62,  // 286: plan.v1.WishServiceReorderResponse.wishes:type_name -> plan.v1.Wish
+	9,   // 287: plan.v1.WishServiceMakeRequest.push_strategy:type_name -> plan.v1.PushStrategy
+	62,  // 288: plan.v1.WishServiceMakeResponse.wish:type_name -> plan.v1.Wish
+	62,  // 289: plan.v1.WishServiceListResponse.wishes:type_name -> plan.v1.Wish
+	62,  // 290: plan.v1.WishServiceImportResponse.wish:type_name -> plan.v1.Wish
+	249, // 291: plan.v1.WishServiceImportResponse.projects:type_name -> plan.v1.ProjectMatch
+	62,  // 292: plan.v1.WishServiceImportDataResponse.wish:type_name -> plan.v1.Wish
+	249, // 293: plan.v1.WishServiceImportDataResponse.projects:type_name -> plan.v1.ProjectMatch
+	62,  // 294: plan.v1.WishServiceDescribeResponse.wish:type_name -> plan.v1.Wish
+	62,  // 295: plan.v1.WishServiceRenameResponse.wish:type_name -> plan.v1.Wish
+	62,  // 296: plan.v1.WishServiceIconResponse.wish:type_name -> plan.v1.Wish
+	242, // 297: plan.v1.WishServiceIconsResponse.icons:type_name -> plan.v1.WishIcon
+	62,  // 298: plan.v1.WishServiceAddProjectResponse.wish:type_name -> plan.v1.Wish
+	250, // 299: plan.v1.WishServiceSnapshotResponse.export:type_name -> plan.v1.WishExport
+	48,  // 300: plan.v1.WishServiceSnapshotResponse.projects:type_name -> plan.v1.Project
+	48,  // 301: plan.v1.ProjectMatch.project:type_name -> plan.v1.Project
+	42,  // 302: plan.v1.ProjectMatch.match:type_name -> plan.v1.ProjectMatchKind
+	400, // 303: plan.v1.WishExport.create_time:type_name -> google.protobuf.Timestamp
+	62,  // 304: plan.v1.WishExport.wish:type_name -> plan.v1.Wish
+	251, // 305: plan.v1.WishExport.projects:type_name -> plan.v1.ProjectRef
+	82,  // 306: plan.v1.WishExport.tasks:type_name -> plan.v1.Task
+	106, // 307: plan.v1.WishExport.events:type_name -> plan.v1.TaskEvent
+	109, // 308: plan.v1.WishExport.questions:type_name -> plan.v1.Question
+	309, // 309: plan.v1.WishExport.blocks:type_name -> plan.v1.Block
+	252, // 310: plan.v1.WishExport.commands:type_name -> plan.v1.Command
+	406, // 311: plan.v1.WishExport.tilasms:type_name -> plan.v1.TilasmExport
+	73,  // 312: plan.v1.WishExport.lead_batches:type_name -> plan.v1.LeadBatch
+	400, // 313: plan.v1.Command.at:type_name -> google.protobuf.Timestamp
+	407, // 314: plan.v1.Command.request:type_name -> google.protobuf.Any
+	21,  // 315: plan.v1.LeadServiceSetRequest.provider:type_name -> plan.v1.Provider
+	71,  // 316: plan.v1.LeadServiceSetResponse.lead:type_name -> plan.v1.Lead
+	21,  // 317: plan.v1.LeadServiceResumeRequest.provider:type_name -> plan.v1.Provider
+	71,  // 318: plan.v1.LeadServiceResumeResponse.lead:type_name -> plan.v1.Lead
+	71,  // 319: plan.v1.LeadServiceGetResponse.lead:type_name -> plan.v1.Lead
+	253, // 320: plan.v1.LeadServiceGetResponse.prompt:type_name -> plan.v1.LeadPrompt
+	260, // 321: plan.v1.LeadServiceGetResponse.exit:type_name -> plan.v1.LeadExit
+	73,  // 322: plan.v1.LeadServiceGetResponse.batch:type_name -> plan.v1.LeadBatch
+	78,  // 323: plan.v1.LeadServiceGetResponse.seat:type_name -> plan.v1.LeadSeat
+	74,  // 324: plan.v1.LeadServiceGetResponse.accounts:type_name -> plan.v1.Account
+	79,  // 325: plan.v1.LeadServiceGetResponse.limit:type_name -> plan.v1.LeadLimit
+	77,  // 326: plan.v1.LeadServiceGetResponse.circle:type_name -> plan.v1.WorkerSeat
+	73,  // 327: plan.v1.LeadServiceGetResponse.journal:type_name -> plan.v1.LeadBatch
+	401, // 328: plan.v1.LeadServiceWatchRequest.timeout:type_name -> google.protobuf.Duration
+	266, // 329: plan.v1.LeadServiceTellRequest.files:type_name -> plan.v1.LeadFile
+	309, // 330: plan.v1.LeadServiceDescribeResponse.block:type_name -> plan.v1.Block
+	309, // 331: plan.v1.LeadServiceSayResponse.block:type_name -> plan.v1.Block
+	73,  // 332: plan.v1.LeadServiceJournalResponse.batches:type_name -> plan.v1.LeadBatch
+	73,  // 333: plan.v1.LeadSession.batch:type_name -> plan.v1.LeadBatch
+	274, // 334: plan.v1.LeadServiceSessionsResponse.sessions:type_name -> plan.v1.LeadSession
+	73,  // 335: plan.v1.LeadServiceShowResponse.batch:type_name -> plan.v1.LeadBatch
+	21,  // 336: plan.v1.LeadServiceMoveRequest.provider:type_name -> plan.v1.Provider
+	78,  // 337: plan.v1.LeadServiceMoveResponse.seat:type_name -> plan.v1.LeadSeat
+	21,  // 338: plan.v1.CircleModel.provider:type_name -> plan.v1.Provider
+	21,  // 339: plan.v1.CircleProvider.provider:type_name -> plan.v1.Provider
+	77,  // 340: plan.v1.LeadServiceGetCircleResponse.rows:type_name -> plan.v1.WorkerSeat
+	281, // 341: plan.v1.LeadServiceGetCircleResponse.models:type_name -> plan.v1.CircleModel
+	282, // 342: plan.v1.LeadServiceGetCircleResponse.providers:type_name -> plan.v1.CircleProvider
+	58,  // 343: plan.v1.LeadServiceGetCircleResponse.instructions:type_name -> plan.v1.WorkerInstructions
+	3,   // 344: plan.v1.LeadServiceInstructionsRequest.kind:type_name -> plan.v1.InstructionKind
+	58,  // 345: plan.v1.LeadServiceInstructionsResponse.instructions:type_name -> plan.v1.WorkerInstructions
+	15,  // 346: plan.v1.LeadServiceSetCircleRequest.kind:type_name -> plan.v1.WorkerKind
+	21,  // 347: plan.v1.LeadServiceSetCircleRequest.provider:type_name -> plan.v1.Provider
+	77,  // 348: plan.v1.LeadServiceSetCircleResponse.rows:type_name -> plan.v1.WorkerSeat
+	281, // 349: plan.v1.LeadServiceSetCircleResponse.models:type_name -> plan.v1.CircleModel
+	282, // 350: plan.v1.LeadServiceSetCircleResponse.providers:type_name -> plan.v1.CircleProvider
+	74,  // 351: plan.v1.LeadServiceAccountsResponse.accounts:type_name -> plan.v1.Account
+	78,  // 352: plan.v1.LeadServiceAccountsResponse.seat:type_name -> plan.v1.LeadSeat
+	75,  // 353: plan.v1.LeadServiceAccountsResponse.usage:type_name -> plan.v1.AccountUsage
+	46,  // 354: plan.v1.LeadServiceAccountsResponse.mode:type_name -> plan.v1.AccountMode
+	78,  // 355: plan.v1.LeadServicePinResponse.seat:type_name -> plan.v1.LeadSeat
+	21,  // 356: plan.v1.LeadServiceAddAccountRequest.provider:type_name -> plan.v1.Provider
+	74,  // 357: plan.v1.LeadServiceAddAccountResponse.account:type_name -> plan.v1.Account
+	21,  // 358: plan.v1.LeadServicePauseAccountRequest.provider:type_name -> plan.v1.Provider
+	21,  // 359: plan.v1.LeadServiceResumeAccountRequest.provider:type_name -> plan.v1.Provider
+	400, // 360: plan.v1.Block.create_time:type_name -> google.protobuf.Timestamp
+	400, // 361: plan.v1.Block.update_time:type_name -> google.protobuf.Timestamp
+	118, // 362: plan.v1.Block.marks:type_name -> plan.v1.Mark
+	309, // 363: plan.v1.BlockServicePutResponse.block:type_name -> plan.v1.Block
+	309, // 364: plan.v1.BlockServiceListResponse.blocks:type_name -> plan.v1.Block
+	118, // 365: plan.v1.Marked.mark:type_name -> plan.v1.Mark
+	316, // 366: plan.v1.MarkServicePutRequest.target:type_name -> plan.v1.MarkTarget
+	39,  // 367: plan.v1.MarkServicePutRequest.kind:type_name -> plan.v1.MarkKind
+	317, // 368: plan.v1.MarkServicePutResponse.marked:type_name -> plan.v1.Marked
+	317, // 369: plan.v1.MarkServiceListResponse.marks:type_name -> plan.v1.Marked
+	21,  // 370: plan.v1.TaskServiceSpawnRequest.provider:type_name -> plan.v1.Provider
+	27,  // 371: plan.v1.TaskServiceSpawnRequest.kind:type_name -> plan.v1.TaskKind
+	82,  // 372: plan.v1.TaskServiceSpawnResponse.task:type_name -> plan.v1.Task
+	18,  // 373: plan.v1.TaskServiceListRequest.status:type_name -> plan.v1.TaskStatus
+	82,  // 374: plan.v1.TaskServiceListResponse.tasks:type_name -> plan.v1.Task
+	328, // 375: plan.v1.TaskServiceOverlapsResponse.tasks:type_name -> plan.v1.TaskFiles
+	329, // 376: plan.v1.TaskServiceOverlapsResponse.overlaps:type_name -> plan.v1.TaskOverlap
+	18,  // 377: plan.v1.TaskFiles.status:type_name -> plan.v1.TaskStatus
+	43,  // 378: plan.v1.TaskFiles.source:type_name -> plan.v1.TaskFilesSource
+	82,  // 379: plan.v1.TaskServiceGetResponse.task:type_name -> plan.v1.Task
+	45,  // 380: plan.v1.DiffLine.kind:type_name -> plan.v1.DiffLineKind
+	332, // 381: plan.v1.DiffLine.tokens:type_name -> plan.v1.DiffToken
+	333, // 382: plan.v1.DiffHunk.lines:type_name -> plan.v1.DiffLine
+	44,  // 383: plan.v1.TaskDiffFile.status:type_name -> plan.v1.DiffStatus
+	44,  // 384: plan.v1.TaskFileDiff.status:type_name -> plan.v1.DiffStatus
+	334, // 385: plan.v1.TaskFileDiff.hunks:type_name -> plan.v1.DiffHunk
+	337, // 386: plan.v1.TaskServiceDiffRequest.task:type_name -> plan.v1.TaskRef
+	335, // 387: plan.v1.TaskServiceDiffResponse.files:type_name -> plan.v1.TaskDiffFile
+	336, // 388: plan.v1.TaskServiceDiffResponse.file:type_name -> plan.v1.TaskFileDiff
+	82,  // 389: plan.v1.TaskServiceStopResponse.task:type_name -> plan.v1.Task
+	106, // 390: plan.v1.TaskServiceSendResponse.event:type_name -> plan.v1.TaskEvent
+	82,  // 391: plan.v1.TaskServicePauseResponse.task:type_name -> plan.v1.Task
+	82,  // 392: plan.v1.TaskServiceResumeResponse.task:type_name -> plan.v1.Task
+	82,  // 393: plan.v1.TaskServiceStartResponse.task:type_name -> plan.v1.Task
+	106, // 394: plan.v1.TaskServiceWatchResponse.event:type_name -> plan.v1.TaskEvent
+	82,  // 395: plan.v1.TaskServiceCleanResponse.task:type_name -> plan.v1.Task
+	355, // 396: plan.v1.TaskServiceDependRequest.also:type_name -> plan.v1.TaskAfter
+	82,  // 397: plan.v1.TaskServiceDependResponse.task:type_name -> plan.v1.Task
+	82,  // 398: plan.v1.TaskServiceDependResponse.also:type_name -> plan.v1.Task
+	82,  // 399: plan.v1.TaskServiceGroupResponse.task:type_name -> plan.v1.Task
+	82,  // 400: plan.v1.TaskServiceDeleteResponse.task:type_name -> plan.v1.Task
+	32,  // 401: plan.v1.TaskServiceDoneRequest.by:type_name -> plan.v1.Closer
+	82,  // 402: plan.v1.TaskServiceDoneResponse.task:type_name -> plan.v1.Task
+	32,  // 403: plan.v1.TaskServiceCancelRequest.by:type_name -> plan.v1.Closer
+	82,  // 404: plan.v1.TaskServiceCancelResponse.task:type_name -> plan.v1.Task
+	32,  // 405: plan.v1.TaskServiceContinueRequest.by:type_name -> plan.v1.Closer
+	82,  // 406: plan.v1.TaskServiceContinueResponse.task:type_name -> plan.v1.Task
+	21,  // 407: plan.v1.TaskServiceUpdateRequest.provider:type_name -> plan.v1.Provider
+	82,  // 408: plan.v1.TaskServiceUpdateResponse.task:type_name -> plan.v1.Task
+	82,  // 409: plan.v1.TaskServiceDescribeResponse.task:type_name -> plan.v1.Task
+	82,  // 410: plan.v1.TaskServiceOpenResponse.task:type_name -> plan.v1.Task
+	82,  // 411: plan.v1.TaskServiceMoveResponse.task:type_name -> plan.v1.Task
+	82,  // 412: plan.v1.TaskServiceRankResponse.azimas:type_name -> plan.v1.Task
+	88,  // 413: plan.v1.TaskServiceCommentResponse.comment:type_name -> plan.v1.TaskComment
+	82,  // 414: plan.v1.TaskServiceCommentResponse.task:type_name -> plan.v1.Task
+	32,  // 415: plan.v1.TaskServiceTurnCommentsRequest.by:type_name -> plan.v1.Closer
+	82,  // 416: plan.v1.TaskServiceTurnCommentsResponse.task:type_name -> plan.v1.Task
+	21,  // 417: plan.v1.TaskServiceUpdateModelsRequest.provider:type_name -> plan.v1.Provider
+	21,  // 418: plan.v1.TaskServiceUpdateModelsResponse.provider:type_name -> plan.v1.Provider
+	82,  // 419: plan.v1.TaskServiceUpdateModelsResponse.tasks:type_name -> plan.v1.Task
+	82,  // 420: plan.v1.TaskServiceUpdateModelsResponse.skipped:type_name -> plan.v1.Task
+	77,  // 421: plan.v1.TaskServiceUpdateModelsResponse.circle:type_name -> plan.v1.WorkerSeat
+	97,  // 422: plan.v1.ServeServiceRunResponse.serve:type_name -> plan.v1.Serve
+	97,  // 423: plan.v1.ServeServiceListResponse.serves:type_name -> plan.v1.Serve
+	97,  // 424: plan.v1.ServeServiceStopResponse.serve:type_name -> plan.v1.Serve
+	82,  // 425: plan.v1.PlanServiceSyncResponse.azimas:type_name -> plan.v1.Task
+	46,  // 426: plan.v1.LeadServiceAccountModeRequest.mode:type_name -> plan.v1.AccountMode
+	46,  // 427: plan.v1.LeadServiceAccountModeResponse.mode:type_name -> plan.v1.AccountMode
+	47,  // 428: plan.v1.LeadServiceUnlimitedRequest.unlimited:type_name -> plan.v1.UnlimitedSetting
+	47,  // 429: plan.v1.LeadServiceUnlimitedResponse.unlimited:type_name -> plan.v1.UnlimitedSetting
+	64,  // 430: plan.v1.WishPush.HoldsEntry.value:type_name -> plan.v1.PushHold
+	400, // 431: plan.v1.GateWait.AskedEntry.value:type_name -> google.protobuf.Timestamp
+	128, // 432: plan.v1.QuestionService.Ask:input_type -> plan.v1.QuestionServiceAskRequest
+	130, // 433: plan.v1.QuestionService.Answer:input_type -> plan.v1.QuestionServiceAnswerRequest
+	132, // 434: plan.v1.QuestionService.List:input_type -> plan.v1.QuestionServiceListRequest
+	134, // 435: plan.v1.QuestionService.Get:input_type -> plan.v1.QuestionServiceGetRequest
+	124, // 436: plan.v1.QuestionService.Enlighten:input_type -> plan.v1.QuestionServiceEnlightenRequest
+	126, // 437: plan.v1.QuestionService.Revise:input_type -> plan.v1.QuestionServiceReviseRequest
+	136, // 438: plan.v1.QuestionService.Move:input_type -> plan.v1.QuestionServiceMoveRequest
+	138, // 439: plan.v1.QuestionService.Withdraw:input_type -> plan.v1.QuestionServiceWithdrawRequest
+	141, // 440: plan.v1.QuestionService.Sleep:input_type -> plan.v1.QuestionServiceSleepRequest
+	122, // 441: plan.v1.QuestionService.Launch:input_type -> plan.v1.QuestionServiceLaunchRequest
+	143, // 442: plan.v1.ProjectService.Add:input_type -> plan.v1.ProjectServiceAddRequest
+	145, // 443: plan.v1.ProjectService.List:input_type -> plan.v1.ProjectServiceListRequest
+	147, // 444: plan.v1.ProjectService.Show:input_type -> plan.v1.ProjectServiceShowRequest
+	149, // 445: plan.v1.ProjectService.Push:input_type -> plan.v1.ProjectServicePushRequest
+	151, // 446: plan.v1.ProjectService.SetPush:input_type -> plan.v1.ProjectServiceSetPushRequest
+	153, // 447: plan.v1.ProjectService.Instructions:input_type -> plan.v1.ProjectServiceInstructionsRequest
+	155, // 448: plan.v1.ProjectService.PushStrategy:input_type -> plan.v1.ProjectServicePushStrategyRequest
+	157, // 449: plan.v1.ProjectService.Allow:input_type -> plan.v1.ProjectServiceAllowRequest
+	159, // 450: plan.v1.ProjectService.Gates:input_type -> plan.v1.ProjectServiceGatesRequest
+	161, // 451: plan.v1.ProjectService.ForgetSync:input_type -> plan.v1.ProjectServiceForgetSyncRequest
+	163, // 452: plan.v1.ProjectService.Pull:input_type -> plan.v1.ProjectServicePullRequest
+	166, // 453: plan.v1.ProjectService.Branches:input_type -> plan.v1.ProjectServiceBranchesRequest
+	168, // 454: plan.v1.ProjectService.SetBranch:input_type -> plan.v1.ProjectServiceSetBranchRequest
+	169, // 455: plan.v1.ProjectService.Acknowledge:input_type -> plan.v1.ProjectServiceAcknowledgeRequest
+	173, // 456: plan.v1.SkillService.Summon:input_type -> plan.v1.SkillServiceSummonRequest
+	175, // 457: plan.v1.SkillService.List:input_type -> plan.v1.SkillServiceListRequest
+	177, // 458: plan.v1.SkillService.Unsummon:input_type -> plan.v1.SkillServiceUnsummonRequest
+	190, // 459: plan.v1.InboxService.List:input_type -> plan.v1.InboxServiceListRequest
+	192, // 460: plan.v1.InboxService.Dismiss:input_type -> plan.v1.InboxServiceDismissRequest
+	194, // 461: plan.v1.InboxService.Route:input_type -> plan.v1.InboxServiceRouteRequest
+	184, // 462: plan.v1.InboxService.Sources:input_type -> plan.v1.InboxServiceSourcesRequest
+	186, // 463: plan.v1.InboxService.Plug:input_type -> plan.v1.InboxServicePlugRequest
+	188, // 464: plan.v1.InboxService.Unplug:input_type -> plan.v1.InboxServiceUnplugRequest
+	224, // 465: plan.v1.WishService.Make:input_type -> plan.v1.WishServiceMakeRequest
+	226, // 466: plan.v1.WishService.List:input_type -> plan.v1.WishServiceListRequest
+	228, // 467: plan.v1.WishService.Export:input_type -> plan.v1.WishServiceExportRequest
+	230, // 468: plan.v1.WishService.Import:input_type -> plan.v1.WishServiceImportRequest
+	232, // 469: plan.v1.WishService.ImportData:input_type -> plan.v1.WishServiceImportDataRequest
+	234, // 470: plan.v1.WishService.Describe:input_type -> plan.v1.WishServiceDescribeRequest
+	236, // 471: plan.v1.WishService.Rename:input_type -> plan.v1.WishServiceRenameRequest
+	238, // 472: plan.v1.WishService.Icon:input_type -> plan.v1.WishServiceIconRequest
+	240, // 473: plan.v1.WishService.Icons:input_type -> plan.v1.WishServiceIconsRequest
+	243, // 474: plan.v1.WishService.AddProject:input_type -> plan.v1.WishServiceAddProjectRequest
+	245, // 475: plan.v1.WishService.Brief:input_type -> plan.v1.WishServiceBriefRequest
+	247, // 476: plan.v1.WishService.Snapshot:input_type -> plan.v1.WishServiceSnapshotRequest
+	205, // 477: plan.v1.WishService.Allow:input_type -> plan.v1.WishServiceAllowRequest
+	207, // 478: plan.v1.WishService.SetIntegration:input_type -> plan.v1.WishServiceSetIntegrationRequest
+	209, // 479: plan.v1.WishService.PushStrategy:input_type -> plan.v1.WishServicePushStrategyRequest
+	211, // 480: plan.v1.WishService.Grant:input_type -> plan.v1.WishServiceGrantRequest
+	213, // 481: plan.v1.WishService.Pause:input_type -> plan.v1.WishServicePauseRequest
+	215, // 482: plan.v1.WishService.Activate:input_type -> plan.v1.WishServiceActivateRequest
+	217, // 483: plan.v1.WishService.Delete:input_type -> plan.v1.WishServiceDeleteRequest
+	220, // 484: plan.v1.WishService.Move:input_type -> plan.v1.WishServiceMoveRequest
+	222, // 485: plan.v1.WishService.Reorder:input_type -> plan.v1.WishServiceReorderRequest
+	201, // 486: plan.v1.WishService.Render:input_type -> plan.v1.WishServiceRenderRequest
+	203, // 487: plan.v1.WishService.Sync:input_type -> plan.v1.WishServiceSyncRequest
+	196, // 488: plan.v1.WishService.Route:input_type -> plan.v1.WishServiceRouteRequest
+	198, // 489: plan.v1.WishService.Watch:input_type -> plan.v1.WishServiceWatchRequest
+	254, // 490: plan.v1.LeadService.Set:input_type -> plan.v1.LeadServiceSetRequest
+	256, // 491: plan.v1.LeadService.Resume:input_type -> plan.v1.LeadServiceResumeRequest
+	258, // 492: plan.v1.LeadService.Get:input_type -> plan.v1.LeadServiceGetRequest
+	305, // 493: plan.v1.LeadService.Brief:input_type -> plan.v1.LeadServiceBriefRequest
+	307, // 494: plan.v1.LeadService.Notes:input_type -> plan.v1.LeadServiceNotesRequest
+	261, // 495: plan.v1.LeadService.Watch:input_type -> plan.v1.LeadServiceWatchRequest
+	263, // 496: plan.v1.LeadService.Event:input_type -> plan.v1.LeadServiceEventRequest
+	265, // 497: plan.v1.LeadService.Tell:input_type -> plan.v1.LeadServiceTellRequest
+	270, // 498: plan.v1.LeadService.Say:input_type -> plan.v1.LeadServiceSayRequest
+	268, // 499: plan.v1.LeadService.Describe:input_type -> plan.v1.LeadServiceDescribeRequest
+	272, // 500: plan.v1.LeadService.Journal:input_type -> plan.v1.LeadServiceJournalRequest
+	275, // 501: plan.v1.LeadService.Sessions:input_type -> plan.v1.LeadServiceSessionsRequest
+	277, // 502: plan.v1.LeadService.Show:input_type -> plan.v1.LeadServiceShowRequest
+	279, // 503: plan.v1.LeadService.Move:input_type -> plan.v1.LeadServiceMoveRequest
+	289, // 504: plan.v1.LeadService.Accounts:input_type -> plan.v1.LeadServiceAccountsRequest
+	295, // 505: plan.v1.LeadService.AddAccount:input_type -> plan.v1.LeadServiceAddAccountRequest
+	297, // 506: plan.v1.LeadService.RemoveAccount:input_type -> plan.v1.LeadServiceRemoveAccountRequest
+	299, // 507: plan.v1.LeadService.PauseAccount:input_type -> plan.v1.LeadServicePauseAccountRequest
+	301, // 508: plan.v1.LeadService.ResumeAccount:input_type -> plan.v1.LeadServiceResumeAccountRequest
+	291, // 509: plan.v1.LeadService.Order:input_type -> plan.v1.LeadServiceOrderRequest
+	293, // 510: plan.v1.LeadService.Pin:input_type -> plan.v1.LeadServicePinRequest
+	303, // 511: plan.v1.LeadService.Choose:input_type -> plan.v1.LeadServiceChooseRequest
+	393, // 512: plan.v1.LeadService.AccountMode:input_type -> plan.v1.LeadServiceAccountModeRequest
+	395, // 513: plan.v1.LeadService.Unlimited:input_type -> plan.v1.LeadServiceUnlimitedRequest
+	283, // 514: plan.v1.LeadService.GetCircle:input_type -> plan.v1.LeadServiceGetCircleRequest
+	287, // 515: plan.v1.LeadService.SetCircle:input_type -> plan.v1.LeadServiceSetCircleRequest
+	285, // 516: plan.v1.LeadService.Instructions:input_type -> plan.v1.LeadServiceInstructionsRequest
+	310, // 517: plan.v1.BlockService.Put:input_type -> plan.v1.BlockServicePutRequest
+	312, // 518: plan.v1.BlockService.List:input_type -> plan.v1.BlockServiceListRequest
+	314, // 519: plan.v1.BlockService.Delete:input_type -> plan.v1.BlockServiceDeleteRequest
+	318, // 520: plan.v1.MarkService.Put:input_type -> plan.v1.MarkServicePutRequest
+	320, // 521: plan.v1.MarkService.List:input_type -> plan.v1.MarkServiceListRequest
+	322, // 522: plan.v1.TaskService.Spawn:input_type -> plan.v1.TaskServiceSpawnRequest
+	324, // 523: plan.v1.TaskService.List:input_type -> plan.v1.TaskServiceListRequest
+	326, // 524: plan.v1.TaskService.Overlaps:input_type -> plan.v1.TaskServiceOverlapsRequest
+	330, // 525: plan.v1.TaskService.Get:input_type -> plan.v1.TaskServiceGetRequest
+	338, // 526: plan.v1.TaskService.Diff:input_type -> plan.v1.TaskServiceDiffRequest
+	340, // 527: plan.v1.TaskService.Stop:input_type -> plan.v1.TaskServiceStopRequest
+	344, // 528: plan.v1.TaskService.Pause:input_type -> plan.v1.TaskServicePauseRequest
+	346, // 529: plan.v1.TaskService.Resume:input_type -> plan.v1.TaskServiceResumeRequest
+	348, // 530: plan.v1.TaskService.Start:input_type -> plan.v1.TaskServiceStartRequest
+	350, // 531: plan.v1.TaskService.Watch:input_type -> plan.v1.TaskServiceWatchRequest
+	352, // 532: plan.v1.TaskService.Clean:input_type -> plan.v1.TaskServiceCleanRequest
+	354, // 533: plan.v1.TaskService.Depend:input_type -> plan.v1.TaskServiceDependRequest
+	357, // 534: plan.v1.TaskService.Group:input_type -> plan.v1.TaskServiceGroupRequest
+	359, // 535: plan.v1.TaskService.Delete:input_type -> plan.v1.TaskServiceDeleteRequest
+	361, // 536: plan.v1.TaskService.Done:input_type -> plan.v1.TaskServiceDoneRequest
+	363, // 537: plan.v1.TaskService.Cancel:input_type -> plan.v1.TaskServiceCancelRequest
+	365, // 538: plan.v1.TaskService.Continue:input_type -> plan.v1.TaskServiceContinueRequest
+	342, // 539: plan.v1.TaskService.Send:input_type -> plan.v1.TaskServiceSendRequest
+	367, // 540: plan.v1.TaskService.Update:input_type -> plan.v1.TaskServiceUpdateRequest
+	369, // 541: plan.v1.TaskService.Describe:input_type -> plan.v1.TaskServiceDescribeRequest
+	371, // 542: plan.v1.TaskService.Open:input_type -> plan.v1.TaskServiceOpenRequest
+	373, // 543: plan.v1.TaskService.Move:input_type -> plan.v1.TaskServiceMoveRequest
+	375, // 544: plan.v1.TaskService.Rank:input_type -> plan.v1.TaskServiceRankRequest
+	377, // 545: plan.v1.TaskService.Comment:input_type -> plan.v1.TaskServiceCommentRequest
+	379, // 546: plan.v1.TaskService.TurnComments:input_type -> plan.v1.TaskServiceTurnCommentsRequest
+	381, // 547: plan.v1.TaskService.UpdateModels:input_type -> plan.v1.TaskServiceUpdateModelsRequest
+	383, // 548: plan.v1.ServeService.Run:input_type -> plan.v1.ServeServiceRunRequest
+	385, // 549: plan.v1.ServeService.List:input_type -> plan.v1.ServeServiceListRequest
+	387, // 550: plan.v1.ServeService.Stop:input_type -> plan.v1.ServeServiceStopRequest
+	389, // 551: plan.v1.ServeService.Logs:input_type -> plan.v1.ServeServiceLogsRequest
+	391, // 552: plan.v1.PlanService.Sync:input_type -> plan.v1.PlanServiceSyncRequest
+	129, // 553: plan.v1.QuestionService.Ask:output_type -> plan.v1.QuestionServiceAskResponse
+	131, // 554: plan.v1.QuestionService.Answer:output_type -> plan.v1.QuestionServiceAnswerResponse
+	133, // 555: plan.v1.QuestionService.List:output_type -> plan.v1.QuestionServiceListResponse
+	135, // 556: plan.v1.QuestionService.Get:output_type -> plan.v1.QuestionServiceGetResponse
+	125, // 557: plan.v1.QuestionService.Enlighten:output_type -> plan.v1.QuestionServiceEnlightenResponse
+	127, // 558: plan.v1.QuestionService.Revise:output_type -> plan.v1.QuestionServiceReviseResponse
+	137, // 559: plan.v1.QuestionService.Move:output_type -> plan.v1.QuestionServiceMoveResponse
+	139, // 560: plan.v1.QuestionService.Withdraw:output_type -> plan.v1.QuestionServiceWithdrawResponse
+	142, // 561: plan.v1.QuestionService.Sleep:output_type -> plan.v1.QuestionServiceSleepResponse
+	123, // 562: plan.v1.QuestionService.Launch:output_type -> plan.v1.QuestionServiceLaunchResponse
+	144, // 563: plan.v1.ProjectService.Add:output_type -> plan.v1.ProjectServiceAddResponse
+	146, // 564: plan.v1.ProjectService.List:output_type -> plan.v1.ProjectServiceListResponse
+	148, // 565: plan.v1.ProjectService.Show:output_type -> plan.v1.ProjectServiceShowResponse
+	150, // 566: plan.v1.ProjectService.Push:output_type -> plan.v1.ProjectServicePushResponse
+	152, // 567: plan.v1.ProjectService.SetPush:output_type -> plan.v1.ProjectServiceSetPushResponse
+	154, // 568: plan.v1.ProjectService.Instructions:output_type -> plan.v1.ProjectServiceInstructionsResponse
+	156, // 569: plan.v1.ProjectService.PushStrategy:output_type -> plan.v1.ProjectServicePushStrategyResponse
+	158, // 570: plan.v1.ProjectService.Allow:output_type -> plan.v1.ProjectServiceAllowResponse
+	160, // 571: plan.v1.ProjectService.Gates:output_type -> plan.v1.ProjectServiceGatesResponse
+	162, // 572: plan.v1.ProjectService.ForgetSync:output_type -> plan.v1.ProjectServiceForgetSyncResponse
+	164, // 573: plan.v1.ProjectService.Pull:output_type -> plan.v1.ProjectServicePullResponse
+	167, // 574: plan.v1.ProjectService.Branches:output_type -> plan.v1.ProjectServiceBranchesResponse
+	171, // 575: plan.v1.ProjectService.SetBranch:output_type -> plan.v1.ProjectServiceSetBranchResponse
+	170, // 576: plan.v1.ProjectService.Acknowledge:output_type -> plan.v1.ProjectServiceAcknowledgeResponse
+	174, // 577: plan.v1.SkillService.Summon:output_type -> plan.v1.SkillServiceSummonResponse
+	176, // 578: plan.v1.SkillService.List:output_type -> plan.v1.SkillServiceListResponse
+	178, // 579: plan.v1.SkillService.Unsummon:output_type -> plan.v1.SkillServiceUnsummonResponse
+	191, // 580: plan.v1.InboxService.List:output_type -> plan.v1.InboxServiceListResponse
+	193, // 581: plan.v1.InboxService.Dismiss:output_type -> plan.v1.InboxServiceDismissResponse
+	195, // 582: plan.v1.InboxService.Route:output_type -> plan.v1.InboxServiceRouteResponse
+	185, // 583: plan.v1.InboxService.Sources:output_type -> plan.v1.InboxServiceSourcesResponse
+	187, // 584: plan.v1.InboxService.Plug:output_type -> plan.v1.InboxServicePlugResponse
+	189, // 585: plan.v1.InboxService.Unplug:output_type -> plan.v1.InboxServiceUnplugResponse
+	225, // 586: plan.v1.WishService.Make:output_type -> plan.v1.WishServiceMakeResponse
+	227, // 587: plan.v1.WishService.List:output_type -> plan.v1.WishServiceListResponse
+	229, // 588: plan.v1.WishService.Export:output_type -> plan.v1.WishServiceExportResponse
+	231, // 589: plan.v1.WishService.Import:output_type -> plan.v1.WishServiceImportResponse
+	233, // 590: plan.v1.WishService.ImportData:output_type -> plan.v1.WishServiceImportDataResponse
+	235, // 591: plan.v1.WishService.Describe:output_type -> plan.v1.WishServiceDescribeResponse
+	237, // 592: plan.v1.WishService.Rename:output_type -> plan.v1.WishServiceRenameResponse
+	239, // 593: plan.v1.WishService.Icon:output_type -> plan.v1.WishServiceIconResponse
+	241, // 594: plan.v1.WishService.Icons:output_type -> plan.v1.WishServiceIconsResponse
+	244, // 595: plan.v1.WishService.AddProject:output_type -> plan.v1.WishServiceAddProjectResponse
+	246, // 596: plan.v1.WishService.Brief:output_type -> plan.v1.WishServiceBriefResponse
+	248, // 597: plan.v1.WishService.Snapshot:output_type -> plan.v1.WishServiceSnapshotResponse
+	206, // 598: plan.v1.WishService.Allow:output_type -> plan.v1.WishServiceAllowResponse
+	208, // 599: plan.v1.WishService.SetIntegration:output_type -> plan.v1.WishServiceSetIntegrationResponse
+	210, // 600: plan.v1.WishService.PushStrategy:output_type -> plan.v1.WishServicePushStrategyResponse
+	212, // 601: plan.v1.WishService.Grant:output_type -> plan.v1.WishServiceGrantResponse
+	214, // 602: plan.v1.WishService.Pause:output_type -> plan.v1.WishServicePauseResponse
+	216, // 603: plan.v1.WishService.Activate:output_type -> plan.v1.WishServiceActivateResponse
+	218, // 604: plan.v1.WishService.Delete:output_type -> plan.v1.WishServiceDeleteResponse
+	221, // 605: plan.v1.WishService.Move:output_type -> plan.v1.WishServiceMoveResponse
+	223, // 606: plan.v1.WishService.Reorder:output_type -> plan.v1.WishServiceReorderResponse
+	202, // 607: plan.v1.WishService.Render:output_type -> plan.v1.WishServiceRenderResponse
+	204, // 608: plan.v1.WishService.Sync:output_type -> plan.v1.WishServiceSyncResponse
+	197, // 609: plan.v1.WishService.Route:output_type -> plan.v1.WishServiceRouteResponse
+	199, // 610: plan.v1.WishService.Watch:output_type -> plan.v1.WishServiceWatchResponse
+	255, // 611: plan.v1.LeadService.Set:output_type -> plan.v1.LeadServiceSetResponse
+	257, // 612: plan.v1.LeadService.Resume:output_type -> plan.v1.LeadServiceResumeResponse
+	259, // 613: plan.v1.LeadService.Get:output_type -> plan.v1.LeadServiceGetResponse
+	306, // 614: plan.v1.LeadService.Brief:output_type -> plan.v1.LeadServiceBriefResponse
+	308, // 615: plan.v1.LeadService.Notes:output_type -> plan.v1.LeadServiceNotesResponse
+	262, // 616: plan.v1.LeadService.Watch:output_type -> plan.v1.LeadServiceWatchResponse
+	264, // 617: plan.v1.LeadService.Event:output_type -> plan.v1.LeadServiceEventResponse
+	267, // 618: plan.v1.LeadService.Tell:output_type -> plan.v1.LeadServiceTellResponse
+	271, // 619: plan.v1.LeadService.Say:output_type -> plan.v1.LeadServiceSayResponse
+	269, // 620: plan.v1.LeadService.Describe:output_type -> plan.v1.LeadServiceDescribeResponse
+	273, // 621: plan.v1.LeadService.Journal:output_type -> plan.v1.LeadServiceJournalResponse
+	276, // 622: plan.v1.LeadService.Sessions:output_type -> plan.v1.LeadServiceSessionsResponse
+	278, // 623: plan.v1.LeadService.Show:output_type -> plan.v1.LeadServiceShowResponse
+	280, // 624: plan.v1.LeadService.Move:output_type -> plan.v1.LeadServiceMoveResponse
+	290, // 625: plan.v1.LeadService.Accounts:output_type -> plan.v1.LeadServiceAccountsResponse
+	296, // 626: plan.v1.LeadService.AddAccount:output_type -> plan.v1.LeadServiceAddAccountResponse
+	298, // 627: plan.v1.LeadService.RemoveAccount:output_type -> plan.v1.LeadServiceRemoveAccountResponse
+	300, // 628: plan.v1.LeadService.PauseAccount:output_type -> plan.v1.LeadServicePauseAccountResponse
+	302, // 629: plan.v1.LeadService.ResumeAccount:output_type -> plan.v1.LeadServiceResumeAccountResponse
+	292, // 630: plan.v1.LeadService.Order:output_type -> plan.v1.LeadServiceOrderResponse
+	294, // 631: plan.v1.LeadService.Pin:output_type -> plan.v1.LeadServicePinResponse
+	304, // 632: plan.v1.LeadService.Choose:output_type -> plan.v1.LeadServiceChooseResponse
+	394, // 633: plan.v1.LeadService.AccountMode:output_type -> plan.v1.LeadServiceAccountModeResponse
+	396, // 634: plan.v1.LeadService.Unlimited:output_type -> plan.v1.LeadServiceUnlimitedResponse
+	284, // 635: plan.v1.LeadService.GetCircle:output_type -> plan.v1.LeadServiceGetCircleResponse
+	288, // 636: plan.v1.LeadService.SetCircle:output_type -> plan.v1.LeadServiceSetCircleResponse
+	286, // 637: plan.v1.LeadService.Instructions:output_type -> plan.v1.LeadServiceInstructionsResponse
+	311, // 638: plan.v1.BlockService.Put:output_type -> plan.v1.BlockServicePutResponse
+	313, // 639: plan.v1.BlockService.List:output_type -> plan.v1.BlockServiceListResponse
+	315, // 640: plan.v1.BlockService.Delete:output_type -> plan.v1.BlockServiceDeleteResponse
+	319, // 641: plan.v1.MarkService.Put:output_type -> plan.v1.MarkServicePutResponse
+	321, // 642: plan.v1.MarkService.List:output_type -> plan.v1.MarkServiceListResponse
+	323, // 643: plan.v1.TaskService.Spawn:output_type -> plan.v1.TaskServiceSpawnResponse
+	325, // 644: plan.v1.TaskService.List:output_type -> plan.v1.TaskServiceListResponse
+	327, // 645: plan.v1.TaskService.Overlaps:output_type -> plan.v1.TaskServiceOverlapsResponse
+	331, // 646: plan.v1.TaskService.Get:output_type -> plan.v1.TaskServiceGetResponse
+	339, // 647: plan.v1.TaskService.Diff:output_type -> plan.v1.TaskServiceDiffResponse
+	341, // 648: plan.v1.TaskService.Stop:output_type -> plan.v1.TaskServiceStopResponse
+	345, // 649: plan.v1.TaskService.Pause:output_type -> plan.v1.TaskServicePauseResponse
+	347, // 650: plan.v1.TaskService.Resume:output_type -> plan.v1.TaskServiceResumeResponse
+	349, // 651: plan.v1.TaskService.Start:output_type -> plan.v1.TaskServiceStartResponse
+	351, // 652: plan.v1.TaskService.Watch:output_type -> plan.v1.TaskServiceWatchResponse
+	353, // 653: plan.v1.TaskService.Clean:output_type -> plan.v1.TaskServiceCleanResponse
+	356, // 654: plan.v1.TaskService.Depend:output_type -> plan.v1.TaskServiceDependResponse
+	358, // 655: plan.v1.TaskService.Group:output_type -> plan.v1.TaskServiceGroupResponse
+	360, // 656: plan.v1.TaskService.Delete:output_type -> plan.v1.TaskServiceDeleteResponse
+	362, // 657: plan.v1.TaskService.Done:output_type -> plan.v1.TaskServiceDoneResponse
+	364, // 658: plan.v1.TaskService.Cancel:output_type -> plan.v1.TaskServiceCancelResponse
+	366, // 659: plan.v1.TaskService.Continue:output_type -> plan.v1.TaskServiceContinueResponse
+	343, // 660: plan.v1.TaskService.Send:output_type -> plan.v1.TaskServiceSendResponse
+	368, // 661: plan.v1.TaskService.Update:output_type -> plan.v1.TaskServiceUpdateResponse
+	370, // 662: plan.v1.TaskService.Describe:output_type -> plan.v1.TaskServiceDescribeResponse
+	372, // 663: plan.v1.TaskService.Open:output_type -> plan.v1.TaskServiceOpenResponse
+	374, // 664: plan.v1.TaskService.Move:output_type -> plan.v1.TaskServiceMoveResponse
+	376, // 665: plan.v1.TaskService.Rank:output_type -> plan.v1.TaskServiceRankResponse
+	378, // 666: plan.v1.TaskService.Comment:output_type -> plan.v1.TaskServiceCommentResponse
+	380, // 667: plan.v1.TaskService.TurnComments:output_type -> plan.v1.TaskServiceTurnCommentsResponse
+	382, // 668: plan.v1.TaskService.UpdateModels:output_type -> plan.v1.TaskServiceUpdateModelsResponse
+	384, // 669: plan.v1.ServeService.Run:output_type -> plan.v1.ServeServiceRunResponse
+	386, // 670: plan.v1.ServeService.List:output_type -> plan.v1.ServeServiceListResponse
+	388, // 671: plan.v1.ServeService.Stop:output_type -> plan.v1.ServeServiceStopResponse
+	390, // 672: plan.v1.ServeService.Logs:output_type -> plan.v1.ServeServiceLogsResponse
+	392, // 673: plan.v1.PlanService.Sync:output_type -> plan.v1.PlanServiceSyncResponse
+	553, // [553:674] is the sub-list for method output_type
+	432, // [432:553] is the sub-list for method input_type
+	432, // [432:432] is the sub-list for extension type_name
+	432, // [432:432] is the sub-list for extension extendee
+	0,   // [0:432] is the sub-list for field type_name
 }
 
 func init() { file_plan_v1_plan_proto_init() }
@@ -32719,27 +32893,27 @@ func file_plan_v1_plan_proto_init() {
 	file_plan_v1_plan_proto_msgTypes[159].OneofWrappers = []any{}
 	file_plan_v1_plan_proto_msgTypes[161].OneofWrappers = []any{}
 	file_plan_v1_plan_proto_msgTypes[176].OneofWrappers = []any{}
-	file_plan_v1_plan_proto_msgTypes[266].OneofWrappers = []any{
+	file_plan_v1_plan_proto_msgTypes[268].OneofWrappers = []any{
 		(*MarkTarget_Code)(nil),
 		(*MarkTarget_Id)(nil),
 		(*MarkTarget_Task)(nil),
 	}
-	file_plan_v1_plan_proto_msgTypes[287].OneofWrappers = []any{
+	file_plan_v1_plan_proto_msgTypes[289].OneofWrappers = []any{
 		(*TaskRef_Code)(nil),
 		(*TaskRef_Id)(nil),
 	}
-	file_plan_v1_plan_proto_msgTypes[311].OneofWrappers = []any{}
-	file_plan_v1_plan_proto_msgTypes[315].OneofWrappers = []any{}
+	file_plan_v1_plan_proto_msgTypes[313].OneofWrappers = []any{}
 	file_plan_v1_plan_proto_msgTypes[317].OneofWrappers = []any{}
-	file_plan_v1_plan_proto_msgTypes[325].OneofWrappers = []any{}
-	file_plan_v1_plan_proto_msgTypes[331].OneofWrappers = []any{}
+	file_plan_v1_plan_proto_msgTypes[319].OneofWrappers = []any{}
+	file_plan_v1_plan_proto_msgTypes[327].OneofWrappers = []any{}
+	file_plan_v1_plan_proto_msgTypes[333].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_plan_v1_plan_proto_rawDesc), len(file_plan_v1_plan_proto_rawDesc)),
 			NumEnums:      48,
-			NumMessages:   350,
+			NumMessages:   352,
 			NumExtensions: 0,
 			NumServices:   11,
 		},
