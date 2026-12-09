@@ -161,6 +161,7 @@ type Harness struct {
 	pushWaits        map[string]bool       // by wish/project/branch: a push due waits for merges, said (repair.go); owned by the integration's pass
 	mainNow          atomic.Bool           // a release was found: the next pass looks at main whatever the cadence
 	toldApart        map[string]bool       // by wish and what was told the lead of a branch apart from its remote's (remote_branch.go), guarded by mu
+	mainLeft         map[string]string     // by repository, why its local main was last left behind the remote's (followMain), guarded by mu
 	mergedLooks      map[string]time.Time  // by repository, when Djinn last fetched main to find azimas merged into it (merged.go), guarded by mu
 
 	// By forge repository (host/path), the branches it protects, as last read (push_reference.go): guarded by mu.
@@ -368,7 +369,7 @@ func New(s *store.Store, home string, providers map[planv1.Provider]Provider, op
 		store: s, home: home, providers: providers, ctx: ctx, cancel: cancel, runs: map[string]*run{},
 		tick: 2 * time.Second, kick: make(chan struct{}, 1), changed: make(chan struct{}),
 		free:          freeing{every: freeEvery, kick: make(chan struct{}, 1)},
-		integrateKick: make(chan struct{}, 1), configKick: make(chan struct{}, 1), tested: map[string]tested{}, mainTested: map[string]mainTested{}, pushWaits: map[string]bool{}, toldApart: map[string]bool{}, mergedLooks: map[string]time.Time{}, protectedLooks: map[string]protectedLook{},
+		integrateKick: make(chan struct{}, 1), configKick: make(chan struct{}, 1), tested: map[string]tested{}, mainTested: map[string]mainTested{}, pushWaits: map[string]bool{}, toldApart: map[string]bool{}, mainLeft: map[string]string{}, mergedLooks: map[string]time.Time{}, protectedLooks: map[string]protectedLook{},
 		pushJobs:  map[string]*pushJob{},
 		installed: map[string]string{}, preempted: map[string]string{}, rateHits: map[string]int{}, aliases: map[string]string{},
 		resident: map[string]uint64{},
@@ -1448,6 +1449,20 @@ func prepare(
 	return p, nil
 }
 
+// workerDjinnRule (Q862) opens the rules of every agent a task runs, edits or not: it works in Djinn, whose commands
+// djinn --help lists, and it signs every comment it posts on a forge with Djinn's mark, whatever the tool. The mark is
+// the worker's to write: a babysit watcher, which reads the comments under the developer's login, says none that holds
+// it (.agents/skills/babysit-pr/watch.sh, babysit-mr/watch.sh), so Djinn's answer wakes no task for nothing.
+const workerDjinnRule = "You work in Djinn, as one of its workers: `djinn --help` lists its commands and `djinn " +
+	"<command> --help` explains one; a command a worker may not run answers permission_denied. Every comment you post " +
+	"on a forge (a pull or merge request, an issue, a review), whatever the tool (gh, glab, an API, an MCP server), " +
+	"ends with an empty line, then Djinn's mark `" + djinnMark + "` on a line of its own: the forge hides it, and " +
+	"Djinn's watchers, which read the comments under the developer's login, wake no one on it. Never put the mark in " +
+	"a comment you did not write."
+
+// djinnMark ends every comment Djinn posts on a forge (workerDjinnRule): a babysit watcher says none that holds it.
+const djinnMark = "<!-- djinn:reply -->"
+
 const workerHandRule = "Write any scratch file, temporary data, screenshot, build output or test Djinn data folder in your scratch folder (`$DJINN_SCRATCH`), never in the home folder or `/tmp`. To try a command by hand, start a Djinn of your own with its own data folder in `$DJINN_SCRATCH`; never create a wish, a question or a task in the person's Djinn to test."
 
 // workerCheckRule (Q246): what an agent can check, it checks; the developer runs no command to verify a worker's work.
@@ -1505,7 +1520,8 @@ const ifritRules = workerHandRule + " " + workerCheckRule + " " + ifritRule + " 
 // ends, to commit its work (workerCommitRule), to run what it can check itself, and to ask only a decision or a move
 // only the developer can make. An ifrit
 // learns its own rules instead (ifritRule), whatever folder it works in. Every worker but a watcher reads the
-// instructions of its kind first, when the project's settings give some (withInstructions).
+// instructions of its kind first, when the project's settings give some (withInstructions); then every agent, read-only
+// or not, reads that it works in Djinn and signs its comments on a forge (workerDjinnRule), before the other rules.
 func briefed(r *run, prompt string, readOnly bool) string {
 	if !r.watcher {
 		prompt = withInstructions(prompt, r.instructions)
@@ -1521,11 +1537,25 @@ func briefed(r *run, prompt string, readOnly bool) string {
 		rules = mockupRule(r.task) + " " + investigationRules
 	}
 	edits := r.task.GetBranch() != "" && !readOnly
-	if r.ifrit && !edits && r.task.GetProvider() != planv1.Provider_PROVIDER_FAKE {
+	fake := r.task.GetProvider() == planv1.Provider_PROVIDER_FAKE
+	// Every agent, edits or not, reads first that it works in Djinn and signs what it posts on a forge; a watcher, a
+	// command, and a fake agent given no rules read their prompt alone.
+	djinn := func(rest string) string {
+		agent := !r.watcher && !fake && r.task.GetProvider() != planv1.Provider_PROVIDER_WATCH
+		if rest == "" && !agent {
+			return prompt
+		}
+		prompt += "\n\n" + workerDjinnRule
+		if rest != "" {
+			prompt += "\n\n" + rest
+		}
+		return prompt
+	}
+	if r.ifrit && !edits && !fake {
 		if s := r.task.GetScratch(); s != "" {
 			rules = "Your scratch folder is `" + s + "` (`$DJINN_SCRATCH`). " + rules
 		}
-		return prompt + "\n\n" + rules
+		return djinn(rules)
 	}
 	if edits && !r.ifrit && !dispatch.Investigation(r.task) && !dispatch.Mockup(r.task) && r.task.GetReview() == nil &&
 		r.task.GetCorrection() == nil {
@@ -1536,13 +1566,13 @@ func briefed(r *run, prompt string, readOnly bool) string {
 	}
 	if edits {
 		if r.checks != "" {
-			return prompt + "\n\n" + r.checks + " " + rules
+			return djinn(r.checks + " " + rules)
 		}
-		if r.task.GetProvider() != planv1.Provider_PROVIDER_FAKE {
-			return prompt + "\n\n" + rules
+		if !fake {
+			return djinn(rules)
 		}
 	}
-	return prompt
+	return djinn("")
 }
 
 // instructionsHead opens the instructions of the project's workers in a first prompt (W114).
