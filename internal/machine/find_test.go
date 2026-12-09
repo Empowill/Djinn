@@ -1,6 +1,7 @@
 package machine
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"runtime"
@@ -24,7 +25,7 @@ func TestMatch(t *testing.T) {
 }
 
 // TestWithin: a process runs itself and every process it started, at any depth; not its parent, nor a sibling, nor an
-// unknown one. The process listed for real runs this test.
+// unknown one. The processes listed for real: on Linux and Windows, this test runs a child it started, not the reverse.
 func TestWithin(t *testing.T) {
 	t.Parallel()
 	procs := []proc{{pid: 10, ppid: 1}, {pid: 11, ppid: 10}, {pid: 12, ppid: 11}, {pid: 13, ppid: 10}}
@@ -39,8 +40,31 @@ func TestWithin(t *testing.T) {
 	if !Within(os.Getpid(), os.Getpid()) || Within(0, os.Getpid()) || Within(os.Getpid(), 0) {
 		t.Error("Within of this process")
 	}
-	if runtime.GOOS == "linux" && (!Within(os.Getpid(), os.Getppid()) || Within(os.Getppid(), os.Getpid())) {
-		t.Error("Within of this process and its parent")
+	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
+		return
+	}
+	child := exec.Command(os.Args[0], "-test.run=^$")
+	child.Env = append(os.Environ(), waitEnv+"=1")
+	in, err := child.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = in.Close(); _ = child.Wait() }()
+	if !Within(child.Process.Pid, os.Getpid()) || Within(os.Getpid(), child.Process.Pid) {
+		t.Error("Within of this process and its child")
+	}
+}
+
+// waitEnv makes the test binary a child that waits until its standard input closes: a process TestWithin started.
+const waitEnv = "DJINN_TEST_WAIT_STDIN"
+
+func init() {
+	if os.Getenv(waitEnv) != "" {
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		os.Exit(0)
 	}
 }
 

@@ -245,10 +245,10 @@ docker compose star up. No regular expression and no shell: nothing runs. 32 pat
   share stack. The gate is not given back: it becomes shared and keeps its place. The commands that share it pass at
   once, even past one that waits to hold it alone, which stays behind it until the script ends: another recette never
   rebuilds the stack under the tests. A gate no project declares shares the same way: one that would hold it alone
-  waits for the shared hold too. Djinn finds the hold by the processes: djinn gate run's must run the one that
-  calls djinn gate share, as the system names it, not as the call claims; of two holds that run it, the nearest. It
-  exits 0 once the gate is shared, or when it was already; 1, saying why, when no hold of the gate alone runs it: the
-  gate held by another command, held shared from the start, or not held; 2 on a wrong name or task.
+  waits for the shared hold too. Djinn finds the hold by the processes, on Windows too: djinn gate run's must run the
+  one that calls djinn gate share, as the system names it, not as the call claims; of two holds that run it, the
+  nearest. It exits 0 once the gate is shared, or when it was already; 1, saying why, when no hold of the gate alone
+  runs it: the gate held by another command, held shared from the start, or not held; 2 on a wrong name or task.
 - **Over TCP, the share is taken on its word.** The system names the calling process only over the Unix socket, which
   djinn up serves with the window on Linux and macOS. Over TCP (always on Windows, with djinn up --browser, in a build
   without the window) it does not: Djinn takes the process the call names, shares the gate all the same, and marks it.
