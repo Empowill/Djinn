@@ -338,9 +338,10 @@ func TestWatch_BabysitPR(t *testing.T) {
 	})
 
 	// PR #43, 20/11/2026: W199 answered nyhu's thread on api/djinn/v1/project_config.proto:56 under the same login,
-	// nyhu; the watcher said that answer as a new comment by nyhu, and W200 ran for nothing. A comment whose body holds
-	// the mark <!-- djinn:reply --> is Djinn's own answer and is never said, in a thread, in the conversation or as a
-	// review's body; the same author's comment without the mark still is.
+	// nyhu; the watcher said that answer as a new comment by nyhu, and W200 ran for nothing. A comment whose last
+	// non-empty line is Djinn's signature (Q892), or the hidden mark <!-- djinn:reply --> posted before it, is Djinn's
+	// own answer and is never said, in a thread, in the conversation or as a review's body; the same author's comment
+	// without it still is, and so is one that quotes the signature or names it in a sentence.
 	t.Run("never says Djinn's own answer", func(t *testing.T) {
 		t.Parallel()
 		dir, bin, data, home := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
@@ -348,7 +349,8 @@ func TestWatch_BabysitPR(t *testing.T) {
 			t.Fatal(err)
 		}
 		const pull = "https://github.com/o/r/pull/43#"
-		// The mark, at the end of the body as JSON writes it.
+		// The signature and the hidden mark before it, at the end of the body as JSON writes it.
+		const signature = `\n\n🧞 Posted by a Djinn minion\n`
 		const mark = `\n\n<!-- djinn:reply -->`
 		const view = `{"state":"OPEN","mergeable":"MERGEABLE","reviewDecision":"","headRefOid":"68f9513c"}`
 		const path = "api/djinn/v1/project_config.proto"
@@ -359,11 +361,14 @@ func TestWatch_BabysitPR(t *testing.T) {
 				pull, review, at, pull, comment, path, body)
 		}
 		asked := thread("1", "2026-11-20T09:00:00Z", "4643538479", "Move admit under gates_options.")
-		answered := thread("2", "2026-11-20T10:00:00Z", "4643684871", "Done in 68f9513c: admit now sits under gates_options."+mark)
+		answered := thread("2", "2026-11-20T10:00:00Z", "4643684871", "Done in 68f9513c: admit now sits under gates_options."+signature)
 		ours := `{"url":"` + pull + `issuecomment-3","author":{"login":"nyhu"},"createdAt":"2026-11-20T10:01:00Z","body":"Pushed 68f9513c.` + mark + `"}`
 		review := `{"url":"` + pull + `pullrequestreview-4","author":{"login":"nyhu"},"state":"COMMENTED","submittedAt":"2026-11-20T10:02:00Z",` +
 			`"body":"Answered every thread.` + mark + `","comments":{"nodes":[]}}`
 		again := thread("5", "2026-11-20T11:00:00Z", "4643700001", "Not quite: the user guide still says admit at the top.")
+		quoted := thread("6", "2026-11-20T11:10:00Z", "4643700002", `Who wrote this?\n\n> 🧞 Posted by a Djinn minion`)
+		named := `{"url":"` + pull + `issuecomment-7","author":{"login":"nyhu"},"createdAt":"2026-11-20T11:20:00Z",` +
+			`"body":"So 🧞 Posted by a Djinn minion means an agent wrote it."}`
 		notes := func(comments []string, reviews ...string) string {
 			return fmt.Sprintf(`{"data":{"repository":{"pullRequest":{"comments":{"nodes":[%s]},"reviews":{"nodes":[%s]}}}}}`,
 				strings.Join(comments, ","), strings.Join(reviews, ","))
@@ -373,7 +378,7 @@ func TestWatch_BabysitPR(t *testing.T) {
 			"checks-1.json": `[]`,
 			"notes-1.json":  notes(nil, asked),
 			"notes-2.json":  notes([]string{ours}, asked, answered, review),
-			"notes-3.json":  notes([]string{ours}, asked, answered, review, again),
+			"notes-3.json":  notes([]string{ours, named}, asked, answered, review, again, quoted),
 		} {
 			if err := os.WriteFile(filepath.Join(data, name), []byte(body), 0o600); err != nil {
 				t.Fatal(err)
@@ -388,7 +393,9 @@ func TestWatch_BabysitPR(t *testing.T) {
 			t.Fatalf("watch.sh: %v", err)
 		}
 		want := "PR #43 · new comment by nyhu on " + path + ":56: " + pull + "discussion_r4643538479\n> Move admit under gates_options.\n\n" +
-			"PR #43 · new comment by nyhu on " + path + ":56: " + pull + "discussion_r4643700001\n> Not quite: the user guide still says admit at the top.\n\n"
+			"PR #43 · new comment by nyhu on " + path + ":56: " + pull + "discussion_r4643700001\n> Not quite: the user guide still says admit at the top.\n\n" +
+			"PR #43 · new comment by nyhu on " + path + ":56: " + pull + "discussion_r4643700002\n> Who wrote this?\n\n" +
+			"PR #43 · new comment by nyhu: " + pull + "issuecomment-7\n> So 🧞 Posted by a Djinn minion means an agent wrote it.\n\n"
 		if string(out) != want {
 			t.Errorf("watch.sh said:\n%s\nwant:\n%s", out, want)
 		}

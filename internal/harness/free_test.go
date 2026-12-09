@@ -1,6 +1,8 @@
 package harness
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,6 +14,7 @@ import (
 
 	machinev1 "github.com/empowill/djinn/gen/go/machine/v1"
 	planv1 "github.com/empowill/djinn/gen/go/plan/v1"
+	"github.com/empowill/djinn/internal/gitx"
 	"github.com/empowill/djinn/internal/plan"
 	"github.com/empowill/djinn/internal/store"
 )
@@ -25,6 +28,7 @@ type freeEnv struct {
 	clock   *fakeClock
 	wish    *planv1.Wish
 	project *planv1.Project
+	heads   map[string]string // branch -> the commit task made on it
 }
 
 func newFreeEnv(t *testing.T, state planv1.WishState) *freeEnv {
@@ -38,7 +42,7 @@ func newFreeEnv(t *testing.T, state planv1.WishState) *freeEnv {
 	clock := &fakeClock{at: time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)}
 	h := New(db, home, testProviders(), WithClock(clock.now), WithFreeEvery(0))
 	t.Cleanup(h.Close)
-	e := &freeEnv{h: h, db: db, home: home, repo: gitRepo(t), clock: clock}
+	e := &freeEnv{h: h, db: db, home: home, repo: gitRepo(t), clock: clock, heads: map[string]string{}}
 	e.project = &planv1.Project{Id: store.NewID(), Name: "app", Directory: e.repo, Git: true}
 	e.wish = &planv1.Wish{Id: store.NewID(), Title: "Payroll", State: state, ProjectIds: []string{e.project.GetId()}}
 	if err := db.Tx(t.Context(), func(tx *store.Tx) error {
@@ -59,17 +63,33 @@ func newFreeEnv(t *testing.T, state planv1.WishState) *freeEnv {
 // folder holding a file; mod changes it before it is stored.
 func (e *freeEnv) task(t *testing.T, code string, status planv1.TaskStatus, ago time.Duration, mod func(*planv1.Task)) *planv1.Task {
 	t.Helper()
+	return e.put(t, code, status, ago, true, mod)
+}
+
+// emptyTask is task, its branch holding no commit of its own: its worker ended with nothing committed.
+func (e *freeEnv) emptyTask(t *testing.T, code string, status planv1.TaskStatus, ago time.Duration, mod func(*planv1.Task)) *planv1.Task {
+	t.Helper()
+	return e.put(t, code, status, ago, false, mod)
+}
+
+// put is task, its branch holding one commit when commit is set. Each git costs 0.1 to 0.4 s on the Windows runner
+// (W523, W1672): the commit is made by one git fast-import, on the branch the worktree is then added on, the file
+// written in it there by its checkout, instead of a worktree add, a git add and a git commit.
+func (e *freeEnv) put(t *testing.T, code string, status planv1.TaskStatus, ago time.Duration, commit bool, mod func(*planv1.Task)) *planv1.Task {
+	t.Helper()
 	id := store.NewID()
 	branch := strings.ToLower(code) + "-" + id[len(id)-8:]
 	wt := worktreeDir(e.home, e.project.GetId(), id)
-	if _, err := addWorktreeFrom(t.Context(), e.repo, wt, branch, "HEAD"); err != nil {
+	if err := os.MkdirAll(filepath.Dir(wt), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, wt, code+".txt", code)
-	for _, args := range [][]string{{"add", "."}, {"commit", "--quiet", "-m", code}} {
-		if _, err := git(t.Context(), wt, args...); err != nil {
-			t.Fatal(err)
-		}
+	args := []string{"worktree", "add", "--quiet", "-b", branch, wt, "HEAD"}
+	if commit {
+		e.heads[branch] = e.commit(t, branch, code)
+		args = []string{"worktree", "add", "--quiet", wt, branch}
+	}
+	if _, err := git(t.Context(), e.repo, args...); err != nil {
+		t.Fatal(err)
 	}
 	scratch := workScratchDir(e.home, e.project.GetId(), id)
 	writeFile(t, scratch, "notes.txt", "scratch of "+code)
@@ -86,6 +106,30 @@ func (e *freeEnv) task(t *testing.T, code string, status planv1.TaskStatus, ago 
 	}
 	putTaskInDB(t, e.db, task)
 	return task
+}
+
+// commit makes, by one git fast-import, a commit on a new branch from HEAD holding a file code.txt, and returns it.
+func (e *freeEnv) commit(t *testing.T, branch, code string) string {
+	t.Helper()
+	marks := filepath.Join(t.TempDir(), "marks")
+	data := func(s string) string { return fmt.Sprintf("data %d\n%s\n", len(s), s) }
+	in := fmt.Sprintf("commit refs/heads/%s\nmark :1\ncommitter Test <test@example.com> %d +0000\n%sfrom HEAD^0\nM 644 inline %s.txt\n%s",
+		branch, e.clock.now().Unix(), data(code), code, data(code))
+	cmd, cancel := gitx.Command(t.Context(), e.repo, "-c", "fastimport.unpackLimit=0", "fast-import", "--quiet", "--export-marks="+filepath.ToSlash(marks))
+	defer cancel()
+	cmd.Stdin = strings.NewReader(in)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git fast-import: %v: %s", err, out)
+	}
+	b, err := os.ReadFile(marks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sha, ok := strings.CutPrefix(strings.TrimSpace(string(b)), ":1 ")
+	if !ok {
+		t.Fatalf("marks of git fast-import: %q", b)
+	}
+	return sha
 }
 
 // azima puts an azima of the wish; mod changes it before it is stored.
@@ -123,11 +167,21 @@ func (e *freeEnv) get(t *testing.T, task *planv1.Task) *planv1.Task {
 
 func (e *freeEnv) hasBranch(t *testing.T, branch string) bool {
 	t.Helper()
-	out, err := git(t.Context(), e.repo, "branch", "--list", branch)
+	return e.branches(t)[branch]
+}
+
+// branches are the local branches of the repository, read by one git.
+func (e *freeEnv) branches(t *testing.T) map[string]bool {
+	t.Helper()
+	out, err := git(t.Context(), e.repo, "for-each-ref", "--format=%(refname:short)", "refs/heads")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return out != ""
+	has := map[string]bool{}
+	for _, b := range strings.Fields(out) {
+		has[b] = true
+	}
+	return has
 }
 
 // statusTexts are the texts of the status events of task.
@@ -273,31 +327,22 @@ func TestFreeAgeNothingToMerge(t *testing.T) {
 	t.Parallel()
 	e := newFreeEnv(t, planv1.WishState_WISH_STATE_ACTIVE)
 	day := 24 * time.Hour
-	noCommit := func(mod func(*planv1.Task)) func(*planv1.Task) {
-		return func(task *planv1.Task) {
-			if _, err := git(t.Context(), task.GetWorktree(), "reset", "--quiet", "--hard", "HEAD~1"); err != nil {
-				t.Fatal(err)
-			}
-			if mod != nil {
-				mod(task)
-			}
-		}
-	}
-	empty := e.task(t, "W1", planv1.TaskStatus_TASK_STATUS_DONE, 31*day, noCommit(nil))
-	young := e.task(t, "W2", planv1.TaskStatus_TASK_STATUS_DONE, 29*day, noCommit(nil))
+	empty := e.emptyTask(t, "W1", planv1.TaskStatus_TASK_STATUS_DONE, 31*day, nil)
+	young := e.emptyTask(t, "W2", planv1.TaskStatus_TASK_STATUS_DONE, 29*day, nil)
 	investigation := e.task(t, "W3", planv1.TaskStatus_TASK_STATUS_DONE, 31*day, func(task *planv1.Task) {
 		task.Kind = planv1.TaskKind_TASK_KIND_INVESTIGATION
 	})
-	cancelled := e.task(t, "W4", planv1.TaskStatus_TASK_STATUS_CANCELLED, 31*day, noCommit(nil))
-	drop := e.task(t, "W5", planv1.TaskStatus_TASK_STATUS_DONE, 31*day, noCommit(dropped))
+	cancelled := e.emptyTask(t, "W4", planv1.TaskStatus_TASK_STATUS_CANCELLED, 31*day, nil)
+	drop := e.emptyTask(t, "W5", planv1.TaskStatus_TASK_STATUS_DONE, 31*day, dropped)
 
 	e.h.freePass(t.Context())
 
+	has := e.branches(t)
 	for _, task := range []*planv1.Task{empty, investigation} {
 		if exists(task.GetWorktree()) || exists(task.GetScratch()) {
 			t.Errorf("%s keeps its folders past 30 days", task.GetCode())
 		}
-		if !e.hasBranch(t, task.GetBranch()) {
+		if !has[task.GetBranch()] {
 			t.Errorf("%s lost its branch", task.GetCode())
 		}
 		if f := e.get(t, task).GetFreed(); f.GetRule() != planv1.FreeRule_FREE_RULE_AGE || f.GetBranchDeleted() {
@@ -324,13 +369,17 @@ func TestFreeAgeNothingToMerge(t *testing.T) {
 func TestFreeAzimaValidated(t *testing.T) {
 	t.Parallel()
 	e := newFreeEnv(t, planv1.WishState_WISH_STATE_ACTIVE)
+	// The remote is a bare repository sharing the project's objects: W3's push is two refs, not a git push and the
+	// four processes it starts (W1672). Its configuration is written, not set by git remote add.
 	bare := filepath.Join(t.TempDir(), "origin.git")
 	if _, err := git(t.Context(), e.repo, "init", "--quiet", "--bare", bare); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := git(t.Context(), e.repo, "remote", "add", "origin", bare); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, bare, "objects/info/alternates", filepath.ToSlash(filepath.Join(e.repo, ".git", "objects"))+"\n")
+	// Quoted and escaped: a temporary folder may hold a quote or a backslash.
+	url := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(filepath.ToSlash(bare))
+	appendFile(t, filepath.Join(e.repo, ".git", "config"), "[remote \"origin\"]\n\turl = \""+url+
+		"\"\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n")
 	merged := e.azima(t, "T1", func(a *planv1.Task) {
 		a.Azima.Merged = &planv1.AzimaMerged{Time: timestamppb.New(e.clock.now()), MainBranch: "main"}
 	})
@@ -350,14 +399,19 @@ func TestFreeAzimaValidated(t *testing.T) {
 	w3 := part("W3", closed) // Pushed, not merged: its local branch goes, the remote's stays.
 	w4 := part("W4", open)
 	e.integrate(t, "djinn/payroll", w1)
-	if _, err := git(t.Context(), e.repo, "push", "--quiet", "origin", w3.GetBranch()); err != nil {
+	pushed := e.heads[w3.GetBranch()]
+	if _, err := git(t.Context(), bare, "update-ref", "refs/heads/"+w3.GetBranch(), pushed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := git(t.Context(), e.repo, "update-ref", "refs/remotes/origin/"+w3.GetBranch(), pushed); err != nil {
 		t.Fatal(err)
 	}
 
 	e.h.freePass(t.Context())
 
+	has := e.branches(t)
 	for _, gone := range []*planv1.Task{w1, w3} {
-		if exists(gone.GetWorktree()) || exists(gone.GetScratch()) || e.hasBranch(t, gone.GetBranch()) {
+		if exists(gone.GetWorktree()) || exists(gone.GetScratch()) || has[gone.GetBranch()] {
 			t.Errorf("%s keeps its worktree, scratch or branch", gone.GetCode())
 		}
 		if f := e.get(t, gone).GetFreed(); f.GetRule() != planv1.FreeRule_FREE_RULE_AZIMA || !f.GetBranchDeleted() {
@@ -367,13 +421,13 @@ func TestFreeAzimaValidated(t *testing.T) {
 	if out, _ := git(t.Context(), bare, "branch", "--list", w3.GetBranch()); out == "" {
 		t.Error("the remote's branch of W3 was deleted")
 	}
-	if !exists(w2.GetWorktree()) || !exists(w2.GetScratch()) || !e.hasBranch(t, w2.GetBranch()) {
+	if !exists(w2.GetWorktree()) || !exists(w2.GetScratch()) || !has[w2.GetBranch()] {
 		t.Error("W2 lost work: its worktree, scratch or branch is gone")
 	}
 	if e.get(t, w2).GetFreed() != nil {
 		t.Error("W2 recorded freed")
 	}
-	if !exists(w4.GetWorktree()) || !e.hasBranch(t, w4.GetBranch()) {
+	if !exists(w4.GetWorktree()) || !has[w4.GetBranch()] {
 		t.Error("W4, of an open azima, was freed")
 	}
 	texts := e.statusTexts(t, merged)

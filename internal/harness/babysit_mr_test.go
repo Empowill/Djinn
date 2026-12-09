@@ -49,7 +49,7 @@ exec jq -r "$expr" "$file"
 
 // TestWatch_BabysitMR: Djinn's babysit-mr template makes a wish from a GitLab merge request link, and its
 // watcher, run as Djinn runs it under the repository's permissions, prints a paragraph on each change of the merge
-// request (the same look twice prints nothing, nor Djinn's own marked answer) and its done line on the merge, then exits. A fake glab on the PATH
+// request (the same look twice prints nothing, nor Djinn's own signed answer) and its done line on the merge, then exits. A fake glab on the PATH
 // serves the merge request: the watcher only reads it, and the project's folder is as it was.
 func TestWatch_BabysitMR(t *testing.T) {
 	t.Parallel()
@@ -102,16 +102,22 @@ func TestWatch_BabysitMR(t *testing.T) {
 		return fmt.Sprintf(`{"author":{"username":%q},"body":%q,"created_at":%q,"system":%v}`, user, body, at, system)
 	}
 	review := note("a-reviewer", "Could this name say what it holds?\nIt reads as a verb.", "2026-10-09T10:00:00Z", false)
+	signed := note("alice", "Done in 5c0ffee: renamed to pending.\n\n🧞 Posted by a Djinn minion\n", "2026-10-09T11:30:00Z", false)
+	marked := note("alice", "Pushed 5c0ffee.\n\n<!-- djinn:reply -->", "2026-10-09T11:40:00Z", false)
 	for name, body := range map[string]string{
 		// A failed pipeline, a system note and a comment; the second look sees the same.
 		"mr-1.json": `{"iid":12,"state":"opened","detailed_merge_status":"ci_must_pass","head_pipeline":{"id":7,"status":"failed"},
 			"Discussions":[{"notes":[` + note("bob", "added 1 commit", "2026-10-09T09:00:00Z", true) + `]},{"notes":[` + review + `]}]}`,
-		// A new pipeline passed, and an answer in the thread; then Djinn's own answer under the developer's login,
-		// marked: neither counted nor shown as the latest (Q862).
+		// A new pipeline passed, and an answer in the thread; then Djinn's own answers under the developer's login, one
+		// signed (Q892), one with the hidden mark posted before it: neither counted nor shown as the latest (Q862).
 		"mr-3.json": `{"iid":12,"state":"opened","detailed_merge_status":"mergeable","head_pipeline":{"id":8,"status":"success"},
-			"Discussions":[{"notes":[` + review + `,` + note("alice", "Renamed.", "2026-10-09T11:00:00Z", false) + `,` +
-			note("alice", "Done in 5c0ffee: renamed to pending.\n\n<!-- djinn:reply -->", "2026-10-09T11:30:00Z", false) + `]}]}`,
-		"mr-4.json": `{"iid":12,"state":"merged","detailed_merge_status":"not_open","head_pipeline":{"id":8,"status":"success"}}`,
+			"Discussions":[{"notes":[` + review + `,` + note("alice", "Renamed.", "2026-10-09T11:00:00Z", false) + `,` + signed + `,` + marked + `]}]}`,
+		// A reviewer quotes the signature, then names it in a sentence: both are theirs, counted, and the latest said.
+		"mr-4.json": `{"iid":12,"state":"opened","detailed_merge_status":"mergeable","head_pipeline":{"id":8,"status":"success"},
+			"Discussions":[{"notes":[` + review + `,` + note("alice", "Renamed.", "2026-10-09T11:00:00Z", false) + `,` + signed + `,` + marked + `,` +
+			note("a-reviewer", "Who wrote this?\n\n> 🧞 Posted by a Djinn minion", "2026-10-09T12:00:00Z", false) + `,` +
+			note("a-reviewer", "So 🧞 Posted by a Djinn minion is an agent?", "2026-10-09T12:10:00Z", false) + `]}]}`,
+		"mr-5.json": `{"iid":12,"state":"merged","detailed_merge_status":"not_open","head_pipeline":{"id":8,"status":"success"}}`,
 		"pipeline-7.json": `{"id":7,"status":"failed","jobs":[{"name":"lint","status":"failed","allow_failure":false},
 			{"name":"test","status":"success"},{"name":"build","status":"success"},
 			{"name":"flaky","status":"failed","allow_failure":true}]}`,
@@ -144,6 +150,7 @@ func TestWatch_BabysitMR(t *testing.T) {
 		"MR !12 · pipeline: 1 failed, 2 success, 1 warning (failed: lint) · merge status: ci_must_pass · comments: 1\n" +
 			"latest comment, by a-reviewer: Could this name say what it holds?",
 		"MR !12 · pipeline: 2 success · merge status: mergeable · comments: 2\nlatest comment, by alice: Renamed.",
+		"MR !12 · pipeline: 2 success · merge status: mergeable · comments: 4\nlatest comment, by a-reviewer: So 🧞 Posted by a Djinn minion is an agent?",
 		"MERGED: MR !12 is merged.",
 	}
 	if !slices.Equal(got, want) {
@@ -160,7 +167,8 @@ func TestWatch_BabysitMR(t *testing.T) {
 	calls := strings.Split(strings.TrimSpace(string(b)), "\n")
 	if want := []string{
 		"mr view 12 --comments", "ci get --pipeline-id 7", "mr view 12 --comments", "ci get --pipeline-id 7",
-		"mr view 12 --comments", "ci get --pipeline-id 8", "mr view 12 --comments",
+		"mr view 12 --comments", "ci get --pipeline-id 8", "mr view 12 --comments", "ci get --pipeline-id 8",
+		"mr view 12 --comments",
 	}; !slices.Equal(calls, want) {
 		t.Errorf("glab calls:\n%s\nwant only reads:\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
 	}

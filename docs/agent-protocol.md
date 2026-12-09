@@ -125,9 +125,12 @@ The Djinn is the agent the developer talks to. It changes the plan with `djinn`,
   block at the top of its `--context`, never in a sentence. Every worker that edits a worktree reads the rule at the
   end of its first prompt (`internal/harness/harness.go`, `workerRules`); the Djinn in its brief.
 - **Djinn signs what it posts on a forge (Q862).** Every comment the Djinn or a worker posts on a pull or merge
-  request, an issue or a review ends with an empty line, then `<!-- djinn:reply -->` on a line of its own, whatever
-  the tool (`gh`, `glab`, an API, an MCP server). The babysit watchers read the comments under the developer's login
-  and say none that holds the mark: without it, Djinn's answer wakes a task as a new comment by the developer. No
+  request, an issue or a review ends with an empty line, then the visible signature `🧞 Posted by a Djinn minion` on
+  a line of its own, the comment's last line, whatever the tool (`gh`, `glab`, an API, an MCP server): a reviewer
+  reads that an agent wrote it under the developer's login (Q892). The babysit watchers read the comments under that
+  login and say none whose last non-empty line is the signature, or the hidden mark `<!-- djinn:reply -->` it
+  replaced, on comments posted before; a quote of it or a mention in a sentence is said. Without it, Djinn's answer
+  wakes a task as a new comment by the developer. No
   wrapper adds it, as Djinn runs agents of every harness: every agent reads it at the head of its rules, edits or not,
   with where Djinn's commands are (`internal/harness/harness.go`, `workerDjinnRule`); the Djinn in the babysit skills.
 - **A question reads at a glance (W575).** Its context keeps one shape: every command the developer must run in one

@@ -45,7 +45,9 @@ You lead a wish made for one pull request, or a wish one of whose tasks opened i
     A review without a body that only carries comments on lines says nothing of its own: its comments speak. A
     review still pending, seen only by its author, says nothing. Each comment is said once, known by its link, even
     after a restart. The developer's own comments are said too, though they share Djinn's login: only a comment
-    whose body holds the mark `<!-- djinn:reply -->` is taken for Djinn's own answer and says nothing (step 4).
+    whose last non-empty line is Djinn's signature `🧞 Posted by a Djinn minion` (or the hidden mark
+    `<!-- djinn:reply -->` it replaced, on comments posted before) is taken for Djinn's own answer and says nothing
+    (step 4); one that quotes the signature or names it in a sentence is said.
   - `changes requested`: the review decision turned to `CHANGES_REQUESTED`.
   - `mergeable: CONFLICTING`: the pull request is no longer mergeable (`UNKNOWN`, GitHub still computing, says
     nothing). Said once, until it is mergeable again: a conflict left unsettled is never said twice.
@@ -84,7 +86,7 @@ news; handle them all, the conflict first.
    `gh pr view` does not show); `gh pr checks <pr>`, and for a failed check `gh run view <run-id> --log-failed`.
 2. Decide what to do. A failed check, a review comment to address, a conflict with the base branch: each is a task
    for a worker (`djinn task spawn`), with the failing log or the comment in its prompt. Group what touches the same
-   files into one task. A task that will answer a thread is told to end its answer with the mark (step 4).
+   files into one task. A task that will answer a thread is told to end its answer with the signature (step 4).
    - `mergeable: CONFLICTING` gets its resolution task in the same pass (decision Q407, lead note `babysit-conflict`):
      `--part-of` the pull request's azima, it merges the base branch (`gh pr view <pr> --json baseRefName`) into the
      branch and resolves; a merge, never a rebase. One at a time per pull request: one already open is the answer.
@@ -99,13 +101,16 @@ news; handle them all, the conflict first.
    the thread if it is yours to resolve; never before, or an auto-merge takes the request without the fix. A thread
    answered with no fix may resolve at once.
    Every comment Djinn posts on the pull request, yours or a worker's, an answer in a thread, a comment of the
-   conversation or a review's body, ends with the mark `<!-- djinn:reply -->` on a line of its own. GitHub shows
-   nothing of it; the watcher, which reads the comments under the developer's login too, says none that holds it.
+   conversation or a review's body, ends with an empty line, then the signature `🧞 Posted by a Djinn minion` on a
+   line of its own, the comment's last line. GitHub shows it, so a reviewer knows an agent wrote the comment under
+   the developer's login; the watcher, which reads the comments under that login too, says none whose last line it
+   is.
    Without it, Djinn's answer wakes you as a new comment by the developer and a task runs for nothing (PR #43,
    20/11/2026: W199's answer started W200). Every worker reads it in its first prompt, whatever the tool it posts
-   with (`gh`, an API, an MCP server): the mark is its to write, as it is yours. An answer in a thread, for example:
+   with (`gh`, an API, an MCP server): the signature is its to write, as it is yours. An answer in a thread, for example:
    `gh api repos/{owner}/{repo}/pulls/<pr>/comments/<id>/replies -f body="Done in <commit>: ..."`, the body ending
-   with an empty line, then the mark. Never put the mark on a comment the developer wrote: it would never be said.
+   with an empty line, then the signature. Never put the signature on a comment the developer wrote: it would never
+   be said.
 5. `all checks pass at <commit> · N review threads open`: list them, of every author (decision Q843):
 
    ```sh
@@ -116,7 +121,7 @@ news; handle them all, the conflict first.
    ```
 
    - The threads whose fix is in the head (step 4): one task, for all of them, answers each citing its commit, with
-     the mark, and resolves the ones Djinn may resolve: Greptile's and the developer's, never another person's
+     the signature, and resolves the ones Djinn may resolve: Greptile's and the developer's, never another person's
      (`resolveReviewThread`, in [Greptile](#greptile)). A fix a worker said it made, in its final note or its merge
      line, counts: never wait for the thread to be said again.
    - A thread with no fix yet is a task to fix it (step 2); one in doubt is left to a person ([Greptile](#greptile)).
@@ -156,13 +161,13 @@ no other name, are those of [Each time the watcher speaks](#each-time-the-watche
    - resolved, once answered: `gh api graphql -F id=<thread id> -f
      query='mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}'`.
 
-   Each answer ends with the mark (step 4).
+   Each answer ends with the signature (step 4).
 3. In doubt on a thread (a design choice, a disagreement, a point only the developer can settle): neither answer it
    in the developer's name nor resolve it. Leave it to a person, and say so: a worker in its final note, with the
    thread's link and why; the lead in the review question.
 4. Ask for the next review once the cycle is settled: every thread of Greptile answered and resolved, but those left
    to a person, every fix of the cycle in the head, after the cycle's last push. One comment on the conversation,
-   `gh pr comment <pr> --body-file <file>`, the body `@greptileai review`, an empty line, then the mark (step 4).
+   `gh pr comment <pr> --body-file <file>`, the body `@greptileai review`, an empty line, then the signature (step 4).
    Never one per push, never while a fix is not pushed, never twice for one head. The lead posts it, or the task that
    settles the cycle's last threads when its prompt says so.
 5. Wait for the new note: the description rewritten, its commit the head's; its threads come as new comments. Then

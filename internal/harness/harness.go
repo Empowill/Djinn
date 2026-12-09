@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -161,6 +162,7 @@ type Harness struct {
 	pushWaits        map[string]bool       // by wish/project/branch: a push due waits for merges, said (repair.go); owned by the integration's pass
 	mainNow          atomic.Bool           // a release was found: the next pass looks at main whatever the cadence
 	toldApart        map[string]bool       // by wish and what was told the lead of a branch apart from its remote's (remote_branch.go), guarded by mu
+	mainLeft         map[string]string     // by repository, why its local main was last left behind the remote's (followMain), guarded by mu
 	mergedLooks      map[string]time.Time  // by repository, when Djinn last fetched main to find azimas merged into it (merged.go), guarded by mu
 
 	// By forge repository (host/path), the branches it protects, as last read (push_reference.go): guarded by mu.
@@ -368,7 +370,7 @@ func New(s *store.Store, home string, providers map[planv1.Provider]Provider, op
 		store: s, home: home, providers: providers, ctx: ctx, cancel: cancel, runs: map[string]*run{},
 		tick: 2 * time.Second, kick: make(chan struct{}, 1), changed: make(chan struct{}),
 		free:          freeing{every: freeEvery, kick: make(chan struct{}, 1)},
-		integrateKick: make(chan struct{}, 1), configKick: make(chan struct{}, 1), tested: map[string]tested{}, mainTested: map[string]mainTested{}, pushWaits: map[string]bool{}, toldApart: map[string]bool{}, mergedLooks: map[string]time.Time{}, protectedLooks: map[string]protectedLook{},
+		integrateKick: make(chan struct{}, 1), configKick: make(chan struct{}, 1), tested: map[string]tested{}, mainTested: map[string]mainTested{}, pushWaits: map[string]bool{}, toldApart: map[string]bool{}, mainLeft: map[string]string{}, mergedLooks: map[string]time.Time{}, protectedLooks: map[string]protectedLook{},
 		pushJobs:  map[string]*pushJob{},
 		installed: map[string]string{}, preempted: map[string]string{}, rateHits: map[string]int{}, aliases: map[string]string{},
 		resident: map[string]uint64{},
@@ -1449,24 +1451,27 @@ func prepare(
 }
 
 // workerDjinnRule (Q862) opens the rules of every agent a task runs, edits or not: it works in Djinn, whose commands
-// djinn --help lists, and it signs every comment it posts on a forge with Djinn's mark, whatever the tool. The mark is
-// the worker's to write: a babysit watcher, which reads the comments under the developer's login, says none that holds
-// it (.agents/skills/babysit-pr/watch.sh, babysit-mr/watch.sh), so Djinn's answer wakes no task for nothing.
+// djinn --help lists, and it signs every comment it posts on a forge with Djinn's signature, whatever the tool. The
+// signature is the worker's to write: a babysit watcher, which reads the comments under the developer's login, says
+// none whose last line is the signature (.agents/skills/babysit-pr/watch.sh, babysit-mr/watch.sh), so Djinn's answer
+// wakes no task for nothing. Q892: the signature is a line a reviewer reads, so they know an agent wrote it.
 const workerDjinnRule = "You work in Djinn, as one of its workers: `djinn --help` lists its commands and `djinn " +
 	"<command> --help` explains one; a command a worker may not run answers permission_denied. Every comment you post " +
 	"on a forge (a pull or merge request, an issue, a review), whatever the tool (gh, glab, an API, an MCP server), " +
-	"ends with an empty line, then Djinn's mark `" + djinnMark + "` on a line of its own: the forge hides it, and " +
-	"Djinn's watchers, which read the comments under the developer's login, wake no one on it. Never put the mark in " +
-	"a comment you did not write."
+	"ends with an empty line, then Djinn's signature `" + djinnMark + "` on a line of its own, the comment's last " +
+	"line: the forge shows it, so a reviewer knows an agent wrote the comment, and Djinn's watchers, which read the " +
+	"comments under the developer's login, wake no one on it. Never put the signature on a comment you did not write."
 
-// djinnMark ends every comment Djinn posts on a forge (workerDjinnRule): a babysit watcher says none that holds it.
-const djinnMark = "<!-- djinn:reply -->"
+// djinnMark is Djinn's signature, the last line of every comment Djinn posts on a forge (workerDjinnRule, Q892): a
+// babysit watcher says none whose last non-empty line it is. The watchers still know the hidden mark it replaced,
+// <!-- djinn:reply -->, on the comments posted before.
+const djinnMark = "🧞 Posted by a Djinn minion"
 
 const workerHandRule = "Write any scratch file, temporary data, screenshot, build output or test Djinn data folder in your scratch folder (`$DJINN_SCRATCH`), never in the home folder or `/tmp`. To try a command by hand, start a Djinn of your own with its own data folder in `$DJINN_SCRATCH`; never create a wish, a question or a task in the person's Djinn to test."
 
 // workerCheckRule (Q246): what an agent can check, it checks; the developer runs no command to verify a worker's work.
 const workerCheckRule = "Never ask the developer for a check, a measure, a log to read, a CI result to look at or a command to run: do it yourself when you can; otherwise say in your final note what remains to verify, and the lead spawns a task for it or lets a watcher report it (a CI result comes from the PR's babysit watcher)."
-const workerMoveRule = "A question to the developer is only for a decision or a move only a person can make (grant a right, push a tag, open or merge a PR, start a release, check on a Mac or Windows Djinn does not have, install): ask it with `djinn question ask` before you end. " + plan.QuestionShape
+const workerMoveRule = "A question to the developer is only for a decision or a move only a person can make (grant a right, push a tag, open or merge a PR, start a release, check on a Mac or Windows Djinn does not have, install): ask it with `djinn question ask` before you end. " + plan.MoveOptionsRule + " " + plan.QuestionShape
 
 // workerCommitRule (W360): a worker that edits a worktree commits its work itself; Djinn commits nothing for it, and
 // starts a review worker on what it leaves (docs/team-settings.md#integration). Review and correction workers are
@@ -2928,11 +2933,17 @@ func putEvents(ctx context.Context, tx *store.Tx, events ...*planv1.TaskEvent) e
 	return nil
 }
 
+// clip cuts s to maxText bytes on a character's start: a cut inside a character would leave bytes that are not UTF-8,
+// and the store refuses the event that holds them (PR #67).
 func clip(s string) string {
 	if len(s) <= maxText {
 		return s
 	}
-	return s[:maxText] + fmt.Sprintf("… (%d bytes cut)", len(s)-maxText)
+	n := maxText
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + fmt.Sprintf("… (%d bytes cut)", len(s)-n)
 }
 
 // sum adds what a run's session spent to the baseline before that session, clamping at zero when a forked session

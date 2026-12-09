@@ -2,6 +2,7 @@ package plan
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -32,14 +33,32 @@ func resolvedTempDir(t *testing.T) string {
 // gitRepo makes a Git repository in a new folder, with remote as its origin.
 func gitRepo(t *testing.T, name, remote string) string {
 	t.Helper()
+	return gitRepoOn(t, name, remote, "")
+}
+
+// gitRepoOn is gitRepo, its first branch named branch ("" for git's default). The remote is written in its
+// configuration, not added by one more git (W1672).
+func gitRepoOn(t *testing.T, name, remote, branch string) string {
+	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
 	}
 	dir := filepath.Join(resolvedTempDir(t), name)
-	for _, args := range [][]string{{"init", "-q", dir}, {"-C", dir, "remote", "add", "origin", remote}} {
-		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
+	args := []string{"init", "-q", dir}
+	if branch != "" {
+		args = append(args, "--initial-branch="+branch)
+	}
+	if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	f, err := os.OpenFile(filepath.Join(dir, ".git", "config"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	quoted := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(remote) // A Windows path holds backslashes.
+	_, err = fmt.Fprintf(f, "[remote \"origin\"]\n\turl = \"%s\"\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n", quoted)
+	if err := errors.Join(err, f.Close()); err != nil {
+		t.Fatal(err)
 	}
 	return dir
 }
