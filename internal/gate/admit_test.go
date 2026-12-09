@@ -341,7 +341,7 @@ func TestService_Admit(t *testing.T) {
 	const task = "01a1b696-f578-70e8-9e8d-9c1bef4f26f7"
 	f := &tasks{rank: map[string]int{task: 0}}
 	g := New(calm(), nil, f)
-	g.tick, g.findBy = 10*time.Millisecond, 3*time.Second
+	g.tick, g.findBy = 10*time.Millisecond, 5*time.Second
 	client := server(t, g)
 	gone := func() bool {
 		deadline := time.Now().Add(5 * time.Second)
@@ -376,7 +376,28 @@ func TestService_Admit(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { end(shell) })
-		time.Sleep(time.Second) // Past a few looks: found, held.
+		found := func() bool {
+			tick := time.NewTicker(10 * time.Millisecond) // The gate's own tick: one look per pass.
+			defer tick.Stop()
+			for deadline := time.After(5 * time.Second); ; {
+				g.mu.Lock()
+				for w := range g.shared {
+					if w.taskID == task && w.pid == shell.Process.Pid {
+						g.mu.Unlock()
+						return true
+					}
+				}
+				g.mu.Unlock()
+				select {
+				case <-tick.C:
+				case <-deadline:
+					return false
+				}
+			}
+		}
+		if !found() {
+			t.Fatal("the admission did not find its command")
+		}
 		if !slices.Equal(g.Held(task), []string{Commands}) {
 			t.Fatalf("held %v while the command runs", g.Held(task))
 		}
@@ -390,6 +411,7 @@ func TestService_Admit(t *testing.T) {
 	}
 
 	// A command that ran too short, or never ran: given back once it is not found.
+	g.findBy = 200 * time.Millisecond
 	admitted(t, &machinev1.GateServiceAdmitRequest{TaskId: task, What: "true", AgentPid: int32(os.Getpid()), Match: "nosuchcommandrunsanywhere"})
 	if !gone() {
 		t.Error("an admission whose command is not found is still held")

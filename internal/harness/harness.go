@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -176,6 +177,13 @@ type Harness struct {
 	accountPolicy AccountPolicy            // nil: ByMode
 	accountMu     sync.Mutex               // guards accountLimits and quota
 	accountLimits map[accountKey]heldLimit // the usage limits that hold a sign-in
+	signedOut     map[accountKey]signedOut // the sign-ins set aside as signed out (signin.go), under accountMu
+	// signInsChanged tells the window that a sign-in was set aside or came back (WatchSignIns), under accountMu.
+	signInsChanged func()
+	authCheck      AuthCheck // asks whether a sign-in is signed in; the agent's status command when nil
+	// recheckMu lets one check again of the sign-ins signed out run at a time; rechecks counts those started (signin.go).
+	recheckMu sync.Mutex
+	rechecks  atomic.Uint64
 
 	// Each sign-in's usage limits, as the probe and the workers tell them (quota.go): guarded by accountMu.
 	quota quotas
@@ -316,6 +324,7 @@ type run struct {
 	fallback       string          // why the worker fell back to another provider, for its start event
 	failure        string          // the last error the current worker said: it never ends done
 	limit          *Limit          // the usage limit the current worker said it hit: it wins over failure
+	signedOut      bool            // the current worker's session said it failed to sign in (signin.go)
 	fresh          string          // the prompt a resumed worker starts on when its session cannot follow it to another sign-in
 	resumed        string          // the Claude Code session the current worker resumes (--resume); not found, sessionLost
 	refused        string          // the last call its permissions refused, as the worker said it (question.go)
@@ -1831,7 +1840,7 @@ func (h *Harness) start(r *run, provider Provider, spec Spec, text string) error
 		StartTime: nowPb,
 		Account:   name,
 	})
-	r.failure, r.limit = "", nil
+	r.failure, r.limit, r.signedOut = "", nil, false
 	r.answered, r.closingFailed = false, false
 	h.mu.Lock()
 	r.failing = false // A new worker of the run: it has said no error yet.
@@ -2164,6 +2173,9 @@ func (h *Harness) record(r *run, ev Event) {
 	}
 	if ev.Limit != nil {
 		r.limit = ev.Limit
+	}
+	if ev.SignedOut {
+		r.signedOut = true
 	}
 	if what, ok := strings.CutPrefix(ev.Text, permissionDenied); ok && ev.Kind == planv1.TaskEventKind_TASK_EVENT_KIND_STATUS {
 		r.refused = what
@@ -2536,7 +2548,7 @@ func (h *Harness) end(r *run, res Result) {
 		if why == "" {
 			why = "model error"
 		}
-		res.Err, res.ExitCode, r.failure, r.limit = nil, 0, "", nil
+		res.Err, res.ExitCode, r.failure, r.limit, r.signedOut = nil, 0, "", nil, false
 		if !r.closingFailed {
 			r.closingFailed = true
 			logx.L().Info("closing call failed after final answer", "task", t.GetCode(), "why", why)
@@ -2577,6 +2589,9 @@ func (h *Harness) end(r *run, res Result) {
 	if t.GetStatus() == planv1.TaskStatus_TASK_STATUS_FAILED {
 		h.limited(r, t)
 		h.networkCut(r, t, streamIdleEnd)
+	}
+	if t.GetStatus() == planv1.TaskStatus_TASK_STATUS_FAILED {
+		h.workerSignedOut(r, t)
 	}
 	if t.GetStatus() == planv1.TaskStatus_TASK_STATUS_FAILED {
 		h.sessionLost(r, t)
@@ -2629,6 +2644,9 @@ func (h *Harness) end(r *run, res Result) {
 		text = "resuming: " + t.GetWaitReason() + " (" + why + "); Djinn resumes it once the network is back"
 	case t.GetStatus() == planv1.TaskStatus_TASK_STATUS_RESUMING && t.GetResumeAfter() != nil:
 		text = "waiting for the limit: " + t.GetWaitReason() + " (" + why + "); Djinn resumes it then"
+	case t.GetStatus() == planv1.TaskStatus_TASK_STATUS_RESUMING && strings.Contains(t.GetWaitReason(), whySignedOut) &&
+		!strings.Contains(t.GetWaitReason(), whyAccountMoved):
+		text = "waiting: " + t.GetWaitReason() + " (" + why + "); Djinn resumes it once a sign-in is free"
 	case t.GetStatus() == planv1.TaskStatus_TASK_STATUS_RESUMING &&
 		(strings.Contains(t.GetWaitReason(), whyAccountMoved) || strings.HasPrefix(t.GetWaitReason(), whySessionLost)):
 		text = "resuming: " + t.GetWaitReason() + " (" + why + "); Djinn resumes it now"
@@ -2932,11 +2950,17 @@ func putEvents(ctx context.Context, tx *store.Tx, events ...*planv1.TaskEvent) e
 	return nil
 }
 
+// clip cuts s to maxText bytes on a character's start: a cut inside a character would leave bytes that are not UTF-8,
+// and the store refuses the event that holds them (PR #67).
 func clip(s string) string {
 	if len(s) <= maxText {
 		return s
 	}
-	return s[:maxText] + fmt.Sprintf("… (%d bytes cut)", len(s)-maxText)
+	n := maxText
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + fmt.Sprintf("… (%d bytes cut)", len(s)-n)
 }
 
 // sum adds what a run's session spent to the baseline before that session, clamping at zero when a forked session

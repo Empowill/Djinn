@@ -98,6 +98,28 @@ More on the rules, the quota probe and the sessions that follow a task: [the Dji
 - **Forget** an account with the cross on its line: Djinn no longer names it, and its folder, with the login in it,
   stays as it is.
 
+## A signed-out account
+
+- **Djinn sets it aside.** When a session's sign-in fails (a token expired or revoked, a folder signed out), Djinn
+  first asks Claude Code whether the account is still signed in, as the Agents panel does. Only a clear no sets it
+  aside: a passing failure on an account still signed in stays an ordinary failure. With two sign-ins or more, the
+  quota probe finds it too, every 5 minutes, before any task fails there; a paused account is not set aside.
+- **The work goes on elsewhere.** An account set aside is held like a limit with no reset: no worker and no batch of the
+  Djinn starts there, not even past the limits. The task it stopped moves at once to another sign-in free, spending no
+  retry, and the Djinn's batch goes on on the next sign-in in the order. With none free, they wait, without trying
+  again, until an account comes back or the first limit holding another one resets. A Djinn pinned on that account
+  waits too, and says why beside Lead.
+- **The window tells you.** A red line in the attention bar names the account, with the command that signs it in again,
+  a Copy button and Check again; the account's line in the Agents panel reads To sign in again since the hour it
+  failed, with the hour of the last check. The line shows even when another account took over.
+- **It comes back by itself.** Run the command in a terminal. Djinn checks the account again every 5 minutes, without a
+  model turn, and puts it back in the rotation once it is signed in: the line goes, and the tasks and the Djinn's
+  events that waited start again. Check again, in the bar or in the panel, checks it at once; asked several times
+  at once, it checks once. A worker cannot ask for it.
+- **Djinn forgets it at a restart.** The account set aside is never written down: after a restart, the probe or the
+  first session that fails there finds it again, so a Djinn never stays stuck on an account signed in meanwhile.
+- From the command line: djinn lead accounts says signed out since, the last check and the command.
+
 ## Common errors
 
 | What you see | Why | What to do |
@@ -108,6 +130,7 @@ More on the rules, the quota probe and the sessions that follow a task: [the Dji
 | The line still reads Not signed in | The sign-in did not end: the browser page was left, or the panel closed, which hangs up the command | Click Sign in again and finish on the browser page |
 | Both sign-ins show the same week | The account signed in to the first subscription | Forget the account, add one with another name, and check the browser page shows the second subscription before you accept |
 | Quota not read yet | Djinn has not read it since the account was added | Wait a minute: the panel reads it again every minute while it is open |
+| A red line says an account is signed out | A session or the quota probe found it signed out, and Claude Code confirmed it: Djinn set it aside | Run the command on the line in a terminal; Djinn puts it back within 5 minutes, or at once with Check again |
 | Quota could not be read | The probe failed: the account is signed out, or Claude Code did not answer; the hover says which | Sign in again if it is signed out |
 | A Claude Code account on an API key reads Quota could not be read | Djinn did not tell it from a signed-out account or a subscription: an older Claude Code, or a key set in a way it does not name | Turn on its Unlimited switch: it goes after the others in the dynamic mode |
 | An account goes first though another one's week ends sooner | The mode is Manual order, or the other one is unlimited, paused, limited or past 95 % | Switch to Dynamic, or check the other line |

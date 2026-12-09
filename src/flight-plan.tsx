@@ -96,6 +96,7 @@ export function FlightPlan({
   const leadStartError = useData((s) => s.leadStartError);
   const leadPrompt = useData((s) => s.leadPrompt);
   const leadDrive = useData((s) => s.leadDrive);
+  const signedOut = useData((s) => s.signedOut);
   const allWishes = useData((s) => s.wishes);
   const projectById = useMemo(
     () => new Map(projects.map((p) => [p.id, p])),
@@ -192,6 +193,7 @@ export function FlightPlan({
           limit: leadDrive.limit,
           accounts: leadDrive.accounts,
         },
+        signedOut,
       ),
     [
       plan.questions,
@@ -202,6 +204,7 @@ export function FlightPlan({
       leadPrompt,
       ifrits,
       leadDrive,
+      signedOut,
     ],
   );
   const [view, setView] = useState<View>("main");
