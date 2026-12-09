@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -20,7 +21,8 @@ import (
 // TestDiffNotUTF8 shows the diff of a task that commits a file in Latin-1, and leaves another one not committed: git
 // prints their bytes as they are, which protobuf refuses in a string. The diff does not go through the store, which
 // repairs what it writes (W1624): the answer is sent as is, so a byte that is not UTF-8 failed the whole call (W1631).
-// Each broken byte reads U+FFFD instead, and the rest of the line its own text.
+// Each broken byte of a line reads U+FFFD instead, and the rest of the line its own text. A name keeps its bytes, escaped:
+// the file it lists opens, and never another one whose name in UTF-8 reads like its repair (PR #67).
 func TestDiffNotUTF8(t *testing.T) {
 	testx.Portable(t)
 	t.Parallel()
@@ -54,12 +56,16 @@ func TestDiffNotUTF8(t *testing.T) {
 	names := runtime.GOOS == "linux"
 	if names {
 		write(wt, "r\xe9sum\xe9.txt", "summary\n")
+		write(wt, "r\uFFFDsum\uFFFD.txt", "look-alike\n")
 	}
 	run(wt, "add", ".")
 	run(wt, "commit", "--quiet", "-m", "Latin-1 notes")
 	// Not committed: a tracked file changed to Latin-1, and an untracked one.
 	write(wt, "README.md", "readme \xe0 jour\n")
 	write(wt, "draft.md", "draft \xe9t\xe9\n")
+	if names {
+		write(wt, "scratch \xe9.md", "untracked\n")
+	}
 	if b := plan.CheckedOutBranch(ctx, repo); b != baseBranch {
 		t.Fatalf("repo on %q, want %q", b, baseBranch)
 	}
@@ -115,10 +121,22 @@ func TestDiffNotUTF8(t *testing.T) {
 	}
 	want := []string{"notes.md"}
 	if names {
-		want = append(want, "r\uFFFDsum\uFFFD.txt")
+		want = append(want, "r\uFFFDE9sum\uFFFDE9.txt", "r\uFFFD\uFFFDsum\uFFFD\uFFFD.txt")
 	}
 	if !slices.Equal(committed, want) {
 		t.Errorf("committed files = %q, want %q", committed, want)
+	}
+	if names {
+		// Each listed name opens its own file.
+		for name, text := range map[string]string{want[1]: "summary", want[2]: "look-alike"} {
+			d := diff(name, false).GetFile()
+			if got := added(d); !slices.Equal(got, []string{text}) {
+				t.Errorf("%q added lines = %q, want %q", name, got, []string{text})
+			}
+			if d.GetPath() != name {
+				t.Errorf("%q diff path = %q", name, d.GetPath())
+			}
+		}
 	}
 	notes := diff("notes.md", false).GetFile()
 	if got, want := added(notes), []string{"# caf\uFFFD cr\uFFFDme", "second line"}; !slices.Equal(got, want) {
@@ -132,13 +150,46 @@ func TestDiffNotUTF8(t *testing.T) {
 	for _, f := range diff("", true).GetFiles() {
 		paths = append(paths, f.GetPath())
 	}
-	if want := []string{"README.md", "draft.md"}; !slices.Equal(paths, want) {
+	want = []string{"README.md", "draft.md"}
+	if names {
+		want = append(want, "scratch \uFFFDE9.md")
+	}
+	slices.Sort(want)
+	if !slices.Equal(paths, want) {
 		t.Errorf("uncommitted files = %q, want %q", paths, want)
+	}
+	if names {
+		if got := added(diff("scratch \uFFFDE9.md", true).GetFile()); !slices.Equal(got, []string{"untracked"}) {
+			t.Errorf("untracked Latin-1 name added lines = %q, want [untracked]", got)
+		}
 	}
 	if got, want := added(diff("README.md", true).GetFile()), []string{"readme \uFFFD jour"}; !slices.Equal(got, want) {
 		t.Errorf("README.md added lines = %q, want %q", got, want)
 	}
 	if got, want := added(diff("draft.md", true).GetFile()), []string{"draft \uFFFDt\uFFFD"}; !slices.Equal(got, want) {
 		t.Errorf("draft.md added lines = %q, want %q", got, want)
+	}
+}
+
+// TestPathName escapes a name that is not UTF-8 so that it comes back whole, and no two names share an escaped form.
+func TestPathName(t *testing.T) {
+	t.Parallel()
+	names := []string{"", "a/b.go", "caf\xe9", "caf\uFFFD", "caf\uFFFDE9", "\xff\xfe", "\uFFFD\uFFFD", "a\xe2\x82", "x\uFFFDzz"}
+	seen := map[string]string{}
+	for _, raw := range names {
+		name := pathName(raw)
+		if !utf8.ValidString(name) {
+			t.Errorf("pathName(%q) = %q, not UTF-8", raw, name)
+		}
+		if back := rawPath(name); back != raw {
+			t.Errorf("rawPath(pathName(%q)) = %q", raw, back)
+		}
+		if other, ok := seen[name]; ok {
+			t.Errorf("pathName(%q) = pathName(%q) = %q", raw, other, name)
+		}
+		seen[name] = raw
+	}
+	if got := pathName("a/b.go"); got != "a/b.go" {
+		t.Errorf("pathName of a name in UTF-8 = %q", got)
 	}
 }

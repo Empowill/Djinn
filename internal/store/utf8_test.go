@@ -60,6 +60,13 @@ func TestRepairUTF8(t *testing.T) {
 	if want := []string{"plan.v1.WishPush.forgotten"}; !slices.Equal(fields, want) {
 		t.Errorf("repaired %q, want %q", fields, want)
 	}
+	// Keys that repair to one, or to a key held already: no value is lost, a valid key keeps its name.
+	r := "\uFFFD"
+	m = &planv1.WishPush{Forgotten: map[string]string{"\xff": "one", "\xfe": "two", r: "\xfd"}}
+	repairUTF8(m.ProtoReflect())
+	if want := map[string]string{r: r, r + " (2)": "two", r + " (3)": "one"}; !maps.Equal(m.GetForgotten(), want) {
+		t.Errorf("forgotten = %q, want %q", m.GetForgotten(), want)
+	}
 	valid := &planv1.Question{Text: "caf\xc3\xa9", Options: []string{"a"}, Rounds: []*planv1.Round{{Note: "b"}}}
 	before := proto.CloneOf(valid)
 	if fields := repairUTF8(valid.ProtoReflect()); len(fields) != 0 || !proto.Equal(valid, before) {

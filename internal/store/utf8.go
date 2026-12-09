@@ -1,6 +1,8 @@
 package store
 
 import (
+	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -77,13 +79,15 @@ func repairMap(fd protoreflect.FieldDescriptor, mp protoreflect.Map, repaired *[
 		old protoreflect.MapKey
 		key protoreflect.MapKey
 		val protoreflect.Value
+		// renamed is a key repaired.
+		renamed bool
 	}
 	var changed []entry
 	mp.Range(func(k protoreflect.MapKey, v protoreflect.Value) bool {
 		e, fixed := entry{old: k, key: k, val: v}, false
 		if fd.MapKey().Kind() == protoreflect.StringKind {
 			if s, ok := validString(k.String()); !ok {
-				e.key, fixed = protoreflect.ValueOfString(s).MapKey(), true
+				e.key, e.renamed, fixed = protoreflect.ValueOfString(s).MapKey(), true, true
 			}
 		}
 		switch {
@@ -99,8 +103,27 @@ func repairMap(fd protoreflect.FieldDescriptor, mp protoreflect.Map, repaired *[
 		}
 		return true
 	})
+	// Two broken keys may repair to one, or to a key the map holds already: no value is lost for it. A key that was valid
+	// keeps its name, set first; a repaired key taken already gets a number after it, in the order of the broken bytes.
+	slices.SortFunc(changed, func(a, b entry) int {
+		if a.renamed != b.renamed {
+			if !a.renamed {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.old.String(), b.old.String())
+	})
 	for _, e := range changed {
 		mp.Clear(e.old)
+	}
+	for _, e := range changed {
+		if e.renamed {
+			base := e.key.String()
+			for n := 2; mp.Has(e.key); n++ {
+				e.key = protoreflect.ValueOfString(base + " (" + strconv.Itoa(n) + ")").MapKey()
+			}
+		}
 		mp.Set(e.key, e.val)
 	}
 	return len(changed) > 0
