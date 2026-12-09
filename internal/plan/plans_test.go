@@ -178,12 +178,19 @@ func TestAskMoveOptions(t *testing.T) {
 	}); err != nil {
 		t.Errorf("a move's plan for yes goes under Done: %v", err)
 	}
-	for choice, want := range map[planv1.Choice]planv1.Choice{
-		planv1.Choice_CHOICE_YES: planv1.Choice_CHOICE_A, planv1.Choice_CHOICE_NO: planv1.Choice_CHOICE_B,
+	for _, tc := range []struct {
+		name         string
+		choice, want planv1.Choice
+	}{
+		{"yes answers Done", planv1.Choice_CHOICE_YES, planv1.Choice_CHOICE_A},
+		{"no answers Not yet", planv1.Choice_CHOICE_NO, planv1.Choice_CHOICE_B},
 	} {
-		if got, err := resolve(move, choice); err != nil || got != want {
-			t.Errorf("answer %v to a move: %v, %v; want %v", choice, got, err, want)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got, err := resolve(move, tc.choice); err != nil || got != tc.want {
+				t.Errorf("answer %v to a move: %v, %v; want %v", tc.choice, got, err, tc.want)
+			}
+		})
 	}
 	// The move's own options stay as asked.
 	own, err := c.askPlans(t, &planv1.QuestionServiceAskRequest{WishId: wishID, Move: true, Options: []string{"Pushed", "Later"}})
