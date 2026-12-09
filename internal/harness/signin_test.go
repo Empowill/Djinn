@@ -337,3 +337,88 @@ func TestRecheckSignIns(t *testing.T) {
 		}
 	})
 }
+
+// TestProbeSignsOut: the usage probe finds a sign-in signed out before any worker fails there (PR #56): its agent
+// confirms it, and Djinn sets it aside (signOut tells the window). While set aside, the probe asks it no more, its
+// check again does; once signed in again, the probe reads it again. A paused sign-in found signed out is not set
+// aside: it starts no worker anyway, and its line would ask a sign-in the developer does not use.
+func TestProbeSignsOut(t *testing.T) {
+	testx.Portable(t)
+	t.Parallel()
+	home := t.TempDir()
+	dir := t.TempDir()
+	work, idle, perso := filepath.Join(dir, ".claude-work"), filepath.Join(dir, ".claude-idle"), filepath.Join(dir, ".claude-perso")
+	signIns(t, home, &uiv1.Settings{
+		Accounts: []*planv1.Account{
+			{Name: "work", Provider: planv1.Provider_PROVIDER_CLAUDE, ConfigDirectory: work},
+			{Name: "idle", Provider: planv1.Provider_PROVIDER_CLAUDE, ConfigDirectory: idle, Paused: true},
+			{Name: "perso", Provider: planv1.Provider_PROVIDER_CLAUDE, ConfigDirectory: perso},
+		},
+		PausedSignIns: []planv1.Provider{planv1.Provider_PROVIDER_CLAUDE},
+	})
+	start := time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC)
+	week := Quota{SevenDay: &UsageWindow{Used: .3, ResetsAt: start.Add(3 * 24 * time.Hour)}}
+	probe := &usageProbe{signInProbe: &signInProbe{}, asked: map[string]int{},
+		quotas: map[string]Quota{"": week, perso: week},
+		errs:   map[string]error{work: errProbeSignedOut, idle: errProbeSignedOut}}
+	auth := &authProbe{out: map[string]bool{work: true, idle: true}}
+	providers := testProviders()
+	providers[planv1.Provider_PROVIDER_CLAUDE] = probe
+	clock := &fakeClock{at: start}
+	e := upWith(t, home, providers, WithClock(clock.now), WithAuthCheck(auth.check))
+	asked := func(dir string) int {
+		probe.mu.Lock()
+		defer probe.mu.Unlock()
+		return probe.asked[dir]
+	}
+	usageOf := func(name string) *planv1.AccountUsage {
+		for _, u := range e.h.Usage() {
+			if u.GetAccount() == name {
+				return u
+			}
+		}
+		return nil
+	}
+
+	// The probe at Djinn's start: its own sign-in, work, idle, then perso, in the order.
+	deadline := time.Now().Add(10 * time.Second)
+	for usageOf("perso").GetReadTime() == nil {
+		if time.Now().After(deadline) {
+			t.Fatalf("perso never read: %v", e.h.Usage())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !e.h.isSignedOut(planv1.Provider_PROVIDER_CLAUDE, "work") {
+		t.Fatal("work found signed out by the probe, not set aside")
+	}
+	if e.h.isSignedOut(planv1.Provider_PROVIDER_CLAUDE, "idle") {
+		t.Error("idle is paused: set aside all the same, with a line in the window")
+	}
+	if u := usageOf("work"); u.GetSignedOutTime() == nil || u.GetLoginCommand() == "" {
+		t.Errorf("work's usage %v: want signed out, with its login command", u)
+	}
+	if n := auth.checks(); n != 1 {
+		t.Errorf("%d checks of the sign-ins, want 1: work's, to confirm what the probe said", n)
+	}
+
+	clock.set(start.Add(quotaEvery))
+	e.h.probeQuotas(t.Context())
+	if asked(work) != 1 || asked(perso) != 2 {
+		t.Errorf("work asked %d times, perso %d, 5 minutes after: want 1 and 2, work set aside", asked(work), asked(perso))
+	}
+
+	auth.set(work, false)
+	probe.mu.Lock()
+	delete(probe.errs, work)
+	probe.quotas[work] = week
+	probe.mu.Unlock()
+	e.h.RecheckSignIns(t.Context())
+	if e.h.isSignedOut(planv1.Provider_PROVIDER_CLAUDE, "work") {
+		t.Fatal("work signed in again, still set aside")
+	}
+	clock.set(start.Add(2 * quotaEvery))
+	e.h.probeQuotas(t.Context())
+	if asked(work) != 2 || usageOf("work").GetReadTime() == nil {
+		t.Errorf("work asked %d times once back, read %v: want 2, read", asked(work), usageOf("work").GetReadTime())
+	}
+}

@@ -26,6 +26,7 @@ package harness
 import (
 	"cmp"
 	"context"
+	"errors"
 	"math"
 	"slices"
 	"sync"
@@ -87,7 +88,8 @@ type Quota struct {
 }
 
 // UsageProber is an agent that tells a sign-in's usage limits without a model turn. env is what the sign-in adds to
-// the agent's environment (plan.AccountEnv): nil for its own folder.
+// the agent's environment (plan.AccountEnv): nil for its own folder. A sign-in its agent says signed out fails with
+// errProbeSignedOut, which sets it aside (signin.go).
 type UsageProber interface {
 	Usage(ctx context.Context, env []string) (Quota, error)
 }
@@ -341,7 +343,11 @@ func (h *Harness) probeQuotas(ctx context.Context) {
 			h.accountMu.Lock()
 			q, known := h.quotaOf(k)
 			failed, tried := h.quota.failed[k]
+			_, held := h.signedOut[k]
 			h.accountMu.Unlock()
+			if held {
+				continue // Set aside as signed out: its check again asks whether it signed in (signin.go), not the probe.
+			}
 			last := q.Read
 			if tried && failed.at.After(last) {
 				last = failed.at
@@ -349,13 +355,18 @@ func (h *Harness) probeQuotas(ctx context.Context) {
 			if (known || tried) && h.now().Sub(last) < quotaEvery-quotaLook/2 {
 				continue
 			}
-			h.probe(ctx, prober, k, plan.AccountEnv(s.Account))
+			if errors.Is(h.probe(ctx, prober, k, plan.AccountEnv(s.Account)), errProbeSignedOut) && !s.Paused {
+				// Found signed out before a worker fails there: set aside now, with its line in the window. A paused
+				// sign-in starts no worker anyway: no line for it, until it is resumed and probed again.
+				h.signOut(ctx, provider, s.Name)
+			}
 		}
 	}
 }
 
-// probe reads the usage of sign-in k by prober, and keeps it; a failure is kept to be shown, and logged once.
-func (h *Harness) probe(ctx context.Context, prober UsageProber, k accountKey, env []string) {
+// probe reads the usage of sign-in k by prober, and keeps it; a failure is kept to be shown, logged once, and
+// returned.
+func (h *Harness) probe(ctx context.Context, prober UsageProber, k accountKey, env []string) error {
 	ctx, cancel := context.WithTimeout(ctx, usageTimeout)
 	defer cancel()
 	started := time.Now()
@@ -363,7 +374,7 @@ func (h *Harness) probe(ctx context.Context, prober UsageProber, k accountKey, e
 	took := time.Since(started).Round(time.Millisecond)
 	if err != nil {
 		if ctx.Err() != nil && h.ctx.Err() != nil {
-			return // Djinn stops.
+			return nil // Djinn stops.
 		}
 		h.accountMu.Lock()
 		if h.quota.failed == nil {
@@ -375,11 +386,12 @@ func (h *Harness) probe(ctx context.Context, prober UsageProber, k accountKey, e
 		if !said {
 			logx.L().Info("usage probe failed", "agent", short(k.provider), "account", k.name, "took", took, "err", err)
 		}
-		return
+		return err
 	}
 	q.Read, q.Source = h.now(), planv1.UsageSource_USAGE_SOURCE_PROBE
 	h.noteQuota(k.provider, k.name, q)
 	logx.L().Debug("usage probed", "agent", short(k.provider), "account", k.name, "took", took)
+	return nil
 }
 
 // Usage is what Djinn knows of each sign-in's usage limits, for LeadService.Accounts: every sign-in of an agent whose

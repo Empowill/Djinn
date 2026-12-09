@@ -1,9 +1,11 @@
 package harness
 
-// The sign-ins whose authentication fails (T129, W1370, decision Q794 B). A session that fails to sign in says so on
-// its stream: claude writes a synthetic assistant message with error authentication_failed, then a result is_error
-// (testdata/claude/auth-failed.jsonl, auth-no-credential.jsonl, recorded on claude 2.1.336). The words alone never set
-// a sign-in aside: Djinn first asks the agent whether the sign-in is signed in (claude auth status in its folder, as
+// The sign-ins whose authentication fails (T129, W1370, decision Q794 B). Djinn learns it by calling the sign-in, two
+// ways. A session that fails to sign in says so on its stream: claude writes a synthetic assistant message with error
+// authentication_failed, then a result is_error (testdata/claude/auth-failed.jsonl, auth-no-credential.jsonl, recorded
+// on claude 2.1.336). The usage probe, every 5 minutes with two sign-ins or more, finds it before any worker fails
+// there: get_usage tells no window, and claude auth status says signed out (errProbeSignedOut, PR #56); a paused
+// sign-in is left alone. The words alone never set a sign-in aside: Djinn first asks the agent whether the sign-in is signed in (claude auth status in its folder, as
 // the Agents panel does), and only a clear "signed out" counts. A passing failure on a sign-in still signed in is an
 // ordinary failure. Seen on a real token refused: claude empties the folder's token as it fails to refresh it, so its
 // status says signed out right after.
@@ -14,8 +16,15 @@ package harness
 // in the order, unless it is pinned: then its events wait. The window shows a line per sign-in signed out in its
 // attention bar, and its state in the Agents panel, with the command that signs it in again (V2). Djinn checks each
 // such sign-in again every signInRecheck, without a model turn, and puts it back in the rotation once it is signed in
-// (R2): the workers waiting for it start, and the lead's events with them. Held in memory: after a restart, the first
-// session that fails there sets it aside again.
+// (R2): the workers waiting for it start, and the lead's events with them; the probe skips it while it is set aside.
+//
+// Where it lives (PR #56): an observation of Djinn's, not the developer's configuration. planv1.Account is what the
+// developer set, kept in settings.json, and the agent's own sign-in has none; AccountUsage is what Djinn last saw of a
+// sign-in, its own included, beside its limits, never written down. So the state is AccountUsage.signed_out_time,
+// held in memory: a sign-in signed in again outside Djinn comes back at its next check, and a restart forgets it all,
+// the probe or the first session that fails there finding it again. Nothing stored can keep Djinn stuck on a sign-in
+// it believes signed out. LeadService.Get carries those AccountUsage alone (signed_out), for the attention bar that
+// every page shows.
 
 import (
 	"context"
