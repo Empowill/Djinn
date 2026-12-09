@@ -321,6 +321,8 @@ func TestLeadWatchFallbackLine(t *testing.T) {
 	t.Run("the watch does not come back", func(t *testing.T) {
 		t.Parallel()
 		w, s, leads := leadWatchFixture(t, planv1.Provider_PROVIDER_CLAUDE)
+		// A remind far above the grace so a busy runner does not type the fallback before the lead reads the event.
+		w.leadWatch().timing.remind = time.Second
 		notify(t, w, planv1.LeadEventKind_LEAD_EVENT_KIND_ANSWER, "Q1", "Djinn: Q1 answered yes.")
 		leadWatchOnce(t, s, &planv1.LeadServiceWatchRequest{}) // The lead read it, then crashed before its next watch.
 		start := time.Now()
