@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	machinev1 "github.com/empowill/djinn/gen/go/machine/v1"
+	"github.com/empowill/djinn/gen/go/machine/v1/machinev1connect"
 	planv1 "github.com/empowill/djinn/gen/go/plan/v1"
 	"github.com/empowill/djinn/gen/go/plan/v1/planv1connect"
 	"github.com/empowill/djinn/internal/plan"
@@ -132,6 +134,14 @@ func TestWorkerGuard(t *testing.T) {
 				return guarded[planv1.TaskServiceUpdateResponse](planv1connect.TaskServiceUpdateProcedure, c, &planv1.TaskServiceUpdateRequest{TaskId: "task-other"})
 			},
 			refused: "a worker can only update its own task",
+		},
+		{
+			name: "gate share passes to its service",
+			call: func(c *plan.WorkerCaller) (proto.Message, error) {
+				return guarded[machinev1.GateServiceShareResponse](machinev1connect.GateServiceShareProcedure, c,
+					&machinev1.GateServiceShareRequest{Name: "stack", Pid: 42})
+			},
+			want: &machinev1.GateServiceShareRequest{Name: "stack", Pid: 42},
 		},
 		{
 			name: "tilasm put own wish defaults",

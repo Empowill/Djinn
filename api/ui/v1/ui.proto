@@ -187,6 +187,10 @@ message Settings {
   // The workers' instructions on this machine, by kind of task (LeadService.Instructions, the Summoning Circle): the
   // default of every project, which a project's repository, then the developer's own file of it, win over.
   plan.v1.WorkerInstructions instructions = 19;
+  // A command that holds its gate alone, or the heavy turn, this many minutes is made shared: the next in line passes,
+  // the command runs on (piste D of L127). A lit ifrit is not bounded so. Unset or 0: 30. djinn up reads it as it
+  // starts.
+  optional uint32 gate_alone_limit_minutes = 20;
 }
 
 // SignInRef names a sign-in of an agent: its own (no account) or one of its accounts.

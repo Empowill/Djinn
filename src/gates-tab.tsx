@@ -695,6 +695,17 @@ function LiveGate({
                   onShow={onWorker}
                 />{" "}
                 {g.sharers[i].who}
+                {g.sharers[i].unverified && (
+                  <>
+                    {" "}
+                    <span
+                      className="gates-gate-note"
+                      title={t("gates.unverified_title")}
+                    >
+                      {t("gates.unverified")}
+                    </span>
+                  </>
+                )}
               </li>
             ))}
           </ol>

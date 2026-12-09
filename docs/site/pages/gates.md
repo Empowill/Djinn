@@ -75,6 +75,13 @@ asked for the gate, or a lit ifrit going out, takes it back. When a command hold
 the lead of its wish is told once, and its task's events say it: the lead sees whether it hangs. Nothing is taken
 back.
 
+**Alone 30 minutes at most.** A command that holds its gate alone, or the turn of the heavy commands, for 30 minutes is
+made shared: it runs on, its gate still held, but the next in line passes, a light one beside it, a heavy one or one
+that holds the gate alone as if it were not there, even once djinn gate share shared it. Its task's events say for how
+long it held alone, and its lead is told. It bounds a long bench or a dev server that keeps the whole machine waiting; a
+real long run, a test suite or an end-to-end run past 30 minutes, gets a neighbour too. A lit ifrit is not bounded so.
+Set gateAloneLimitMinutes in settings.json of Djinn's data folder to change it; Djinn reads it as it starts.
+
 A lit [ifrit](#ifrit) keeps its gates as long as it is lit: they go back when it goes out, at its out time at the
 latest, which each of your actions in Djinn pushes back, or when it ends. It goes before no one: the first wish first,
 then the first come. Those who wait read *held by ifrit W12: task run-back; released when you leave, at 15:42 at the
@@ -240,6 +247,22 @@ docker compose star up. No regular expression and no shell: nothing runs. 32 pat
   its memory, the turn of the heavy commands and Djinn's merges first hold all the same.
 - **The worker reads which gate.** The reason it waits names the gate, its project and its file: stack (dolmen,
   .agents/djinn.yaml) held by W81.
+- **Set it up alone, then share it.** A script that rebuilds the stack, then only reads it (a recette: build, seed,
+  then its tests) runs under djinn gate run stack and holds it alone; once the stack is ready, it calls djinn gate
+  share stack. The gate is not given back: it becomes shared and keeps its place. The commands that share it pass at
+  once, even past one that waits to hold it alone, which stays behind it until the script ends: another recette never
+  rebuilds the stack under the tests. A gate no project declares shares the same way: one that would hold it alone
+  waits for the shared hold too. Djinn finds the hold by the processes, on Windows too: djinn gate run's must run the
+  one that calls djinn gate share, as the system names it, not as the call claims; of two holds that run it, the
+  nearest. It exits 0 once the gate is shared, or when it was already; 1, saying why, when no hold of the gate alone
+  runs it: the gate held by another command, held shared from the start, or not held; 2 on a wrong name or task.
+- **Over TCP, the share is taken on its word.** The system names the calling process only over the Unix socket, which
+  djinn up serves with the window on Linux and macOS. Over TCP (always on Windows, with djinn up --browser, in a build
+  without the window) it does not: Djinn takes the process the call names, shares the gate all the same, and marks it.
+  The gate's sharer reads pid not verified in the Gates tab and in djinn gate list, djinn gate share says it, and
+  Djinn's log keeps a line of it. Neither way is a security boundary: a worker runs as the same user as the holder, and
+  can end it, which gives the gate back. The check stops a command from sharing a hold that is not its own by naming
+  another's process; the mark says where nothing checked it.
 - **A mistake costs one gate.** A gate that is not valid is left out on its own, and the project's view says which and
   why; the other gates and the containers apply. A field Djinn does not know is ignored and said. A pattern of one word
   is kept, and said: it takes every command of that program.

@@ -12,7 +12,7 @@ and it ends when you say it is granted.
 | Part | What it is | Where you see it |
 | --- | --- | --- |
 | Title and description | What you wished, and the few lines it opens with: what it is for, its scope, where it goes. | The top of the wish |
-| Projects | The folders its workers work in, and what they may do in each. | The Wish tab, under Rights |
+| Projects | The folders its workers work in, and what they may do in each. | The Wish tab, the Rights chip in its head |
 | Plan | Its [azimas](#azima) and [tasks](#task-and-worker), each after the tasks it needs. | The Tasks tab |
 | Questions | What the Djinn needs from you. | The Wish tab, and the bar of what waits for you |
 | Decisions | Every question answered, who answered it and the tasks it led to. | The Decisions tab |
@@ -87,8 +87,8 @@ Every window shows the same order, and a restart keeps it.
 
 ## A wish's page
 
-A wish opens on its **Wish** tab: what waits for you (**Your move**), the questions being investigated,
-and the **Rights** of its workers in each project. A click on the wish in the side panel
+A wish opens on its **Wish** tab: what waits for you (**Your move**) and the questions being investigated; its
+head says, beside **Models**, the **Rights** of its workers. A click on the wish in the side panel
 always brings this tab back, from any other tab or a tilasm open full size, its first question open with the focus.
 Beside it:
 
@@ -149,7 +149,7 @@ The Djinn reads every active wish when it starts, and acts on a wish when you as
 - **Pause** or **resume** it, **move** an active wish to another rank, or reorder the paused and granted ones.
 - **Add a project** to it: its tasks may then spawn there, and its work lands in the branch that project's checkout is
   on.
-- **Grant its workers a right** in one of its projects, as **Rights** does.
+- **Grant its workers a right** in one of its projects, as the **Rights** chip does.
 - **Switch its push strategy**, per wish or per azima.
 - **Grant** it, when you say it is done: granting is your word, never the Djinn's own.
 

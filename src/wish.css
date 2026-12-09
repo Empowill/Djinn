@@ -2212,3 +2212,33 @@ button.wish-models[aria-expanded="true"] {
 .azima-landing > code + span::before {
   content: "· ";
 }
+/* The wish's rights (wish-head.tsx WishRights): the right its projects share, or "mixed" in the waiting colour; its
+   popover, a row per project, the row "All projects" first. */
+button.wish-models.mixed b {
+  color: var(--st-waiting);
+}
+.wish-rights-picker {
+  width: max-content;
+  max-width: min(44rem, 90vw);
+  padding: 0.75rem;
+}
+.wish-rights-picker > p {
+  margin: 0 0 0.5rem;
+}
+.wish-rights-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.25rem 0;
+}
+.wish-rights-row strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wish-rights-row.all {
+  padding-bottom: 0.5rem;
+  margin-bottom: 0.25rem;
+  border-bottom: 1px solid var(--n-38);
+}

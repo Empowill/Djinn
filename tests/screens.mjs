@@ -106,6 +106,7 @@ export {
   glanceOf,
   forgeMark,
   failingTests,
+  mergeKey,
 } from "@/src/glance.tsx";
 export {
   attentionOf,
@@ -191,6 +192,7 @@ export {
   BranchPicker,
   WishDescription,
   WishModels,
+  WishRights,
   WishTitle,
   batchCost,
   leadTrouble,

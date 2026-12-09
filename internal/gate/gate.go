@@ -10,7 +10,8 @@
 // first (Q26), then the work of its first azima (Task.rank). A holder keeps its gate until it gives it back, its
 // connection ends, its process ends or the timeout it asked for passes: none is taken back for a request that goes
 // first, nor for holding long (G5 of L04); one held past 3 times its usual hold, or an hour unmeasured, is told to the
-// lead (Tasks.HoldsLong).
+// lead (Tasks.HoldsLong): past AloneLimit, a hold alone or heavy is made shared and light, the
+// holder running on, and the next in line passes (piste D of L127).
 // A lit ifrit's gate has no timeout: it is held until the ifrit goes out or ends, at its out time at the latest (T51),
 // and goes to no one first for it. A gate held outside a running worker takes a worker's slot.
 // A task never waits for itself (Q684): a request that would wait, through a holder or the waiters ahead of it, for a
@@ -26,6 +27,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +39,8 @@ import (
 	"github.com/empowill/djinn/internal/harness"
 	"github.com/empowill/djinn/internal/logx"
 	"github.com/empowill/djinn/internal/machine"
+	"github.com/empowill/djinn/internal/render"
+	"github.com/empowill/djinn/locales"
 )
 
 // Tasks is what the gates need from the tasks: to name a holder, to rank waiters by their wish and their azima, to know
@@ -52,6 +56,8 @@ type Tasks interface {
 	// investigation…; their commands pass an alone command that waits for a declared gate. Unknown: not in the map.
 	Prior(ctx context.Context, taskIDs []string) map[string]bool
 	Note(taskID string, ev harness.Event)
+	// Works tells whether the task's worker runs in a slot. The gates never call it with their lock held: the harness
+	// asks them what a task holds (Held) with its own lock held, which Works takes.
 	Works(taskID string) bool
 	// HoldsLong tells the lead of the task's wish that its holder holds a gate long, line saying which and how long:
 	// nothing is taken back. It must not call the gates back.
@@ -141,6 +147,12 @@ const (
 	DefaultHeavyCPU    = time.Minute
 )
 
+// DefaultAloneLimit is how long a holder keeps its gate alone, or the heavy turn, before it is made shared (AloneLimit,
+// piste D of L127, Q773 A): the next in line passes, the holder runs on. Twice the longest legitimate hold measured
+// (a push check's test suite, 8 to 13 minutes under load), a fraction of the worst case it bounds (W606's 2-hour bench
+// that held stack@dolmen and the heavy turn on 2/12).
+const DefaultAloneLimit = 30 * time.Minute
+
 // Gates grants the gates. Its zero value is not usable: New makes one.
 type Gates struct {
 	machine Machine                             // nil: never under pressure, its memory unknown
@@ -152,12 +164,14 @@ type Gates struct {
 	read    Read                                // nil: holders not measured
 	freed   func()                              // called when a gate is given or taken back (Freed)
 	heavy   machine.Cost                        // a command measured past either is heavy (Heavy)
+	alone   time.Duration                       // how long a gate is held alone, or the heavy turn, before it is shared (AloneLimit)
 	minLong time.Duration                       // MinLongHold; tests shorten it
 	noLong  time.Duration                       // UnmeasuredLong; tests shorten it
 	memWait time.Duration                       // MemoryWait; tests shorten it
 	granted func() time.Time                    // the time of a grant; nil: now (tests fix it)
 	track   func(pid int, taskID string) func() // told of a worker's command holding a gate (Track); nil: none
 	within  func(pid, ancestor int) bool        // whether ancestor runs pid, at any depth: machine.Within; tests fake it
+	lang    string                              // the language of the reasons a person reads (Share's refusals)
 
 	projectResolver func(taskID, dir string) string
 	declared        func(taskID, dir string) Declared // the gates a project declares (Declare); nil: none
@@ -179,12 +193,16 @@ type waiter struct {
 	admission               bool                              // an admission (Request.Shared): it goes by Commands, its process found (Find)
 	heavy                   bool                              // the command was measured heavy: it goes one at a time (Heavy)
 	exclusive               bool                              // held alone under a gate its project declares: it waits for those that share it too
+	opened                  time.Time                         // when djinn gate share made its hold alone shared, keeping its place (Share); zero: never; guarded by Gates.mu
+	demoted                 time.Time                         // when its hold alone, or its heavy turn, passed AloneLimit and was shared (demote); zero: never; guarded by Gates.mu
+	unverified              bool                              // shared on the pid its call named, which Djinn could not check (Share); guarded by Gates.mu
 	label                   string                            // how a reason names the declared gate it is for, "stack (dolmen, .agents/djinn.yaml)"; "" for another
 	find                    func(skip func(pid int) bool) int // finds the admitted command's process (Request.Find)
 	lost                    bool                              // no process of its command was found; guarded by Gates.mu
 	pid                     int                               // the holder's process; 0 when unknown
 	caller                  int                               // the process that asked (Request.Caller); 0 when unknown
 	under                   string                            // the hold of its own task it passed under, "W1: task run-back holds stack@dolmen"; "" for none; guarded by Gates.mu
+	underNote               string                            // what its task's events say of under, in Gates.lang; guarded by Gates.mu
 	refusal                 string                            // why it was refused rather than wait for its own task; guarded by Gates.mu
 	refused                 chan struct{}                     // closed when it is refused (RefusedError)
 	first                   bool                              // Djinn's request for a merge or a push: it goes before the others (Request.First)
@@ -206,6 +224,7 @@ type waiter struct {
 	unmeasured              bool                    // its command had no measured cost of its own when it asked
 	memory                  time.Time               // when it first waited for the memory; guarded by Gates.mu
 	forced                  string                  // why it was granted past MemoryWait, "" when it was not; guarded by Gates.mu
+	forcedNote              string                  // what its task's events say of forced, in Gates.lang; guarded by Gates.mu
 	back                    string                  // why Djinn took the gate back; guarded by Gates.mu
 	leaving                 bool                    // given or taken back, its task being told; guarded by Gates.mu
 	use                     *planv1.Resources
@@ -220,9 +239,9 @@ func New(m Machine, costs Costs, tasks Tasks) *Gates {
 	return &Gates{
 		machine: m, costs: costs, tasks: tasks, tick: time.Second, findBy: 3 * time.Second, held: map[string]*waiter{},
 		shared: map[*waiter]bool{}, minLong: MinLongHold, noLong: UnmeasuredLong, memWait: MemoryWait,
-		log:    &memoryLog{},
+		log: &memoryLog{}, alone: DefaultAloneLimit,
 		heavy:  machine.Cost{Peak: DefaultHeavyMemory, CPU: DefaultHeavyCPU},
-		within: machine.Within,
+		within: machine.Within, lang: render.SystemLanguage(),
 	}
 }
 
@@ -236,6 +255,16 @@ func (g *Gates) Heavy(memory uint64, cpu time.Duration) {
 	}
 	if cpu > 0 {
 		g.heavy.CPU = cpu
+	}
+}
+
+// AloneLimit sets how long a holder keeps its gate alone, or the heavy turn, before Djinn makes it shared; 0 keeps
+// DefaultAloneLimit. djinn up reads it in the window's settings.
+func (g *Gates) AloneLimit(d time.Duration) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if d > 0 {
+		g.alone = d
 	}
 }
 
@@ -339,7 +368,7 @@ type Hold struct {
 }
 
 // Give gives the gate back; calling it again, or once Djinn took it back, does nothing.
-func (h *Hold) Give() { h.once.Do(func() { h.g.give(h.w, "") }) }
+func (h *Hold) Give() { h.once.Do(func() { h.g.give(h.w, "", nil) }) }
 
 // Done is closed once the gate is no longer held: given back, or taken back (TakenBack says why).
 func (h *Hold) Done() <-chan struct{} { return h.w.done }
@@ -473,7 +502,7 @@ func (g *Gates) Take(ctx context.Context, r Request, waiting func(why string)) (
 	}
 	g.queue = append(g.queue, w)
 	g.mu.Unlock()
-	g.note(w, "asked")
+	g.note(w, locales.T(g.lang, "gate.note_asked", nil))
 
 	tick := time.NewTicker(g.tick)
 	defer tick.Stop()
@@ -483,25 +512,25 @@ func (g *Gates) Take(ctx context.Context, r Request, waiting func(why string)) (
 		select {
 		case <-w.granted:
 			g.mu.Lock()
-			forced, under := w.forced, w.under
+			forced, forcedNote, underNote := w.forced, w.forcedNote, w.underNote
 			g.mu.Unlock()
 			if forced != "" {
-				g.note(w, forced)
+				g.note(w, forcedNote)
 				if waiting != nil {
 					waiting(forced)
 				}
 			}
-			if under != "" {
-				g.note(w, "passes under its own task's hold, rather than wait for it: "+under)
+			if underNote != "" {
+				g.note(w, underNote)
 			}
-			g.note(w, "taken")
+			g.note(w, locales.T(g.lang, "gate.note_taken", nil))
 			go g.keep(context.WithoutCancel(ctx), w) // It follows the hold, not the call that asked for it.
 			return &Hold{g: g, w: w}, nil
 		case <-w.refused:
 			g.mu.Lock()
 			why := w.refusal
 			g.mu.Unlock()
-			g.note(w, "refused: "+why)
+			g.note(w, locales.T(g.lang, "gate.note_refused", map[string]string{"why": why}))
 			return nil, &RefusedError{Reason: why}
 		case <-w.changed:
 			g.mu.Lock()
@@ -509,7 +538,7 @@ func (g *Gates) Take(ctx context.Context, r Request, waiting func(why string)) (
 			g.mu.Unlock()
 			if why != said && why != "" {
 				said = why
-				g.note(w, "waiting: "+why)
+				g.note(w, locales.T(g.lang, "gate.note_waiting", map[string]string{"why": why}))
 				if waiting != nil {
 					waiting(why)
 				}
@@ -530,9 +559,10 @@ func (g *Gates) Take(ctx context.Context, r Request, waiting func(why string)) (
 	}
 }
 
-// give gives the gate back, or takes it back saying why, and grants it to the next waiter. Its task is told before
-// the gate frees: no waiter, whose own pass grants it, takes it before then.
-func (g *Gates) give(w *waiter, why string) {
+// give gives the gate back, or, with the key of why, takes it back saying why, and grants it to the next waiter. Its
+// task is told before the gate frees: no waiter, whose own pass grants it, takes it before then. Its task's events say
+// why in the developer's language, TakenBack in English.
+func (g *Gates) give(w *waiter, key string, params map[string]string) {
 	g.mu.Lock()
 	if !g.holds(w) || w.leaving {
 		g.mu.Unlock()
@@ -540,13 +570,16 @@ func (g *Gates) give(w *waiter, why string) {
 	}
 	w.leaving = true
 	g.mu.Unlock()
+	why := ""
 	switch {
-	case why != "":
-		g.note(w, "taken back: "+why)
+	case key != "":
+		why = locales.T(locales.Source, key, params)
+		g.note(w, locales.T(g.lang, "gate.note_taken_back", map[string]string{"why": locales.T(g.lang, key, params)}))
 	case w.lost:
-		g.note(w, "given back: its command ran too short to be found, or did not run")
+		g.note(w, locales.T(g.lang, "gate.note_given_back_lost", nil))
 	default:
-		g.note(w, "given back after "+time.Since(w.since).Round(time.Second).String())
+		g.note(w, locales.T(g.lang, "gate.note_given_back",
+			map[string]string{"held": time.Since(w.since).Round(time.Second).String()}))
 	}
 	outside := g.outside(w.taskID)
 	g.mu.Lock()
@@ -606,7 +639,7 @@ func (g *Gates) interval(w *waiter, outside bool) *machinev1.GateInterval {
 	if w.shared {
 		mode = machinev1.GateMode_GATE_MODE_SHARED
 	}
-	return &machinev1.GateInterval{
+	iv := &machinev1.GateInterval{
 		Gate: w.name, Command: w.what, Project: project, TaskId: w.taskID,
 		AskedTime: timestamppb.New(w.asked), GrantTime: timestamppb.New(w.since),
 		// What it waited for, each holder in turn with its own time, as djinn gate hook reads it: not the last reason as
@@ -614,6 +647,13 @@ func (g *Gates) interval(w *waiter, outside bool) *machinev1.GateInterval {
 		Mode: mode, Heavy: w.heavy, WaitCause: w.waitCause, WaitReason: w.waited(),
 		PeakMemoryBytes: w.use.GetPeakMemoryBytes(), Unmeasured: w.unmeasured, Outside: outside && (!w.shared || w.heavy),
 	}
+	if from := later(w.opened, w.demoted); !from.IsZero() {
+		// Shared by djinn gate share, or past AloneLimit: its time alone was kept then (Share, demote); this one starts
+		// there, with no wait.
+		iv.AskedTime, iv.GrantTime = timestamppb.New(from), timestamppb.New(from)
+		iv.WaitCause, iv.WaitReason = machinev1.GateWaitCause_GATE_WAIT_CAUSE_NONE, ""
+	}
+	return iv
 }
 
 // measured is the run of an admission given back as its command ended, as Djinn read it, to count in what the
@@ -642,7 +682,17 @@ func (g *Gates) keep(ctx context.Context, w *waiter) {
 	defer logx.Crash("gate keep", "gate", w.name, "task", w.taskID)
 	tick := time.NewTicker(g.tick)
 	defer tick.Stop()
-	var limit, long <-chan time.Time
+	var limit, long, alone <-chan time.Time
+	g.mu.Lock()
+	// Read under g.mu: djinn gate share may share the hold as soon as Take returns (Share, PR #74).
+	aloneFor, bounded := g.alone, !w.ifrit && (!w.shared || w.heavy)
+	g.mu.Unlock()
+	if bounded && aloneFor > 0 {
+		// A lit ifrit holds its gates alone until it goes out (T51): its out time bounds it, not this.
+		timer := time.NewTimer(time.Until(w.since.Add(aloneFor)))
+		defer timer.Stop()
+		alone = timer.C
+	}
 	if w.timed {
 		timer := time.NewTimer(time.Until(w.since.Add(w.timeout)))
 		defer timer.Stop()
@@ -662,23 +712,29 @@ func (g *Gates) keep(ctx context.Context, w *waiter) {
 		case <-w.done:
 			return
 		case <-limit:
-			g.give(w, "held past its timeout of "+w.timeout.String())
+			g.give(w, "gate.back_timeout", map[string]string{"timeout": w.timeout.String()})
 			return
 		case <-long:
 			g.holdsLong(w)
+		case <-alone:
+			g.demote(w, aloneFor)
 		case <-tick.C:
 			if w.pid != 0 && !alive(w.pid) {
 				if w.admission {
-					g.give(w, "") // Its command ended: an admission lasts that long.
+					g.give(w, "", nil) // Its command ended: an admission lasts that long.
 				} else {
-					g.give(w, fmt.Sprintf("its process %d ended", w.pid))
+					g.give(w, "gate.back_process_ended", map[string]string{"pid": strconv.Itoa(w.pid)})
 				}
 				return
 			}
 			if w.ifrit {
 				lit, out, why := g.tasks.Ifrit(ctx, w.taskID)
 				if !lit {
-					g.give(w, "its ifrit "+cmp.Or(why, "ended"))
+					if why == "" || why == "ended" {
+						g.give(w, "gate.back_ifrit_ended", nil)
+					} else {
+						g.give(w, "gate.back_ifrit", map[string]string{"why": why}) // The harness's why, in English.
+					}
 					return
 				}
 				g.mu.Lock()
@@ -707,15 +763,72 @@ func (g *Gates) readEvery(w *waiter) time.Duration {
 	return g.every
 }
 
+// demote makes the hold w, alone or heavy past limit, shared and light (piste D of L127, Q773 A): the next in line
+// passes, as for a hold djinn gate share opened, but one that waits to hold the gate alone no longer waits for it
+// (sharer). Nothing is taken back and the holder runs on: its process is not touched. Its task's events, its lead and
+// the log say who passed the limit and by how much.
+func (g *Gates) demote(w *waiter, limit time.Duration) {
+	outside := g.outside(w.taskID) // Read without g.mu, as give and Share do.
+	g.mu.Lock()
+	if !g.holds(w) || w.leaving || w.shared && !w.heavy {
+		g.mu.Unlock()
+		return // Given back, or shared by djinn gate share, meanwhile.
+	}
+	// Its time alone, or heavy, is kept now, as a hold given back; the rest, shared and light, once it is (interval).
+	before := g.interval(w, outside)
+	now := time.Now()
+	before.ReleaseTime = timestamppb.New(now)
+	if g.held[w.name] == w {
+		delete(g.held, w.name)
+	}
+	heavy := w.heavy
+	w.shared, w.exclusive, w.heavy, w.demoted = true, false, false, now
+	g.shared[w] = true
+	held := rounded(now.Sub(w.since))
+	g.mu.Unlock()
+	lctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	g.log.Add(lctx, before)
+	cancel()
+	what := "held alone"
+	if heavy {
+		what = "held alone as a heavy command"
+	}
+	over := rounded(max(held-limit, 0))
+	// In English: the keys of the gates' notes live in locales/, which W1766 rewrites meanwhile.
+	g.note(w, fmt.Sprintf("%s for %s, %s past the limit of %s: now shared, the next in line passes; the command runs on",
+		what, held, over, limit))
+	logx.L().Warn("a gate held alone past its limit is now shared", "gate", w.name, "holder", w.who, "task", w.taskID,
+		"held", held, "limit", limit, "over", over, "heavy", heavy)
+	if w.taskID != "" && g.tasks != nil {
+		g.tasks.HoldsLong(w.taskID, fmt.Sprintf("Djinn: %s %s gate %s for %s, past the limit of %s: the gate is now "+
+			"shared, the next in line passes; the command runs on.", w.who, what, w.name, held, limit))
+	}
+	g.pass(context.Background())
+	if g.freed != nil {
+		g.freed()
+	}
+}
+
+// later is the later of a and b.
+func later(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
 // holdsLong tells w's task, and its lead, that w holds its gate long; a holder outside any task is logged. Nothing is
 // taken back.
 func (g *Gates) holdsLong(w *waiter) {
 	held := rounded(time.Since(w.since))
 	usual := "its command never measured"
+	note := locales.T(g.lang, "gate.note_held_long_unmeasured", map[string]string{"held": held.String()})
 	if w.usual > 0 {
 		usual = fmt.Sprintf("past %d times its usual hold of %s", LongTimes, rounded(w.usual))
+		note = locales.T(g.lang, "gate.note_held_long",
+			map[string]string{"held": held.String(), "times": strconv.Itoa(LongTimes), "usual": rounded(w.usual).String()})
 	}
-	g.note(w, fmt.Sprintf("held for %s, %s: nothing is taken back", held, usual))
+	g.note(w, note)
 	if w.taskID == "" || g.tasks == nil {
 		logx.L().Warn("a gate held long", "gate", w.name, "holder", w.who, "held", held)
 		return
@@ -771,7 +884,7 @@ func (g *Gates) found(w *waiter) bool {
 			g.mu.Lock()
 			w.lost = true
 			g.mu.Unlock()
-			g.give(w, "")
+			g.give(w, "", nil)
 			return false
 		}
 		select {
@@ -957,13 +1070,24 @@ func (g *Gates) pass(ctx context.Context) {
 			h = nil
 		}
 		var sharer, ahead *waiter
-		if h == nil && w.exclusive {
+		switch {
+		case h == nil && w.exclusive:
 			sharer = g.sharer(w)
+		case h == nil && !w.shared && w.name != Commands:
+			// A gate no project declares, held alone then shared by djinn gate share: one that would hold it alone
+			// still waits for that hold, as under a declared gate, not for the light commands that share it (PR #57).
+			if o := g.opened(w.name); o != nil && (w.taskID == "" || o.taskID != w.taskID) {
+				sharer = o
+			}
 		}
 		if a := aloneNext[w.name]; h == nil && a != nil && a != w && (at[a] < at[w] || a.seq < w.seq) && (!prior(w) || prior(a)) {
 			ahead = a
 		}
 		heavy := g.heavyHolder(w)
+		if ahead != nil && w.shared && g.opened(w.name) != nil {
+			// Shared by djinn gate share: the one alone waits for that hold all the same, and those that share it pass.
+			ahead = nil
+		}
 		switch {
 		case h != nil:
 			blocker[w] = h
@@ -1125,7 +1249,9 @@ func (g *Gates) room(w *waiter, heavy bool, snap machine.Snapshot, policy machin
 	if time.Since(w.memory) < g.memWait {
 		return why
 	}
-	w.forced = fmt.Sprintf("admitted after %s waiting for memory, the most a command waits for it: %s", g.memWait, why)
+	params := map[string]string{"wait": g.memWait.String(), "why": why}
+	w.forced = locales.T(locales.Source, "gate.note_admitted_memory", params)
+	w.forcedNote = locales.T(g.lang, "gate.note_admitted_memory", params)
 	return ""
 }
 
@@ -1174,6 +1300,7 @@ func (g *Gates) selfWaits(queue []*waiter, blocker map[*waiter]*waiter,
 			}
 			w.shared, w.exclusive, w.heavy = true, false, heavy
 			w.under = own.who + " holds " + own.name
+			w.underNote = locales.T(g.lang, "gate.note_under", map[string]string{"holder": own.who, "name": own.name})
 			g.grant(w)
 		case g.within != nil && g.within(w.caller, own.pid):
 			if n, wait := machineWait(w, w.heavy); wait {
@@ -1181,6 +1308,7 @@ func (g *Gates) selfWaits(queue []*waiter, blocker map[*waiter]*waiter,
 				continue
 			}
 			w.under = own.who + " holds " + own.name + " and runs this request"
+			w.underNote = locales.T(g.lang, "gate.note_under_runs", map[string]string{"holder": own.who, "name": own.name})
 			g.grant(w)
 		default:
 			w.refusal = refusal(w, own, between)
@@ -1281,17 +1409,146 @@ func granted(a, b *waiter) bool {
 	return a.since.Before(b.since) || a.since.Equal(b.since) && a.seq < b.seq
 }
 
-// sharer is the first granted of those that share the declared gate w waits to hold alone, leaving out w's own task's:
+// sharer is the first granted of those that share the declared gate w waits to hold alone, leaving out w's own task's
+// and the holds shared past AloneLimit (demote), which would keep it waiting as long as they held it alone:
 // one of its commands may run the other (a beside command whose script runs djinn gate run with the gate), and would
 // wait for itself. nil when none does. The caller holds g.mu.
 func (g *Gates) sharer(w *waiter) *waiter {
 	var found *waiter
 	for h := range g.shared {
-		if h.name == w.name && (w.taskID == "" || h.taskID != w.taskID) && (found == nil || granted(h, found)) {
+		if h.name == w.name && h.demoted.IsZero() && (w.taskID == "" || h.taskID != w.taskID) &&
+			(found == nil || granted(h, found)) {
 			found = h
 		}
 	}
 	return found
+}
+
+// opened is the hold of the gate name that djinn gate share made shared (Share), and not demoted since: past AloneLimit
+// it no longer keeps one that would hold the gate alone waiting (demote, PR #74); nil when none. The caller holds g.mu.
+func (g *Gates) opened(name string) *waiter {
+	for h := range g.shared {
+		if h.name == name && !h.opened.IsZero() && h.demoted.IsZero() {
+			return h
+		}
+	}
+	return nil
+}
+
+// Share makes the hold of the gate name that the process pid runs under, held by pid itself or one of its ancestors,
+// shared without giving it back: djinn gate share, called by a script that djinn gate run holds the gate alone for once
+// it has set up what the gate guards (L126, Q788 B). The commands that share the gate pass at once, even past one that
+// waits to hold it alone, which stays behind it until it is given back: the hold keeps its place, where giving it back
+// and asking it again shared would let that one pass first. name is the gate as djinn gate run was given it, stack for
+// stack@dolmen; taskID, when not empty, the task the hold must be of. Of several holds of the gate that run pid, stack
+// of two projects one run by the other, the nearest ancestor's is the one: the hold of the command djinn gate share runs
+// in. unverified says pid is the one the call named, which the caller could not check (a call over TCP): the hold is
+// shared all the same, and marked (Sharer.Unverified) and logged. It returns the hold's full name and who holds it, and
+// already when an earlier call shared it. A *RefusedError says why when no hold of the gate alone runs pid.
+func (g *Gates) Share(ctx context.Context, taskID, name string, pid int, unverified bool) (full, who string, already bool, err error) {
+	name = Name(name)
+	for {
+		g.mu.Lock()
+		own, other := g.sharing(taskID, name, pid)
+		switch {
+		case own != nil && own.shared && !own.opened.IsZero():
+			full, who = own.name, own.who
+			g.mu.Unlock()
+			return full, who, true, nil
+		case own != nil && own.shared:
+			why := locales.T(g.lang, "gate.share_shared", map[string]string{"gate": own.name, "holder": own.who})
+			g.mu.Unlock()
+			return "", "", false, &RefusedError{Reason: why}
+		case own == nil:
+			params := map[string]string{"gate": name, "pid": strconv.Itoa(pid), "name": name}
+			key := "gate.share_none"
+			if other != nil {
+				key, params["gate"], params["holder"] = "gate.share_other", other.name, other.who
+			}
+			why := locales.T(g.lang, key, params)
+			g.mu.Unlock()
+			return "", "", false, &RefusedError{Reason: why}
+		}
+		g.mu.Unlock()
+		// Whether its task runs is read without g.mu, as give does: the tasks' lock is taken before g.mu where the
+		// scheduler asks what a task holds (Held), and taking it under g.mu would freeze both.
+		outside := g.outside(own.taskID)
+		g.mu.Lock()
+		if g.held[own.name] != own || own.leaving {
+			g.mu.Unlock()
+			continue // Given back, or shared by another call, meanwhile: look again.
+		}
+		// Its time alone is kept now, as a hold given back; the rest, shared, once it is (interval).
+		alone := g.interval(own, outside)
+		now := time.Now()
+		alone.ReleaseTime = timestamppb.New(now)
+		delete(g.held, own.name)
+		own.shared, own.exclusive, own.opened, own.unverified = true, false, now, unverified
+		g.shared[own] = true
+		full, who = own.name, own.who
+		g.mu.Unlock()
+		lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		g.log.Add(lctx, alone)
+		cancel()
+		// The task's events show in the window: the note is in the developer's language, as the refusals (PR #57).
+		key := "gate.share_noted"
+		if unverified {
+			// Over TCP the system does not tell the calling process: the one the call named is taken on its word (Q857 A).
+			logx.L().Warn("a gate shared on a pid not verified", "gate", full, "holder", who, "pid", pid)
+			key = "gate.share_noted_unverified"
+		}
+		g.note(own, locales.T(g.lang, key, map[string]string{"pid": strconv.Itoa(pid)}))
+		g.pass(context.WithoutCancel(ctx))
+		if g.freed != nil {
+			g.freed()
+		}
+		return full, who, false, nil
+	}
+}
+
+// sharing is the hold of the gate name, of the task taskID when not empty, that Share would share for pid: of those
+// that run pid, alone or shared, the one nearest to it; other is one held alone that does not, to say who holds the
+// gate when none does. The caller holds g.mu.
+func (g *Gates) sharing(taskID, name string, pid int) (own, other *waiter) {
+	match := func(h *waiter) bool {
+		short, _, _ := strings.Cut(h.name, "@")
+		return h.name != Commands && (h.name == name || short == name) && (taskID == "" || h.taskID == taskID)
+	}
+	runs := func(h *waiter) bool {
+		return pid > 0 && h.pid > 0 && (h.pid == pid || g.within != nil && g.within(pid, h.pid))
+	}
+	consider := func(h *waiter) {
+		switch {
+		case !match(h):
+		case !runs(h):
+			if !h.shared && (other == nil || granted(h, other)) {
+				other = h
+			}
+		case own == nil || g.nearer(h, own):
+			own = h
+		}
+	}
+	for _, h := range g.held {
+		consider(h)
+	}
+	for h := range g.shared {
+		consider(h)
+	}
+	return own, other
+}
+
+// nearer says a's process is a nearer ancestor than b's of a process both run: run by b's, or the same process and
+// granted after it, as a hold taken within the other's command is.
+func (g *Gates) nearer(a, b *waiter) bool {
+	if a.pid != b.pid && g.within != nil {
+		switch {
+		case g.within(a.pid, b.pid):
+			return true
+		case g.within(b.pid, a.pid):
+			return false
+		}
+	}
+	return granted(b, a)
 }
 
 // note tells the waiter's task, if any, what happens to its gate.
@@ -1368,6 +1625,8 @@ type Sharer struct {
 	Who     string // who it is, with what it runs
 	TaskID  string // its task; "" outside any task
 	Project string // its project, by name; "" outside any
+	// Unverified: a hold alone that djinn gate share made shared on the pid its call named, which Djinn could not check.
+	Unverified bool
 }
 
 // Waiter is a command that waits for a gate.
@@ -1411,7 +1670,7 @@ func (g *Gates) List() []State {
 		})
 		s := get(name)
 		for _, h := range hs {
-			s.Sharers = append(s.Sharers, Sharer{Who: h.who, TaskID: h.taskID, Project: h.project})
+			s.Sharers = append(s.Sharers, Sharer{Who: h.who, TaskID: h.taskID, Project: h.project, Unverified: h.unverified})
 		}
 		if h := hs[0]; !alone[name] {
 			s.Holder, s.HolderTaskID, s.Project, s.Since, s.Until, s.Use = h.who, h.taskID, h.project, h.since, h.until, h.use
