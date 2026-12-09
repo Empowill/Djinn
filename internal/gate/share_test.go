@@ -294,7 +294,8 @@ func shareNearestHold(t *testing.T) {
 	// The holds sit in a map: read in another order each time.
 	for i := range 20 {
 		g := New(calm(), peaks{}, nil)
-		g.tick = 10 * time.Millisecond
+		// Its pids are made up: keep's first tick finds them ended and gives the holds back, under -race before Share.
+		g.tick = time.Minute
 		g.within = func(pid, ancestor int) bool {
 			return pid == ancestor || ancestor == outer && (pid == inner || pid == script) || ancestor == inner && pid == script
 		}

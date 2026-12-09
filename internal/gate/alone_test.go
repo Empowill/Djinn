@@ -65,3 +65,75 @@ func TestAloneLimitW606(t *testing.T) {
 		t.Errorf("the lead was told %q", told)
 	}
 }
+
+// TestAloneLimitShared: a hold alone that djinn gate share makes shared, beside the limit on its time alone (PR #74,
+// Greptile).
+func TestAloneLimitShared(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		run  func(t *testing.T)
+	}{
+		{"shared as soon as granted", aloneSharedAtOnce},
+		{"undeclared, shared then heavy past the limit", aloneSharedThenDemoted},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			c.run(t)
+		})
+	}
+}
+
+// aloneSharedAtOnce: a script calls djinn gate share as soon as its hold is granted, while keep arms the limit on its
+// time alone; under -race, keep read the hold's mode without the lock Share writes it under.
+func aloneSharedAtOnce(t *testing.T) {
+	const script = 4242 // The script, which djinn gate run (this test's process) runs.
+	for range 20 {
+		g := New(calm(), peaks{}, &tasks{rank: map[string]int{"W1": 0}})
+		g.tick = 10 * time.Millisecond
+		g.within = func(pid, ancestor int) bool { return pid == script && ancestor == os.Getpid() }
+		g.AloneLimit(time.Hour)
+		hold, err := g.Take(t.Context(), Request{Name: "codegen", TaskID: "W1", PID: os.Getpid()}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, err := g.Share(t.Context(), "W1", "codegen", script, false); err != nil {
+			t.Fatalf("Share = %v", err)
+		}
+		hold.Give()
+	}
+}
+
+// aloneSharedThenDemoted: a heavy script holds codegen, a gate no project declares, alone, then shares it by djinn
+// gate share; one that would hold the gate alone waits for that hold, as PR #57 wants, but past the limit the hold is
+// made light and that one passes, as it does beside any hold demoted.
+func aloneSharedThenDemoted(t *testing.T) {
+	const script, gen = 4242, "bash gen.sh"
+	g := New(calm(), peaks{gen: 3 << 30}, &tasks{rank: map[string]int{"W1": 0, "W2": 0}})
+	g.tick = 10 * time.Millisecond
+	g.within = func(pid, ancestor int) bool { return pid == script && ancestor == os.Getpid() }
+	const limit = 300 * time.Millisecond
+	g.AloneLimit(limit)
+
+	first := await(t, func() <-chan func() {
+		c, _ := ask(t, g, Request{Name: "codegen", TaskID: "W1", What: gen, PID: os.Getpid()})
+		return c
+	}(), "W1's heavy hold alone")
+	if full, _, _, err := g.Share(t.Context(), "W1", "codegen", script, false); err != nil || full != "codegen" {
+		t.Fatalf("Share = %q, %v", full, err)
+	}
+	began := time.Now()
+	alone, aloneWaits := run(t, g, "codegen", "W2", "")
+	if why := times(await(t, aloneWaits, "W2 waits")); !strings.Contains(why, "W1: "+gen) {
+		t.Errorf("W2 waits because %q", why)
+	}
+	giveAlone := await(t, alone, "W2's hold alone once W1's is past the limit")
+	if waited := time.Since(began); waited >= 5*limit {
+		t.Errorf("W2 passed after %s", waited)
+	}
+	if held := g.Held("W1"); !slices.Equal(held, []string{"codegen"}) {
+		t.Errorf("W1 holds %v: its script runs on, the gate shared", held)
+	}
+	giveAlone()
+	first()
+}
