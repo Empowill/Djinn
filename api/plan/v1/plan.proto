@@ -1106,7 +1106,8 @@ message LeadBatch {
 // and never reads nor stores a token. Kept in settings.json of Djinn's data folder: never a secret, never shared.
 // Every worker of the agent runs on one of its sign-ins, in the developer's order of priority (djinn lead order): the
 // first neither paused, limited nor known out of quota, and the one it ran on before while that one may. A limit of
-// the whole account that a worker hits moves its task at once to another sign-in free.
+// the whole account that a worker hits moves its task at once to another sign-in free. What Djinn sees of it while it
+// runs (its limits, signed out) is not here but in AccountUsage, never stored.
 message Account {
   // How the commands name it: lowercase letters, digits and dashes, such as work.
   string name = 1 [(buf.validate.field).string.pattern = "^[a-z0-9][a-z0-9-]{0,31}$"];
@@ -1160,6 +1161,16 @@ message AccountUsage {
   bool unlimited_detected = 13;
   // The developer's override of the detection (djinn lead unlimited); unset or auto: the detection decides.
   UnlimitedSetting unlimited_setting = 14;
+  // Since when it is signed out: a session there failed to sign in, or the usage probe found it so, and its agent's
+  // status confirmed it signed out. No worker nor the lead starts there until Djinn finds it signed in again (it checks
+  // every 5 minutes, wherever it was signed in again); unset while it is not. Held in memory, never stored: a restart
+  // forgets it, and the probe or the next session there finds it again.
+  google.protobuf.Timestamp signed_out_time = 15;
+  // When Djinn last checked, while it is signed out, whether it signed in again; unset before the first check again.
+  google.protobuf.Timestamp checked_time = 16;
+  // The command that signs it in again, in its folder, for the developer's shell (djinn lead add-account prints it);
+  // set while it is signed out.
+  string login_command = 17;
 }
 
 // UsageWindow is one window of a sign-in's usage limit.
@@ -5024,6 +5035,10 @@ message LeadServiceGetResponse {
   // The driven lead stays on its seat's account whatever the order (djinn lead pin); false: each batch starts on the
   // first free sign-in of its agent in the order of the accounts.
   bool pinned = 12;
+  // The sign-ins Djinn set aside as signed out (AccountUsage.signed_out_time), driven lead or not: the window shows
+  // a line for each in its attention bar, whatever page is open, with the command that signs it in again, until it
+  // signs in. Only those: the whole usage (LeadService.Accounts) changes at each worker's turn, these seldom.
+  repeated AccountUsage signed_out = 13;
 }
 
 // LeadExit is how the program of the lead's terminal ended.
@@ -5326,7 +5341,12 @@ message LeadServiceSetCircleResponse {
   repeated CircleProvider providers = 3;
 }
 
-message LeadServiceAccountsRequest {}
+message LeadServiceAccountsRequest {
+  // Check again at once, before answering, whether each sign-in set aside as signed out signed in again
+  // (AccountUsage.signed_out_time): what the window's Check again asks. Djinn checks them every 5 minutes anyway.
+  // One check runs at a time, shared by those asked at once; a worker's is refused.
+  bool recheck = 1;
+}
 
 message LeadServiceAccountsResponse {
   // The accounts, and the lead's seat, in Markdown: a line per account, its folder and the command that signs it in.

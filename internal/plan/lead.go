@@ -137,6 +137,9 @@ type LeadService struct {
 	Path     string
 	// Usage is what Djinn knows of each sign-in's usage limits (harness.Usage); nil where djinn up runs no workers.
 	Usage func() []*planv1.AccountUsage
+	// Recheck checks again at once the sign-ins set aside as signed out (harness.RecheckSignIns); nil where djinn up
+	// runs no workers.
+	Recheck func(context.Context)
 }
 
 func (s *LeadService) Set(
@@ -453,6 +456,13 @@ func (s *LeadService) Get(
 	}
 	home := s.Wishes.home()
 	res := &planv1.LeadServiceGetResponse{Lead: lead, StartError: s.Wishes.leadFailure.get(), Circle: ReadCircle(home)}
+	if s.Usage != nil {
+		for _, u := range s.Usage() {
+			if u.GetSignedOutTime() != nil {
+				res.SignedOut = append(res.SignedOut, u) // A line each in the window's attention bar.
+			}
+		}
+	}
 	if d := s.Wishes.drive(); d != nil {
 		// No terminal: the lead is the batches Djinn drives, and why the last one failed twice, if it did.
 		res.Driven, res.Batch, res.StartError, res.Limit = true, d.Batch(), d.Failure(), d.LeadLimit()

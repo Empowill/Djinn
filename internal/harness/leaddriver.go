@@ -94,6 +94,8 @@ type LeadDriver struct {
 type leadAccounts interface {
 	pickLead(provider planv1.Provider) (pick AccountPick, account *planv1.Account, held bool, why string, ok bool)
 	holdLead(provider planv1.Provider, name string, l Limit)
+	signOut(ctx context.Context, provider planv1.Provider, name string) bool
+	isSignedOut(provider planv1.Provider, name string) bool
 	freesAt(provider planv1.Provider) time.Time
 	noteQuota(provider planv1.Provider, name string, q Quota)
 }
@@ -191,7 +193,8 @@ func (d *LeadDriver) restore(ctx context.Context, drive *plan.LeadDrive) {
 }
 
 // batch runs one batch of events, a second time in a new session when the first fails, and tells whether it ended
-// its turn. Failed twice, it is reported; stopped by a usage limit, it is reported at once, with the limit.
+// its turn. Failed twice, it is reported; stopped by a usage limit, it is reported at once, with the limit; stopped
+// on a sign-in signed out with none other free, it returns when the first sign-in a limit holds frees, if one does.
 func (d *LeadDriver) batch(ctx context.Context, drive *plan.LeadDrive, events []*planv1.LeadEvent) (bool, *planv1.LeadLimit) {
 	var err error
 	var stopped []string // the sign-ins a limit stopped this batch on, the lead following the order
@@ -203,13 +206,39 @@ func (d *LeadDriver) batch(ctx context.Context, drive *plan.LeadDrive, events []
 			return false, nil
 		}
 		var limit *Limit
-		seat, limit, err = d.attempt(ctx, drive, events, attempt, seat)
+		var signedOut bool
+		seat, limit, signedOut, err = d.attempt(ctx, drive, events, attempt, seat)
 		d.overflow.Store(false)
 		if err == nil {
 			return true, nil
 		}
 		if ctx.Err() != nil {
 			return false, nil // Stopping: the events wait for the next djinn up.
+		}
+		if signedOut && d.accounts != nil && d.accounts.signOut(ctx, seat.GetProvider(), seat.GetAccount()) {
+			// Its sign-in is signed out, the agent confirms: set aside for every worker too (signin.go), never tried
+			// again before it signs in.
+			logx.L().Warn("the lead's sign-in is signed out", "loop", "lead", "account", seat.GetAccount(),
+				"events", len(events))
+			if follows {
+				stopped = append(stopped, seat.GetAccount())
+				next, _, held, _, ok := d.accounts.pickLead(seat.GetProvider())
+				if ok && !held && !slices.Contains(stopped, next.Name) {
+					logx.L().Info("the lead moves to another sign-in", "loop", "lead", "from", seat.GetAccount(),
+						"to", next.Name, "overflow", next.Overflow)
+					attempt--
+					continue
+				}
+			}
+			drive.Fail(fmt.Sprintf("The Djinn's batch of %d event(s) stopped: %s is signed out (%v). Sign it in "+
+				"again; Djinn checks it every %d minutes, and its events start again then. Or move the lead.",
+				len(events), plan.SeatText(seat, plan.ReadAccounts(d.Home)), err, int(signInRecheck.Minutes())))
+			if first := d.accounts.freesAt(seat.GetProvider()); follows && first.After(d.now()) {
+				// No other sign-in takes over now, but one a limit holds frees then: the events wait for it, as a
+				// limit's do (PR #56). A sign-in signed in again before wakes the lead (recheck).
+				return false, &planv1.LeadLimit{Until: timestamppb.New(first)}
+			}
+			return false, nil
 		}
 		if limit != nil {
 			logx.L().Warn("the lead hit a usage limit", "loop", "lead", "limit", limit.What, "account", seat.GetAccount(),
@@ -276,6 +305,9 @@ func (d *LeadDriver) reportLimit(
 func (d *LeadDriver) place() (seat *planv1.LeadSeat, follows bool, why string) {
 	seat = plan.ReadLeadSeat(d.Home)
 	d.overflow.Store(false)
+	if d.accounts != nil && plan.LeadPinned(d.Home) && d.accounts.isSignedOut(seat.GetProvider(), seat.GetAccount()) {
+		return seat, false, "is pinned on " + plan.SeatText(seat, plan.ReadAccounts(d.Home)) + ", signed out: sign it in again"
+	}
 	if d.accounts == nil || plan.LeadPinned(d.Home) {
 		return seat, false, ""
 	}
@@ -350,28 +382,28 @@ func (d *LeadDriver) ready(ctx context.Context, seat *planv1.LeadSeat, account *
 }
 
 // attempt starts a fresh session on the batch, on the lead's seat, follows it to its end, and records it in the
-// journal: done, its events acknowledged, or failed. It returns the seat, and the usage limit that stopped it, if one
-// did.
+// journal: done, its events acknowledged, or failed. It returns the seat, the usage limit that stopped it, if one
+// did, and whether its session failed to sign in (signin.go).
 func (d *LeadDriver) attempt(
 	ctx context.Context, drive *plan.LeadDrive, events []*planv1.LeadEvent, attempt int32, seat *planv1.LeadSeat,
-) (*planv1.LeadSeat, *Limit, error) {
+) (*planv1.LeadSeat, *Limit, bool, error) {
 	s := d.Wishes.Store
 	wishes := plan.EventWishes(events)
 	journal, err := plan.LeadJournal(ctx, s, wishes, plan.JournalMax)
 	if err != nil {
-		return seat, nil, err
+		return seat, nil, false, err
 	}
 	prompt, err := plan.LeadPacket(ctx, s, d.Home, events, journal, attempt)
 	if err != nil {
-		return seat, nil, err
+		return seat, nil, false, err
 	}
 	projects, err := store.List[*planv1.Project](ctx, s, nil)
 	if err != nil {
-		return seat, nil, err
+		return seat, nil, false, err
 	}
 	dir := plan.LeadFolder(d.Home)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return seat, nil, err
+		return seat, nil, false, err
 	}
 	b := &planv1.LeadBatch{
 		Id: store.NewID(), StartTime: timestamppb.New(d.now()), Provider: seat.GetProvider(), Model: seat.GetModel(),
@@ -384,13 +416,13 @@ func (d *LeadDriver) attempt(
 		b.Events = append(b.Events, plan.DigestLine(e, titles[e.GetWishId()]))
 	}
 	if err := plan.PutLeadBatch(ctx, s, b); err != nil {
-		return seat, nil, err
+		return seat, nil, false, err
 	}
 	drive.SetBatch(b)
 
 	provider, env, err := d.seat(seat)
 	if err != nil {
-		return seat, nil, d.end(ctx, drive, b, err)
+		return seat, nil, false, d.end(ctx, drive, b, err)
 	}
 	spec := Spec{
 		TaskID: b.GetSessionId(), Dir: dir, Prompt: prompt, Model: seat.GetModel(),
@@ -411,7 +443,7 @@ func (d *LeadDriver) attempt(
 	defer cancel()
 	w, err := provider.Start(run, spec)
 	if err != nil {
-		return seat, nil, d.end(ctx, drive, b, err)
+		return seat, nil, false, d.end(ctx, drive, b, err)
 	}
 	type pendingCall struct {
 		index   int
@@ -419,11 +451,13 @@ func (d *LeadDriver) attempt(
 	}
 	var last, failure string
 	var limit *Limit
+	var signedOut bool
 	var pending []pendingCall
 	for ev := range w.Events() {
 		if ev.Limit != nil {
 			limit = ev.Limit
 		}
+		signedOut = signedOut || ev.SignedOut
 		if ev.Quota != nil && d.accounts != nil {
 			d.accounts.noteQuota(seat.GetProvider(), seat.GetAccount(), *ev.Quota)
 		}
@@ -487,9 +521,11 @@ func (d *LeadDriver) attempt(
 		}
 	}
 	if err == nil {
-		limit = nil
+		limit, signedOut = nil, false
+	} else if limit == nil && authIn(err.Error()) {
+		signedOut = true
 	}
-	return seat, limit, d.end(ctx, drive, b, err)
+	return seat, limit, signedOut, d.end(ctx, drive, b, err)
 }
 
 // seat is the provider that starts a session on seat, and what its account adds to the session's environment.

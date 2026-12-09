@@ -77,9 +77,13 @@ on a forge, whatever the tool. The watcher, on GitHub as on GitLab, reads the co
 one whose last line is the signature alone, or the hidden mark that came before it on older comments, is Djinn's own
 answer, and it says nothing of it, so an answer never wakes the Djinn as a new comment of yours. Your own comments are
 said, even one that quotes the signature or names it in a sentence. On GitHub as on GitLab, it never resolves someone
-else's thread (a reviewer's, a review bot's): that is theirs to resolve. A thread that is its own to resolve, it
-resolves only once the request holds that commit: an auto-merge never takes a request whose threads are resolved but
-whose fixes are not there yet. The watcher ends when the skill says it is done, the request merged.
+else's thread (a reviewer's, a review bot's): that is theirs to resolve, unless the project's skill lets it settle a
+review bot's threads. A thread that is its own to resolve, it resolves only once the request holds that commit: an
+auto-merge never takes a request whose threads are resolved but whose fixes are not there yet. Djinn's own skill, on
+its repository, settles the threads of Greptile, its paid review bot, and asks it for a new review only once they are
+settled, never at each push; when the checks all pass, it lists the threads still open, and one task answers and
+resolves those whose fix the request already holds. The watcher ends when the skill says it is done, the request
+merged.
 
 A request is never watched twice: when one already is, the Djinn hears which watcher babysits it.
 
