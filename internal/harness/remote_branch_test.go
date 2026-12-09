@@ -375,6 +375,7 @@ func TestFollowMain(t *testing.T) {
 			t.Fatalf("the wish integrates into %s: want a branch of its own", main)
 		}
 		old = in.git(t, in.repo, "rev-parse", "refs/heads/"+main)
+		in.git(t, in.repo, "branch", "--quiet", "--set-upstream-to=origin/"+main, main)
 		if checkout {
 			dir = filepath.Join(t.TempDir(), "main")
 			in.git(t, in.repo, "worktree", "add", "--quiet", dir, main)
@@ -441,6 +442,35 @@ func TestFollowMain(t *testing.T) {
 		}
 		if got := plan.CheckedOutBranch(t.Context(), in.repo); got != in.branch {
 			t.Errorf("the developer's checkout is on %s, want left on %s", got, in.branch)
+		}
+	})
+
+	// A main with no upstream is the developer's own: origin, pushTarget's fallback, is no remote of it (PR #68).
+	t.Run("no upstream", func(t *testing.T) {
+		t.Parallel()
+		in, main, _, old, _ := follow(t, true, func(in *integration, main, _ string) {
+			in.git(t, in.repo, "branch", "--unset-upstream", main)
+		})
+		if got := in.git(t, in.repo, "rev-parse", "refs/heads/"+main); got != old {
+			t.Errorf("%s at %s, want left at %s without an upstream", main, got, old)
+		}
+	})
+
+	// A wish of a project in another folder of the same repository lands in main: the branch is the same (PR #68).
+	t.Run("a wish in another folder lands in main", func(t *testing.T) {
+		t.Parallel()
+		in, main, _, old, _ := follow(t, true, func(in *integration, main, _ string) {
+			web := filepath.Join(in.repo, "web")
+			writeFile(t, web, ".keep", "")
+			wishID, projectID := in.wish(t, web)
+			if _, err := in.wishes.SetIntegration(t.Context(), connect.NewRequest(&planv1.WishServiceSetIntegrationRequest{
+				WishId: wishID, ProjectId: projectID, Branch: main,
+			})); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if got := in.git(t, in.repo, "rev-parse", "refs/heads/"+main); got != old {
+			t.Errorf("%s at %s, want left at %s for the other folder's wish", main, got, old)
 		}
 	})
 

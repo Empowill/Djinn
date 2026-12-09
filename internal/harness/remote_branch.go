@@ -255,8 +255,12 @@ func (h *Harness) followMain(ctx context.Context, repo, ref string) {
 	if main == "" || commitOf(ctx, repo, "refs/heads/"+main) == "" {
 		return
 	}
-	if remote, target := pushTarget(ctx, repo, main); "refs/remotes/"+remote+"/"+target != ref {
-		return // Its upstream is another branch: ref is no remote's main for it.
+	// Its own upstream, not pushTarget's: without one, pushTarget falls back to origin, and a main the developer
+	// keeps apart from any remote would move (PR #68).
+	c := readRemotes(ctx, repo)
+	if remote := c.remote[main]; remote == "" || remote == "." ||
+		"refs/remotes/"+remote+"/"+strings.TrimPrefix(c.merge[main], "refs/heads/") != ref {
+		return // No upstream, or another branch: ref is no remote's main for it.
 	}
 	if h.landsInMain(ctx, repo, main) {
 		return
@@ -294,7 +298,8 @@ func (h *Harness) mainOfRef(ctx context.Context, repo, ref string) string {
 }
 
 // landsInMain tells whether a wish, active or paused, lands its work in main, a branch of repo: the integration
-// branch it records for a project in repo. Its integration catches main up before it merges (catchUp).
+// branch it records for a project in the same repository as repo, its common git folder, since projects in two
+// folders of one repository share its branches (PR #68). Its integration catches main up before it merges (catchUp).
 func (h *Harness) landsInMain(ctx context.Context, repo, main string) bool {
 	projects, err := store.List[*planv1.Project](ctx, h.store, nil)
 	if err != nil {
@@ -304,19 +309,29 @@ func (h *Harness) landsInMain(ctx context.Context, repo, main string) bool {
 	if err != nil {
 		return true
 	}
+	common, _, err := repoPlace(ctx, repo)
+	if err != nil {
+		return true
+	}
 	for _, p := range projects {
-		if p.GetDirectory() != repo {
+		if !p.GetGit() {
 			continue
 		}
-		for _, w := range wishes {
+		lands := slices.ContainsFunc(wishes, func(w *planv1.Wish) bool {
 			state := w.GetState()
-			if state != planv1.WishState_WISH_STATE_ACTIVE && state != planv1.WishState_WISH_STATE_PAUSED ||
-				!slices.Contains(w.GetProjectIds(), p.GetId()) {
-				continue
-			}
-			if strings.EqualFold(plan.IntegrationBranchOf(w, p.GetId()), main) {
-				return true
-			}
+			return (state == planv1.WishState_WISH_STATE_ACTIVE || state == planv1.WishState_WISH_STATE_PAUSED) &&
+				slices.Contains(w.GetProjectIds(), p.GetId()) &&
+				strings.EqualFold(plan.IntegrationBranchOf(w, p.GetId()), main)
+		})
+		if !lands {
+			continue
+		}
+		if p.GetDirectory() == repo {
+			return true
+		}
+		// A folder gone or no longer a repository shares nothing.
+		if theirs, _, err := repoPlace(ctx, p.GetDirectory()); err == nil && samePath(theirs, common) {
+			return true
 		}
 	}
 	return false
