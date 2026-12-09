@@ -745,7 +745,8 @@ settings:
 
 The script is reviewed and merged with the configuration that calls it, and a change of it counts once merged, as a
 change of `djinn.yaml` does. The path is from the repository's root; arguments follow `sh -s --`
-(`TestTeardownScript`).
+(`TestTeardownScript`); with a remote, `DJINN_CONFIG_REF` follows your `config_branch` once you name one, set by
+`djinn project set-branch --config` (`TestTeardownConfigRef`).
 
 ## Keeping up with main
 
