@@ -49,7 +49,7 @@ exec jq -r "$expr" "$file"
 
 // TestWatch_BabysitMR: Djinn's babysit-mr template makes a wish from a GitLab merge request link, and its
 // watcher, run as Djinn runs it under the repository's permissions, prints a paragraph on each change of the merge
-// request (the same look twice prints nothing) and its done line on the merge, then exits. A fake glab on the PATH
+// request (the same look twice prints nothing, nor Djinn's own marked answer) and its done line on the merge, then exits. A fake glab on the PATH
 // serves the merge request: the watcher only reads it, and the project's folder is as it was.
 func TestWatch_BabysitMR(t *testing.T) {
 	t.Parallel()
@@ -106,9 +106,11 @@ func TestWatch_BabysitMR(t *testing.T) {
 		// A failed pipeline, a system note and a comment; the second look sees the same.
 		"mr-1.json": `{"iid":12,"state":"opened","detailed_merge_status":"ci_must_pass","head_pipeline":{"id":7,"status":"failed"},
 			"Discussions":[{"notes":[` + note("bob", "added 1 commit", "2026-10-09T09:00:00Z", true) + `]},{"notes":[` + review + `]}]}`,
-		// A new pipeline passed, and an answer in the thread.
+		// A new pipeline passed, and an answer in the thread; then Djinn's own answer under the developer's login,
+		// marked: neither counted nor shown as the latest (Q862).
 		"mr-3.json": `{"iid":12,"state":"opened","detailed_merge_status":"mergeable","head_pipeline":{"id":8,"status":"success"},
-			"Discussions":[{"notes":[` + review + `,` + note("alice", "Renamed.", "2026-10-09T11:00:00Z", false) + `]}]}`,
+			"Discussions":[{"notes":[` + review + `,` + note("alice", "Renamed.", "2026-10-09T11:00:00Z", false) + `,` +
+			note("alice", "Done in 5c0ffee: renamed to pending.\n\n<!-- djinn:reply -->", "2026-10-09T11:30:00Z", false) + `]}]}`,
 		"mr-4.json": `{"iid":12,"state":"merged","detailed_merge_status":"not_open","head_pipeline":{"id":8,"status":"success"}}`,
 		"pipeline-7.json": `{"id":7,"status":"failed","jobs":[{"name":"lint","status":"failed","allow_failure":false},
 			{"name":"test","status":"success"},{"name":"build","status":"success"},
