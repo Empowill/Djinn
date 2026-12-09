@@ -108,10 +108,15 @@ never to the most it ever used.
 A command never measured is given what the others of the same head cost in its project, the median of their usual
 runs (each one's median, so that a command no one runs any more, a peak measured wrong among its runs, lends no more
 than what it usually took): the head is the
-program and its subcommand, such as go test, npm run build or npx playwright test. A command of several commands, a
-format then a build joined by a semicolon, or one whose program only reads or edits, such as moving or editing a file in
-place, has no head: it neither lends its cost to another nor borrows one. With no such command measured, it has no cost
-yet, and goes as soon as its gate is free. A cost kept before the keys were made alike is still found.
+program and its subcommand, such as go test, npm run build or npx playwright test. A command whose program only reads
+or edits, such as moving or editing a file in place, has no head: it neither lends its cost to another nor borrows one.
+A command of several commands, a format then a build then the tests joined by semicolons, lends its cost to none
+either, but never measured as a whole it costs what its parts cost: each part its own measured cost, else what the
+others of its head cost, however long the chain. Steps run one after the other count their heaviest, in memory and in
+time each; the sides of a pipe, or a command left running in the background beside another, run at once and add up.
+Tests chained after a format are thus held to what those tests take, not let
+through as if they cost nothing. With nothing of the kind measured, a command has no cost yet, and goes as soon as its
+gate is free. A cost kept before the keys were made alike is still found.
 
 ## Admitted commands
 
@@ -337,7 +342,7 @@ its task runs: an ended task that kept a run never closed does not draw a worker
 - **Keep commit checks fast.** They run on every task's merge, through their gates, before anything else may: a long
   one slows every wish. Put the long suite before the push.
 - **What escapes the gates meets the memory brake.** A process a command left running, or the sum of the workers, can
-  still fill the memory: under 5 % available, the brake freezes the worker that grows outside the gates, never a command
+  still fill the memory: under 5 % available (12 % while the swap is full), the brake freezes the worker that grows outside the gates, never a command
   they admitted. Its percent is chosen in the Summoning Circle ([Machine and load](#machine-and-load)).
 - **A long command keeps its gate.** Past 3 times its usual hold, or an hour unmeasured, its lead hears of it; the gate
   goes back only when the command ends. A lit ifrit's gates last as long as it is lit.
