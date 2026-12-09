@@ -87,8 +87,8 @@ func TestWatch_BabysitPR(t *testing.T) {
 			return fmt.Sprintf(`{"state":%q,"mergeable":%q,"reviewDecision":%q,"headRefOid":%q}`, state, mergeable, decision, head)
 		}
 		// notes answers the GraphQL query for the comments: those of the conversation and the reviews, as GitHub
-		// gives them, oldest first.
-		notes := func(notes ...string) string {
+		// gives them, oldest first; and the review threads, one resolved and so many open.
+		notes := func(open int, notes ...string) string {
 			var comments, reviews []string
 			for _, n := range notes {
 				if strings.Contains(n, `"submittedAt"`) {
@@ -97,8 +97,12 @@ func TestWatch_BabysitPR(t *testing.T) {
 					comments = append(comments, n)
 				}
 			}
-			return fmt.Sprintf(`{"data":{"repository":{"pullRequest":{"comments":{"nodes":[%s]},"reviews":{"nodes":[%s]}}}}}`,
-				strings.Join(comments, ","), strings.Join(reviews, ","))
+			threads := []string{`{"isResolved":true}`}
+			for range open {
+				threads = append(threads, `{"isResolved":false}`)
+			}
+			return fmt.Sprintf(`{"data":{"repository":{"pullRequest":{"comments":{"nodes":[%s]},"reviews":{"nodes":[%s]},`+
+				`"reviewThreads":{"nodes":[%s]}}}}}`, strings.Join(comments, ","), strings.Join(reviews, ","), strings.Join(threads, ","))
 		}
 		const pull = "https://github.com/o/r/pull/12#"
 		note := func(anchor, login, at, body string) string {
@@ -133,11 +137,16 @@ func TestWatch_BabysitPR(t *testing.T) {
 		onLine := review("pullrequestreview-8", "dave", "COMMENTED", "2026-10-09T12:00:00Z", "",
 			line("discussion_r9", "dave", "lead/notes/rsi-loop.md", 0, "This is too specific to another project."))
 		again := note("issuecomment-10", "a-reviewer", "2026-10-09T12:30:00Z", "Could this name say what it holds?")
+		// PR #56, 04/12/2026: a thread of Greptile opens on its badges, HTML; the lead reads its title (decision Q843).
+		greptile := review("pullrequestreview-11", "greptile-apps", "COMMENTED", "2026-10-09T12:40:00Z", "",
+			line("discussion_r12", "greptile-apps", "watch.sh", 40, `<a href=""><img alt="P1" src="https://greptile-static-assets.s3.amazonaws.com/badges/p1.svg?v=9" align="top"></a> `+
+				`<a href=""><img alt="security" src="https://greptile-static-assets.s3.amazonaws.com/badges/Security.svg?v=2" align="top"></a> **Lead misses the reset**`+
+				"\n\nIf the lead fails authentication on one account, this branch returns without a reset time."))
 
 		// Each look's answers; a look without a file reads the last one before it.
 		for name, body := range map[string]string{
 			"view-1.json":   view("OPEN", "MERGEABLE", "REVIEW_REQUIRED", "a1"),
-			"notes-1.json":  notes(early, approval),
+			"notes-1.json":  notes(2, early, approval), // two threads open as its checks all pass
 			"checks-1.json": checks("pending", "pending", "pending"),
 			"checks-2.json": checks("pass", "pending", "pending"),
 			"checks-3.json": checks("fail", "pass", "pending"),
@@ -149,11 +158,11 @@ func TestWatch_BabysitPR(t *testing.T) {
 			"checks-8.json": checks("pass", "pending", "pass"),
 			"checks-9.json": checks("pass", "pass", "pass"),
 			// 10: the same.
-			"notes-11.json": notes(early, approval, comment),
+			"notes-11.json": notes(2, early, approval, comment),
 			"view-12.json":  view("OPEN", "MERGEABLE", "CHANGES_REQUESTED", "c3"),
-			"notes-12.json": notes(early, approval, comment, changes, pending),
+			"notes-12.json": notes(1, early, approval, comment, changes, pending),
 			"view-13.json":  view("OPEN", "UNKNOWN", "CHANGES_REQUESTED", "c3"),
-			"notes-13.json": notes(early, approval, comment, changes, pending, onLine, again),
+			"notes-13.json": notes(0, early, approval, comment, changes, pending, onLine, again, greptile), // all resolved
 			"view-14.json":  view("OPEN", "CONFLICTING", "CHANGES_REQUESTED", "c3"),
 			"fail-15":       "",
 			"fail-16":       "",
@@ -201,13 +210,14 @@ func TestWatch_BabysitPR(t *testing.T) {
 			{4, []string{"PR #12 · checks failed at a1: lint", "PR #12 · checks failed at b2: lint"}},
 			// Each new comment once, in a paragraph of its own; a pending review's never.
 			{5, []string{
-				"PR #12 · all checks pass at c3 (3)",
+				"PR #12 · all checks pass at c3 (3) · 2 review threads open",
 				"PR #12 · new comment by a-reviewer: " + pull + "issuecomment-3\n> Could this name say what it holds?",
 				"PR #12 · changes requested",
 				"PR #12 · changes requested by carol: " + pull + "pullrequestreview-4\n> Please split this function.",
 				"PR #12 · new comment by carol on watch.sh:12: " + pull + "discussion_r5\n> held := names",
 				"PR #12 · new comment by dave on lead/notes/rsi-loop.md:7: " + pull + "discussion_r9\n> This is too specific to another project.",
 				"PR #12 · new comment by a-reviewer: " + pull + "issuecomment-10\n> Could this name say what it holds?",
+				"PR #12 · new comment by greptile-apps on watch.sh:40: " + pull + "discussion_r12\n> [P1] [security] Lead misses the reset",
 			}},
 			{3, []string{
 				"PR #12 · all checks pass at c3 (3) · mergeable: CONFLICTING",

@@ -32,10 +32,12 @@ You lead a wish made for one pull request, or a wish one of whose tasks opened i
   - `checks failed at <commit>: lint, test`: a check that newly fails at the pull request's head commit, then one
     line per check with its job's link. The same failure seen again says nothing; failing again after a new push, or
     after a re-run, it is new. Check the commit: a failure of a commit you already pushed past is no news.
-  - `all checks pass at <commit> (5)`: once per push, and again after a failure. Wait for it before you say the pull
-    request is ready.
+  - `all checks pass at <commit> (5) · 4 review threads open`: once per push, and again after a failure. Wait for it
+    before you say the pull request is ready. The count is of the review threads still open, of every author; none
+    open, it says nothing of them. While one is open, green is not the end: step 5.
   - Each new comment, in a paragraph of its own: its author and its link on the first line, then `> ` and its first
-    line, cut at 120 characters. Three sorts, all read:
+    line as text, cut at 120 characters: a badge image says its alt text in brackets, other HTML tags and bold marks
+    go, so a thread of Greptile reads `> [P1] Lead misses the reset`. Three sorts, all read:
     - `new comment by <login>: <link>`: a comment of the conversation;
     - `approved by <login>: <link>`, `changes requested by <login>: <link>`, `review by <login>: <link>`: a review,
       approving, requesting changes, or commenting with a body;
@@ -103,7 +105,7 @@ news; handle them all, the conflict first.
    20/11/2026: W199's answer started W200). An answer in a thread, for example:
    `gh api repos/{owner}/{repo}/pulls/<pr>/comments/<id>/replies -f body="Done in <commit>: ..."`, the body ending
    with an empty line, then the mark. Never put the mark on a comment the developer wrote: it would never be said.
-5. `all checks pass at <commit>`: list the review threads still open, of every author (decision Q843):
+5. `all checks pass at <commit> · N review threads open`: list them, of every author (decision Q843):
 
    ```sh
    gh api graphql -F o=Empowill -F r=Djinn -F n=<pr> -f query='
