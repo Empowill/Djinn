@@ -62,7 +62,7 @@ func (h *Harness) Cancel(ctx context.Context, procedure string, req *planv1.Task
 	if task.GetWorktree() != "" {
 		project, _ := store.Get[*planv1.Project](ctx, h.store, task.GetProjectId())
 		if project != nil && project.GetDirectory() != "" {
-			_ = removeWorktree(ctx, project.GetDirectory(), task.GetWorktree(), true)
+			_ = h.leaveWorktree(ctx, project, task, task.GetWorktree(), true, teardownCancelled)
 		}
 		task.Worktree = ""
 	}

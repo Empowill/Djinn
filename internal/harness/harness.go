@@ -187,6 +187,8 @@ type Harness struct {
 
 	// The freeing of finished tasks' worktrees and scratch (free.go).
 	free freeing
+	// The teardowns of the worktrees gone, by project (teardown.go).
+	teardowns teardowns
 
 	// Babysitting what tasks open (babysit.go).
 	babysitting sync.WaitGroup // one per look for what a task opened; Close waits for them
@@ -449,6 +451,8 @@ func (h *Harness) Close() {
 	h.net.wg.Wait()
 	h.disk.wg.Wait()
 	h.quota.wg.Wait()
+	// The teardowns stopped as h.ctx ended: the record of one cut short stays for the next djinn up.
+	h.teardowns.wg.Wait()
 	h.children.close() // What the workers left running stops with them.
 	h.writeCuts()
 }
@@ -474,6 +478,7 @@ func (h *Harness) Recover(ctx context.Context) error {
 	if err := passes("read the tasks", err); err != nil {
 		return err
 	}
+	h.recoverTeardowns(ctx, tasks)
 	for _, step := range []struct {
 		name string
 		do   func() error
@@ -3510,7 +3515,7 @@ func (h *Harness) Clean(ctx context.Context, procedure string, req *planv1.TaskS
 	if err != nil {
 		return nil, plan.Status(err)
 	}
-	if err := removeWorktree(ctx, project.GetDirectory(), task.GetWorktree(), req.GetForce()); err != nil {
+	if err := h.leaveWorktree(ctx, project, task, task.GetWorktree(), req.GetForce(), teardownCleaned); err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("task %s: %w", task.GetCode(), err))
 	}
 	if task.GetScratch() != "" {

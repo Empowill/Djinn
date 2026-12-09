@@ -4415,7 +4415,19 @@ type ProjectSettings struct {
 	// requests, merge_main and worktrees keep main_branch. A developer's own choice, read from their own file only
 	// (djinn project set-branch --config), like gates_off. Gone from the remote, or not fetched: Djinn reads the
 	// reference branch, and a notice says so. Not set: the reference branch.
-	ConfigBranch  *string `protobuf:"bytes,32,opt,name=config_branch,json=configBranch,proto3,oneof" json:"config_branch,omitempty"`
+	ConfigBranch *string `protobuf:"bytes,32,opt,name=config_branch,json=configBranch,proto3,oneof" json:"config_branch,omitempty"`
+	// The command Djinn runs once a task's worktree is gone, to take down what it left outside its processes: the
+	// containers and volumes of a stack the worker started, say. It runs after the worktree left, whatever took it
+	// (merged, cancelled, djinn task clean, disk freed, wish deleted, or gone by hand or during a stop), never for a
+	// worktree kept, in the background, one at a time per project, for 5 minutes at most, through the system's shell,
+	// with Djinn's rights, in the project's folder of Djinn's data folder (projects/<id>/teardown): never the worktree,
+	// gone, nor the project's folder. It gets DJINN_WORKTREE, the worktree's path, gone; DJINN_TASK_ID, DJINN_TASK_CODE,
+	// DJINN_WISH_ID, DJINN_BRANCH (kept), DJINN_PROJECT_DIR, DJINN_LOOPBACK (the worktree's loopback address, empty
+	// for none), DJINN_CONFIG_REF (the commit Djinn read the configuration on, HEAD in a folder without a remote) and
+	// DJINN_TEARDOWN_REASON (integrated, cancelled, cleaned, freed, wish-deleted, gone). A failure blocks nothing: a
+	// line in the task's events says so, its output is in projects/<id>/teardown/. A stop of Djinn runs it again at the
+	// next djinn up. Not set: nothing runs.
+	Teardown      *string `protobuf:"bytes,33,opt,name=teardown,proto3,oneof" json:"teardown,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4656,6 +4668,13 @@ func (x *ProjectSettings) GetInstructions() *WorkerInstructions {
 func (x *ProjectSettings) GetConfigBranch() string {
 	if x != nil && x.ConfigBranch != nil {
 		return *x.ConfigBranch
+	}
+	return ""
+}
+
+func (x *ProjectSettings) GetTeardown() string {
+	if x != nil && x.Teardown != nil {
+		return *x.Teardown
 	}
 	return ""
 }
@@ -29107,7 +29126,7 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x14\n" +
 	"\x05skill\x18\x02 \x01(\tR\x05skill\x12;\n" +
 	"\vcreate_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime\"\x8d\x12\n" +
+	"createTime\"\xc5\x12\n" +
 	"\x0fProjectSettings\x12@\n" +
 	"\bprovider\x18\x01 \x01(\x0e2\x11.plan.v1.ProviderB\f\xbaH\t\x82\x01\x06\x10\x01 \x00 \x05H\x00R\bprovider\x88\x01\x01\x12=\n" +
 	"\x05model\x18\x02 \x01(\tB\"\xbaH\x1fr\x1d\x18\xc8\x012\x18^[A-Za-z0-9._:@/\\[\\]-]*$H\x01R\x05model\x88\x01\x01\x12B\n" +
@@ -29147,7 +29166,8 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\x0eserve_commands\x18\x1d \x03(\tB\x11\xbaH\x0e\x92\x01\v\x102\"\ar\x05\x10\x01\x18\xf4\x03R\rserveCommands\x12C\n" +
 	"\tgates_off\x18\x1e \x03(\tB&\xbaH#\x92\x01 \x10\b\x18\x01\"\x1ar\x182\x16^[a-z][a-z0-9-]{0,39}$R\bgatesOff\x12?\n" +
 	"\finstructions\x18\x1f \x01(\v2\x1b.plan.v1.WorkerInstructionsR\finstructions\x12F\n" +
-	"\rconfig_branch\x18  \x01(\tB\x1c\xbaH\x19r\x17\x18\xc8\x012\x12^[A-Za-z0-9._/-]*$H\x17R\fconfigBranch\x88\x01\x01B\v\n" +
+	"\rconfig_branch\x18  \x01(\tB\x1c\xbaH\x19r\x17\x18\xc8\x012\x12^[A-Za-z0-9._/-]*$H\x17R\fconfigBranch\x88\x01\x01\x12)\n" +
+	"\bteardown\x18! \x01(\tB\b\xbaH\x05r\x03\x18\xd0\x0fH\x18R\bteardown\x88\x01\x01B\v\n" +
 	"\t_providerB\b\n" +
 	"\x06_modelB\x11\n" +
 	"\x0f_max_budget_usdB\t\n" +
@@ -29173,7 +29193,8 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\n" +
 	"\b_babysitB\x11\n" +
 	"\x0f_install_buildsB\x10\n" +
-	"\x0e_config_branchJ\x04\b\n" +
+	"\x0e_config_branchB\v\n" +
+	"\t_teardownJ\x04\b\n" +
 	"\x10\vJ\x04\b\x15\x10\x16R\x10question_workersR\x0eanswer_workers\"\x9d\x02\n" +
 	"\x12WorkerInstructions\x12'\n" +
 	"\ageneral\x18\x01 \x01(\tB\b\xbaH\x05r\x03\x18\xd0\x0fH\x00R\ageneral\x88\x01\x01\x12!\n" +

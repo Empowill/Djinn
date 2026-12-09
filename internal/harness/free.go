@@ -561,7 +561,7 @@ func (h *Harness) freeTask(ctx context.Context, j freeJob) freed {
 			got.kept, treeKept = append(got.kept, kept{part: machinev1.DiskFreeingPart_DISK_FREEING_PART_WORKTREE, why: why}), true
 			break
 		}
-		if err := removeWorktree(ctx, dir, wt, false); err != nil {
+		if err := h.leaveWorktree(ctx, j.project, t, wt, false, teardownFreed); err != nil {
 			got.kept, treeKept = append(got.kept, kept{part: machinev1.DiskFreeingPart_DISK_FREEING_PART_WORKTREE,
 				why: keepErr("", err)}), true
 			break
