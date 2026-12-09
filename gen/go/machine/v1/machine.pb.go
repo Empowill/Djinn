@@ -2710,7 +2710,11 @@ type GateServiceShareResponse struct {
 	// Who holds it, with what it runs.
 	Holder string `protobuf:"bytes,2,opt,name=holder,proto3" json:"holder,omitempty"`
 	// Whether it was held shared already, by an earlier djinn gate share: nothing changed.
-	Already       bool `protobuf:"varint,3,opt,name=already,proto3" json:"already,omitempty"`
+	Already bool `protobuf:"varint,3,opt,name=already,proto3" json:"already,omitempty"`
+	// The calling process is the one the request named (pid), which Djinn could not check: it serves over TCP (Windows,
+	// djinn up --browser, a build without the window), where the system does not tell the process at the other end. Over a
+	// Unix socket the system tells it, and the pid the request names is not read.
+	Unverified    bool `protobuf:"varint,4,opt,name=unverified,proto3" json:"unverified,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2762,6 +2766,13 @@ func (x *GateServiceShareResponse) GetHolder() string {
 func (x *GateServiceShareResponse) GetAlready() bool {
 	if x != nil {
 		return x.Already
+	}
+	return false
+}
+
+func (x *GateServiceShareResponse) GetUnverified() bool {
+	if x != nil {
+		return x.Unverified
 	}
 	return false
 }
@@ -2972,7 +2983,10 @@ type GateSharer struct {
 	TaskId string `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
 	// Project of the sharer, by name; empty for a sharer outside any project. A gate named for the machine (lint, e2e)
 	// may be shared by workers of several projects.
-	Project       string `protobuf:"bytes,3,opt,name=project,proto3" json:"project,omitempty"`
+	Project string `protobuf:"bytes,3,opt,name=project,proto3" json:"project,omitempty"`
+	// A hold alone that djinn gate share made shared on the pid its request named, which Djinn could not check (a call
+	// over TCP: GateServiceShareResponse.unverified).
+	Unverified    bool `protobuf:"varint,4,opt,name=unverified,proto3" json:"unverified,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3026,6 +3040,13 @@ func (x *GateSharer) GetProject() string {
 		return x.Project
 	}
 	return ""
+}
+
+func (x *GateSharer) GetUnverified() bool {
+	if x != nil {
+		return x.Unverified
+	}
+	return false
 }
 
 // GateWaiter is a command that waits for a gate.
@@ -4736,11 +4757,14 @@ const file_machine_v1_machine_proto_rawDesc = "" +
 	"\x17GateServiceShareRequest\x12;\n" +
 	"\x04name\x18\x01 \x01(\tB'\xbaH$\xc8\x01\x01r\x1f2\x1d^[A-Za-z][A-Za-z0-9_-]{0,39}$R\x04name\x12$\n" +
 	"\atask_id\x18\x02 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\x06taskId\x12\x19\n" +
-	"\x03pid\x18\x03 \x01(\x05B\a\xbaH\x04\x1a\x02 \x00R\x03pid\"`\n" +
+	"\x03pid\x18\x03 \x01(\x05B\a\xbaH\x04\x1a\x02 \x00R\x03pid\"\x80\x01\n" +
 	"\x18GateServiceShareResponse\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06holder\x18\x02 \x01(\tR\x06holder\x12\x18\n" +
-	"\aalready\x18\x03 \x01(\bR\aalready\"_\n" +
+	"\aalready\x18\x03 \x01(\bR\aalready\x12\x1e\n" +
+	"\n" +
+	"unverified\x18\x04 \x01(\bR\n" +
+	"unverified\"_\n" +
 	"\x18GateServiceAdmitResponse\x12+\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x15.machine.v1.GateStateR\x05state\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xeb\x03\n" +
@@ -4758,12 +4782,15 @@ const file_machine_v1_machine_proto_rawDesc = "" +
 	"\aproject\x18\v \x01(\tR\aproject\x120\n" +
 	"\asharers\x18\r \x03(\v2\x16.machine.v1.GateSharerR\asharers\x120\n" +
 	"\awaiters\x18\x0e \x03(\v2\x16.machine.v1.GateWaiterR\awaitersJ\x04\b\x05\x10\x06J\x04\b\n" +
-	"\x10\vJ\x04\b\f\x10\rR\awaitingR\x10waiting_task_idsR\x10waiting_projects\"Q\n" +
+	"\x10\vJ\x04\b\f\x10\rR\awaitingR\x10waiting_task_idsR\x10waiting_projects\"q\n" +
 	"\n" +
 	"GateSharer\x12\x10\n" +
 	"\x03who\x18\x01 \x01(\tR\x03who\x12\x17\n" +
 	"\atask_id\x18\x02 \x01(\tR\x06taskId\x12\x18\n" +
-	"\aproject\x18\x03 \x01(\tR\aproject\"Q\n" +
+	"\aproject\x18\x03 \x01(\tR\aproject\x12\x1e\n" +
+	"\n" +
+	"unverified\x18\x04 \x01(\bR\n" +
+	"unverified\"Q\n" +
 	"\n" +
 	"GateWaiter\x12\x10\n" +
 	"\x03who\x18\x01 \x01(\tR\x03who\x12\x17\n" +

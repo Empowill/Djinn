@@ -94,6 +94,32 @@ func TestRunGate(t *testing.T) {
 	}
 }
 
+// TestRunGateShareUnverified (Q857 A): over TCP, where the djinn reads no process at the other end, djinn gate share
+// shares the gate held alone for its own process and says that process was not verified.
+func TestRunGateShareUnverified(t *testing.T) {
+	t.Parallel()
+	g := gate.New(nil, nil, nil)
+	hold, err := g.Take(t.Context(), gate.Request{Name: "stack", PID: os.Getpid()}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hold.Give()
+	mux := http.NewServeMux()
+	mux.Handle(gate.Handler(g))
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	var out, errs bytes.Buffer
+	code := runGateShare([]string{"stack", "--task-id", "", "--addr", srv.URL}, &out, &errs)
+	want := "djinn: gate stack: this process (" + strconv.Itoa(os.Getpid()) + ") not verified: the djinn serves over TCP\n"
+	if code != 0 || !strings.Contains(errs.String(), "djinn: gate stack: shared by") || !strings.Contains(errs.String(), want) {
+		t.Errorf("djinn gate share over TCP = %d\n%s%s", code, out.String(), errs.String())
+	}
+	if st := g.List(); len(st) != 1 || len(st[0].Sharers) != 1 || !st[0].Sharers[0].Unverified {
+		t.Errorf("gates: %+v; want stack shared, marked unverified", st)
+	}
+}
+
 // TestRunGateShare covers runGateShare's exit codes, djinn gate share: 2 on a wrong argument, a name or a task the
 // request would refuse, said before any djinn is reached (PR #57, Greptile); 1 when the djinn refuses the share.
 func TestRunGateShare(t *testing.T) {

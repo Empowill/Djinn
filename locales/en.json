@@ -2010,6 +2010,8 @@
   "gates.free": "free",
   "gates.ifrit": "an ifrit keeps it while it is lit",
   "gates.takes_slot": "takes a worker's slot",
+  "gates.unverified": "pid not verified",
+  "gates.unverified_title": "Shared by djinn gate share over TCP (Windows, djinn up --browser): Djinn took the process its call named on its word",
   "gates.held_by": "{holder}, for {time}",
   "gates.uses": "uses {cpu} CPU, {memory}",
   "gates.expires": "taken back at {time} at the latest",
