@@ -10,7 +10,8 @@
 // first (Q26), then the work of its first azima (Task.rank). A holder keeps its gate until it gives it back, its
 // connection ends, its process ends or the timeout it asked for passes: none is taken back for a request that goes
 // first, nor for holding long (G5 of L04); one held past 3 times its usual hold, or an hour unmeasured, is told to the
-// lead (Tasks.HoldsLong).
+// lead (Tasks.HoldsLong): past AloneLimit, a hold alone or heavy is made shared and light, the
+// holder running on, and the next in line passes (piste D of L127).
 // A lit ifrit's gate has no timeout: it is held until the ifrit goes out or ends, at its out time at the latest (T51),
 // and goes to no one first for it. A gate held outside a running worker takes a worker's slot.
 // A task never waits for itself (Q684): a request that would wait, through a holder or the waiters ahead of it, for a
@@ -146,6 +147,12 @@ const (
 	DefaultHeavyCPU    = time.Minute
 )
 
+// DefaultAloneLimit is how long a holder keeps its gate alone, or the heavy turn, before it is made shared (AloneLimit,
+// piste D of L127, Q773 A): the next in line passes, the holder runs on. Twice the longest legitimate hold measured
+// (a push check's test suite, 8 to 13 minutes under load), a fraction of the worst case it bounds (W606's 2-hour bench
+// that held stack@dolmen and the heavy turn on 2/12).
+const DefaultAloneLimit = 30 * time.Minute
+
 // Gates grants the gates. Its zero value is not usable: New makes one.
 type Gates struct {
 	machine Machine                             // nil: never under pressure, its memory unknown
@@ -157,6 +164,7 @@ type Gates struct {
 	read    Read                                // nil: holders not measured
 	freed   func()                              // called when a gate is given or taken back (Freed)
 	heavy   machine.Cost                        // a command measured past either is heavy (Heavy)
+	alone   time.Duration                       // how long a gate is held alone, or the heavy turn, before it is shared (AloneLimit)
 	minLong time.Duration                       // MinLongHold; tests shorten it
 	noLong  time.Duration                       // UnmeasuredLong; tests shorten it
 	memWait time.Duration                       // MemoryWait; tests shorten it
@@ -186,6 +194,7 @@ type waiter struct {
 	heavy                   bool                              // the command was measured heavy: it goes one at a time (Heavy)
 	exclusive               bool                              // held alone under a gate its project declares: it waits for those that share it too
 	opened                  time.Time                         // when djinn gate share made its hold alone shared, keeping its place (Share); zero: never; guarded by Gates.mu
+	demoted                 time.Time                         // when its hold alone, or its heavy turn, passed AloneLimit and was shared (demote); zero: never; guarded by Gates.mu
 	unverified              bool                              // shared on the pid its call named, which Djinn could not check (Share); guarded by Gates.mu
 	label                   string                            // how a reason names the declared gate it is for, "stack (dolmen, .agents/djinn.yaml)"; "" for another
 	find                    func(skip func(pid int) bool) int // finds the admitted command's process (Request.Find)
@@ -230,7 +239,7 @@ func New(m Machine, costs Costs, tasks Tasks) *Gates {
 	return &Gates{
 		machine: m, costs: costs, tasks: tasks, tick: time.Second, findBy: 3 * time.Second, held: map[string]*waiter{},
 		shared: map[*waiter]bool{}, minLong: MinLongHold, noLong: UnmeasuredLong, memWait: MemoryWait,
-		log:    &memoryLog{},
+		log: &memoryLog{}, alone: DefaultAloneLimit,
 		heavy:  machine.Cost{Peak: DefaultHeavyMemory, CPU: DefaultHeavyCPU},
 		within: machine.Within, lang: render.SystemLanguage(),
 	}
@@ -246,6 +255,16 @@ func (g *Gates) Heavy(memory uint64, cpu time.Duration) {
 	}
 	if cpu > 0 {
 		g.heavy.CPU = cpu
+	}
+}
+
+// AloneLimit sets how long a holder keeps its gate alone, or the heavy turn, before Djinn makes it shared; 0 keeps
+// DefaultAloneLimit. djinn up reads it in the window's settings.
+func (g *Gates) AloneLimit(d time.Duration) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if d > 0 {
+		g.alone = d
 	}
 }
 
@@ -628,9 +647,10 @@ func (g *Gates) interval(w *waiter, outside bool) *machinev1.GateInterval {
 		Mode: mode, Heavy: w.heavy, WaitCause: w.waitCause, WaitReason: w.waited(),
 		PeakMemoryBytes: w.use.GetPeakMemoryBytes(), Unmeasured: w.unmeasured, Outside: outside && (!w.shared || w.heavy),
 	}
-	if !w.opened.IsZero() {
-		// Shared by djinn gate share: its time alone was kept then (Share); this one starts there, with no wait.
-		iv.AskedTime, iv.GrantTime = timestamppb.New(w.opened), timestamppb.New(w.opened)
+	if from := later(w.opened, w.demoted); !from.IsZero() {
+		// Shared by djinn gate share, or past AloneLimit: its time alone was kept then (Share, demote); this one starts
+		// there, with no wait.
+		iv.AskedTime, iv.GrantTime = timestamppb.New(from), timestamppb.New(from)
 		iv.WaitCause, iv.WaitReason = machinev1.GateWaitCause_GATE_WAIT_CAUSE_NONE, ""
 	}
 	return iv
@@ -662,7 +682,16 @@ func (g *Gates) keep(ctx context.Context, w *waiter) {
 	defer logx.Crash("gate keep", "gate", w.name, "task", w.taskID)
 	tick := time.NewTicker(g.tick)
 	defer tick.Stop()
-	var limit, long <-chan time.Time
+	var limit, long, alone <-chan time.Time
+	g.mu.Lock()
+	aloneFor := g.alone
+	g.mu.Unlock()
+	if !w.ifrit && (!w.shared || w.heavy) && aloneFor > 0 {
+		// A lit ifrit holds its gates alone until it goes out (T51): its out time bounds it, not this.
+		timer := time.NewTimer(time.Until(w.since.Add(aloneFor)))
+		defer timer.Stop()
+		alone = timer.C
+	}
 	if w.timed {
 		timer := time.NewTimer(time.Until(w.since.Add(w.timeout)))
 		defer timer.Stop()
@@ -686,6 +715,8 @@ func (g *Gates) keep(ctx context.Context, w *waiter) {
 			return
 		case <-long:
 			g.holdsLong(w)
+		case <-alone:
+			g.demote(w, aloneFor)
 		case <-tick.C:
 			if w.pid != 0 && !alive(w.pid) {
 				if w.admission {
@@ -729,6 +760,60 @@ func (g *Gates) readEvery(w *waiter) time.Duration {
 		return min(g.every, g.tick)
 	}
 	return g.every
+}
+
+// demote makes the hold w, alone or heavy past limit, shared and light (piste D of L127, Q773 A): the next in line
+// passes, as for a hold djinn gate share opened, but one that waits to hold the gate alone no longer waits for it
+// (sharer). Nothing is taken back and the holder runs on: its process is not touched. Its task's events, its lead and
+// the log say who passed the limit and by how much.
+func (g *Gates) demote(w *waiter, limit time.Duration) {
+	outside := g.outside(w.taskID) // Read without g.mu, as give and Share do.
+	g.mu.Lock()
+	if !g.holds(w) || w.leaving || w.shared && !w.heavy {
+		g.mu.Unlock()
+		return // Given back, or shared by djinn gate share, meanwhile.
+	}
+	// Its time alone, or heavy, is kept now, as a hold given back; the rest, shared and light, once it is (interval).
+	before := g.interval(w, outside)
+	now := time.Now()
+	before.ReleaseTime = timestamppb.New(now)
+	if g.held[w.name] == w {
+		delete(g.held, w.name)
+	}
+	heavy := w.heavy
+	w.shared, w.exclusive, w.heavy, w.demoted = true, false, false, now
+	g.shared[w] = true
+	held := rounded(now.Sub(w.since))
+	g.mu.Unlock()
+	lctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	g.log.Add(lctx, before)
+	cancel()
+	what := "held alone"
+	if heavy {
+		what = "held alone as a heavy command"
+	}
+	over := rounded(max(held-limit, 0))
+	// In English: the keys of the gates' notes live in locales/, which W1766 rewrites meanwhile.
+	g.note(w, fmt.Sprintf("%s for %s, %s past the limit of %s: now shared, the next in line passes; the command runs on",
+		what, held, over, limit))
+	logx.L().Warn("a gate held alone past its limit is now shared", "gate", w.name, "holder", w.who, "task", w.taskID,
+		"held", held, "limit", limit, "over", over, "heavy", heavy)
+	if w.taskID != "" && g.tasks != nil {
+		g.tasks.HoldsLong(w.taskID, fmt.Sprintf("Djinn: %s %s gate %s for %s, past the limit of %s: the gate is now "+
+			"shared, the next in line passes; the command runs on.", w.who, what, w.name, held, limit))
+	}
+	g.pass(context.Background())
+	if g.freed != nil {
+		g.freed()
+	}
+}
+
+// later is the later of a and b.
+func later(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
 }
 
 // holdsLong tells w's task, and its lead, that w holds its gate long; a holder outside any task is logged. Nothing is
@@ -1323,13 +1408,15 @@ func granted(a, b *waiter) bool {
 	return a.since.Before(b.since) || a.since.Equal(b.since) && a.seq < b.seq
 }
 
-// sharer is the first granted of those that share the declared gate w waits to hold alone, leaving out w's own task's:
+// sharer is the first granted of those that share the declared gate w waits to hold alone, leaving out w's own task's
+// and the holds shared past AloneLimit (demote), which would keep it waiting as long as they held it alone:
 // one of its commands may run the other (a beside command whose script runs djinn gate run with the gate), and would
 // wait for itself. nil when none does. The caller holds g.mu.
 func (g *Gates) sharer(w *waiter) *waiter {
 	var found *waiter
 	for h := range g.shared {
-		if h.name == w.name && (w.taskID == "" || h.taskID != w.taskID) && (found == nil || granted(h, found)) {
+		if h.name == w.name && h.demoted.IsZero() && (w.taskID == "" || h.taskID != w.taskID) &&
+			(found == nil || granted(h, found)) {
 			found = h
 		}
 	}

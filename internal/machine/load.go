@@ -98,6 +98,24 @@ func ReadHeavy(home string) (memory uint64, cpu time.Duration) {
 	return uint64(settings.GetHeavyCommandMemoryMib()) << 20, time.Duration(settings.GetHeavyCommandCpuSeconds()) * time.Second
 }
 
+// ReadAloneLimit reads how long a command holds its gate alone, or the heavy turn, before it is made shared, from
+// settings.json in home (ui.v1.Settings.gate_alone_limit_minutes); 0 when the file does not set it or cannot be read:
+// the default then.
+func ReadAloneLimit(home string) time.Duration {
+	if home == "" {
+		return 0
+	}
+	data, err := os.ReadFile(filepath.Join(home, settingsFile))
+	if err != nil {
+		return 0
+	}
+	var settings uiv1.Settings
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(data, &settings); err != nil {
+		return 0
+	}
+	return time.Duration(settings.GetGateAloneLimitMinutes()) * time.Minute
+}
+
 // ReadLeadDriven tells whether settings.json in home says that Djinn drives the lead (ui.v1.Settings.lead_driven,
 // decision Q31, Q51): true unless the file says false.
 func ReadLeadDriven(home string) bool {

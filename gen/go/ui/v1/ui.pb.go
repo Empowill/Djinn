@@ -582,9 +582,13 @@ type Settings struct {
 	Migrations []string `protobuf:"bytes,18,rep,name=migrations,proto3" json:"migrations,omitempty"`
 	// The workers' instructions on this machine, by kind of task (LeadService.Instructions, the Summoning Circle): the
 	// default of every project, which a project's repository, then the developer's own file of it, win over.
-	Instructions  *v11.WorkerInstructions `protobuf:"bytes,19,opt,name=instructions,proto3" json:"instructions,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Instructions *v11.WorkerInstructions `protobuf:"bytes,19,opt,name=instructions,proto3" json:"instructions,omitempty"`
+	// A command that holds its gate alone, or the heavy turn, this many minutes is made shared: the next in line passes,
+	// the command runs on (piste D of L127). A lit ifrit is not bounded so. Unset or 0: 30. djinn up reads it as it
+	// starts.
+	GateAloneLimitMinutes *uint32 `protobuf:"varint,20,opt,name=gate_alone_limit_minutes,json=gateAloneLimitMinutes,proto3,oneof" json:"gate_alone_limit_minutes,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *Settings) Reset() {
@@ -748,6 +752,13 @@ func (x *Settings) GetInstructions() *v11.WorkerInstructions {
 		return x.Instructions
 	}
 	return nil
+}
+
+func (x *Settings) GetGateAloneLimitMinutes() uint32 {
+	if x != nil && x.GateAloneLimitMinutes != nil {
+		return *x.GateAloneLimitMinutes
+	}
+	return 0
 }
 
 // SignInRef names a sign-in of an agent: its own (no account) or one of its accounts.
@@ -2780,7 +2791,7 @@ const file_ui_v1_ui_proto_rawDesc = "" +
 	"\x05chord\x18\x01 \x01(\tR\x05chord\x12#\n" +
 	"\rdefault_chord\x18\x02 \x01(\tR\fdefaultChord\x12\x1c\n" +
 	"\tavailable\x18\x03 \x01(\bR\tavailable\x12\x18\n" +
-	"\aproblem\x18\x04 \x01(\tR\aproblem\"\x83\t\n" +
+	"\aproblem\x18\x04 \x01(\tR\aproblem\"\xde\t\n" +
 	"\bSettings\x12\x1f\n" +
 	"\bshortcut\x18\x01 \x01(\tH\x00R\bshortcut\x88\x01\x01\x12,\n" +
 	"\x04load\x18\x02 \x01(\x0e2\x13.djinn.v1.LoadNotchH\x01R\x04load\x88\x01\x01\x12=\n" +
@@ -2807,7 +2818,8 @@ const file_ui_v1_ui_proto_rawDesc = "" +
 	"\n" +
 	"migrations\x18\x12 \x03(\tR\n" +
 	"migrations\x12?\n" +
-	"\finstructions\x18\x13 \x01(\v2\x1b.plan.v1.WorkerInstructionsR\finstructionsB\v\n" +
+	"\finstructions\x18\x13 \x01(\v2\x1b.plan.v1.WorkerInstructionsR\finstructions\x12<\n" +
+	"\x18gate_alone_limit_minutes\x18\x14 \x01(\rH\bR\x15gateAloneLimitMinutes\x88\x01\x01B\v\n" +
 	"\t_shortcutB\a\n" +
 	"\x05_loadB\x15\n" +
 	"\x13_ifrit_idle_minutesB\x0e\n" +
@@ -2815,7 +2827,8 @@ const file_ui_v1_ui_proto_rawDesc = "" +
 	"\f_lead_pinnedB\x1b\n" +
 	"\x19_heavy_command_memory_mibB\x1c\n" +
 	"\x1a_heavy_command_cpu_secondsB\x17\n" +
-	"\x15_brake_memory_percent\"T\n" +
+	"\x15_brake_memory_percentB\x1b\n" +
+	"\x19_gate_alone_limit_minutes\"T\n" +
 	"\tSignInRef\x12-\n" +
 	"\bprovider\x18\x01 \x01(\x0e2\x11.plan.v1.ProviderR\bprovider\x12\x18\n" +
 	"\aaccount\x18\x02 \x01(\tR\aaccount\"\xc3\x02\n" +

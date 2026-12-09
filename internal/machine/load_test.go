@@ -172,6 +172,21 @@ func TestReadHeavy(t *testing.T) {
 	}
 }
 
+// TestReadAloneLimit: how long a gate is held alone before it is shared, from settings.json; 0 where it does not say.
+func TestReadAloneLimit(t *testing.T) {
+	t.Parallel()
+	if got := ReadAloneLimit(""); got != 0 {
+		t.Errorf("no home: %v", got)
+	}
+	for settings, want := range map[string]time.Duration{
+		``: 0, `{"gateAloneLimitMinutes":`: 0, `{"heavyCommandCpuSeconds":120}`: 0, `{"gateAloneLimitMinutes":45}`: 45 * time.Minute,
+	} {
+		if got := ReadAloneLimit(settingsHome(t, settings)); got != want {
+			t.Errorf("ReadAloneLimit(%q) = %v, want %v", settings, got, want)
+		}
+	}
+}
+
 // TestReadLeadDriven: whether Djinn drives the lead, true unless settings.json says false.
 func TestReadLeadDriven(t *testing.T) {
 	t.Parallel()
