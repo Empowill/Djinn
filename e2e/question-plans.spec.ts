@@ -133,3 +133,104 @@ test("an option with a plan says what it launches; the answer launches it and li
     djinn("wish", "pause", wishId);
   }
 });
+
+// W1570: an image dropped on the note of an answer joins it as a chip, as on Write to the Djinn; the answer then goes
+// to the lead, its plan not launched even in one click, and Djinn keeps the image in the wish, named by the answer.
+test("an image joined to the note goes with the answer, to the lead: its plan does not launch", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (err) => errors.push(err.message));
+  const title = `Shoot the oil ${randomUUID().slice(0, 8)}`;
+  const wishId = JSON.parse(djinn("wish", "make", title, "--json")).wish
+    .id as string;
+  try {
+    const file = path.join(
+      fs.mkdtempSync(path.join(os.tmpdir(), "djinn-e2e-plans-")),
+      "a.md",
+    );
+    fs.writeFileSync(
+      file,
+      "option: A\ntitle: Fill the lamp\nprovider: fake\n\ntext filled\n",
+    );
+    const asked = JSON.parse(
+      djinn(
+        "question",
+        "ask",
+        "Which oil for the screenshot?",
+        wishId,
+        "--options",
+        "Olive",
+        "--options",
+        "Paraffin",
+        "--recommendation",
+        "A: it smells better.",
+        "--plan-file",
+        file,
+        "--json",
+      ),
+    ).question as { code: string };
+    await page.goto(process.env.DJINN_URL!);
+    await page.locator(".wish-nav").filter({ hasText: title }).click();
+    const card = page
+      .locator(".question-card")
+      .filter({ hasText: "Which oil for the screenshot?" });
+    const rub = card.locator(".lamp-rub");
+    await expect(rub).toHaveText(/Build/);
+
+    // A PNG of 40 by 20 pixels, made in the page: no file on disk.
+    const png = await page.evaluateHandle(async () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 40;
+      canvas.height = 20;
+      const ctx = canvas.getContext("2d")!;
+      ctx.fillStyle = "#c87814";
+      ctx.fillRect(0, 0, 40, 20);
+      const blob = await new Promise<Blob>((resolve) =>
+        canvas.toBlob((b) => resolve(b!), "image/png"),
+      );
+      const data = new DataTransfer();
+      data.items.add(new File([blob], "shot.png", { type: "image/png" }));
+      return data;
+    });
+    const note = card.locator(".question-note");
+    await note.dispatchEvent("dragenter", { dataTransfer: png });
+    await expect(note.locator(".lead-drop")).toContainText("1 image");
+    await note.dispatchEvent("drop", { dataTransfer: png });
+    const chip = note.locator(".lead-file");
+    await expect(chip).toHaveCount(1);
+    await expect(chip.locator(".lead-file-name")).toHaveText("shot.png");
+    await expect(chip.locator(".lead-file-size")).toContainText("40×20");
+    await expect(
+      card.getByRole("button", { name: "Attach files" }),
+    ).toBeVisible();
+    // A file counts as a note: the answer goes to the lead.
+    await expect(rub).toHaveText(/To the lead/);
+    await card.screenshot({
+      path: path.join(shots, "question-note-files.png"),
+    });
+
+    await rub.click();
+    await expect(card).toHaveCount(0);
+    await expect
+      .poll(
+        () =>
+          JSON.parse(
+            djinn("question", "get", asked.code, "--wish-id", wishId, "--json"),
+          ).question?.answer?.files?.[0] ?? "",
+      )
+      .toMatch(/^Files: .*-shot\.png \(image\/png, \d+ B, 40×20\)$/);
+    const kept = fs.readdirSync(
+      path.join(process.env.DJINN_E2E_HOME!, "wishes", wishId, "files"),
+    );
+    expect(kept.filter((name) => name.endsWith("-shot.png"))).toHaveLength(1);
+    // Nothing launched: the plan waits for the lead.
+    const tasks =
+      JSON.parse(djinn("task", "list", "--wish-id", wishId, "--json")).tasks ??
+      [];
+    expect(tasks).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    djinn("wish", "pause", wishId);
+  }
+});

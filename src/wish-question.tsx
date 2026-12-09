@@ -15,7 +15,9 @@
 // lead), answers with the option selected, the recommended one until you pick another, and the note with it. When a
 // mockup option is selected within its rounds, only "Cancel · nothing starts" and "Iterate · round n/m" stay. An option
 // only picks: nothing but the answer button,
-// Enter in the note or Ctrl+Enter on the card answers (W574). Open, it says how much it holds up: red when a task
+// Enter in the note or Ctrl+Enter on the card answers (W574). Files pasted into the note, dropped on it or chosen with
+// the paper clip beside it go with the answer (attachments.tsx, as with a message to the Djinn): an answer with a file
+// is one with a note, its option's plan goes to the lead (W1570). Open, it says how much it holds up: red when a task
 // waits for it, orange under its before words ("before the merge"), grey when it can wait. Being investigated, it
 // folds to one line out of the way, and opens on a click; revised, it waits for you again, in its place. Answered, it
 // is a decision: no mark asks to read or approve it again, and the decision log shows it. Djinn types each answer in
@@ -89,6 +91,18 @@ import { placeTaken } from "./scroll-anchor";
 import { questionPerch } from "./data/eye";
 import { EyePerch } from "./djinn-eye";
 import { t } from "./i18n";
+import {
+  AttachButton,
+  DropVeil,
+  FileChips,
+  type LeadFileInit,
+  leadFiles,
+  maxFiles,
+  type PastedFile,
+  pasteFiles,
+  useAttachments,
+  useFileDrop,
+} from "./attachments";
 import { CommandText } from "./copy-command";
 import { TextField, useTyped } from "./text-field";
 import { MoveLink } from "./link";
@@ -116,10 +130,13 @@ const OPTIONS = ".question-options .option";
 const SELECTED = `${OPTIONS}[aria-pressed="true"]`;
 export const NOTE_KEY = "e";
 
-// The pick and the note of an answer djinn has not taken yet, by question: the card leaves the open ones at once
-// (sendAnswer), and the one a refusal brings back opens on them, not on the recommended option and an empty note. An
-// answer or an Enlighten me djinn takes drops them.
-const unsent = new Map<string, { choice: Choice; note: string }>();
+// The pick, the note and the files of an answer djinn has not taken yet, by question: the card leaves the open ones at
+// once (sendAnswer), and the one a refusal brings back opens on them, not on the recommended option, an empty note and
+// no file. An answer or an Enlighten me djinn takes drops them.
+const unsent = new Map<
+  string,
+  { choice: Choice; note: string; files?: readonly PastedFile[] }
+>();
 
 // choiceIn is where the focus goes on a question of the column: its option selected (the recommended one until you
 // pick another), else the question itself.
@@ -168,12 +185,13 @@ export const WishQuestion = memo(function WishQuestion({
   keys?: QuestionKeys;
   // The wish has no lead session: no lead is told the answer, it waits in the wish's brief.
   noLead?: boolean;
-  // Answers the question; resolves once djinn has it. The question shows answered before (sendAnswer); a rejection
-  // brings the card back open, on the pick and the note it sent.
+  // Answers the question, with the files joined to the note; resolves once djinn has it. The question shows answered
+  // before (sendAnswer); a rejection brings the card back open, on the pick and the note it sent, its files kept.
   onAnswer: (
     choice: Choice,
     note: string,
     question?: Question,
+    files?: LeadFileInit[],
   ) => Promise<void>;
   // Asks the lead to investigate before deciding, the note saying what to look into.
   onEnlighten?: (note: string, question?: Question) => Promise<void>;
@@ -213,6 +231,15 @@ export const WishQuestion = memo(function WishQuestion({
   // The note is the field's own: a key renders the card only when it turns the plan over to the lead (W526).
   const typed = useTyped(noteShape, draft?.note);
   const note = typed.text;
+  // The files joined to the note, sent with the answer: pasted, dropped on the note or chosen.
+  const { attachments, state: joined } = useAttachments(draft?.files);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
   const [sending, setSending] = useState(false);
   const [unpicked, setUnpicked] = useState(false);
   // The gesture the card plays, and whether its button is still down. It lasts while its answer leaves, the chosen
@@ -246,8 +273,15 @@ export const WishQuestion = memo(function WishQuestion({
   const row = !!onSelect && !answered && !withdrawn;
   const card = useRef<HTMLElement>(null);
   const noteField = useRef<HTMLTextAreaElement>(null);
-  // The plan reads only whether the note holds something.
-  const noted = typed.shown ? "noted" : "";
+  const drop = useFileDrop({
+    busy: sending,
+    onFiles: (files) => {
+      void attachments.keep(files);
+      noteField.current?.focus({ preventScroll: true });
+    },
+  });
+  // The plan reads only whether the note holds something: a file counts as a note.
+  const noted = typed.shown || joined.files.length > 0 ? "noted" : "";
   const outcome = useMemo(
     () => (choice !== undefined ? answerOutcome(q, choice, noted) : undefined),
     [q, choice, noted],
@@ -297,8 +331,14 @@ export const WishQuestion = memo(function WishQuestion({
     const written = typed.read();
     unsent.set(q.id, { choice, note: written });
     void play("rub", async () => {
-      await onAnswer(choice, written.trim(), q);
+      // A file still being prepared, a screenshot pasted just before Enter, goes with the answer.
+      await attachments.settled();
+      const kept = attachments.get().files;
+      unsent.set(q.id, { choice, note: written, files: kept });
+      const files = await leadFiles(kept);
+      await onAnswer(choice, written.trim(), q, files);
       unsent.delete(q.id);
+      attachments.clear();
     });
   };
 
@@ -632,25 +672,58 @@ export const WishQuestion = memo(function WishQuestion({
       })}
     </div>
   );
+  const keep = (files: readonly File[] | Promise<readonly File[]>) => {
+    void attachments.keep(files);
+    noteField.current?.focus({ preventScroll: true });
+  };
   const gestures = (
     <>
       {q.options.length === 0 && (
         <PlanLine question={q} plan={planOf(q, Choice.YES)} />
       )}
-      <TextField
-        fieldRef={noteField}
-        text={note}
-        onText={typed.type}
-        onKeyDown={handleTextareaKeyDown}
-        placeholder={
-          q.options.length
-            ? t("question.note_placeholder")
-            : t("question.answer_placeholder")
-        }
-        rows={2}
-        maxLength={NOTE_MAX}
-        aria-label={t("question.note_label")}
-      />
+      <div className="question-note" {...drop.handlers}>
+        <DropVeil dragged={drop.dragged} />
+        <FileChips
+          files={joined.files}
+          busy={sending}
+          label={t("question.files")}
+          onRemove={(id) => {
+            attachments.remove(id);
+            noteField.current?.focus({ preventScroll: true });
+          }}
+        />
+        <div className="question-note-row">
+          <TextField
+            fieldRef={noteField}
+            text={note}
+            onText={typed.type}
+            onKeyDown={handleTextareaKeyDown}
+            onPaste={(event) => {
+              if (!sending) pasteFiles(event, keep, () => live.current);
+            }}
+            placeholder={
+              q.options.length
+                ? t("question.note_placeholder")
+                : t("question.answer_placeholder")
+            }
+            rows={2}
+            maxLength={NOTE_MAX}
+            aria-label={t("question.note_label")}
+          />
+          <AttachButton
+            className="icon-button question-attach"
+            disabled={sending || joined.files.length >= maxFiles}
+            onFiles={(files) => {
+              if (files.length > 0) keep(files);
+            }}
+          />
+        </div>
+        {joined.error && (
+          <p className="question-hint unpicked" role="alert">
+            {joined.error}
+          </p>
+        )}
+      </div>
       {(unpicked || noLead) && (
         <p
           className={`question-hint${unpicked ? " unpicked" : ""}`}
