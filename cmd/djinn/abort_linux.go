@@ -263,11 +263,3 @@ func coreProcess(path string) (pid, ppid int, ok bool) {
 const ntPrpsinfo = 3
 
 func align4(n uint32) uint64 { return (uint64(n) + 3) &^ 3 }
-
-// fileID is the inode of the file info says of, to know a file again after a rename.
-func fileID(info os.FileInfo) uint64 {
-	if st, ok := info.Sys().(*syscall.Stat_t); ok {
-		return st.Ino
-	}
-	return 0
-}
