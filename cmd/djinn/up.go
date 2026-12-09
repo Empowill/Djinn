@@ -184,6 +184,9 @@ func runUp(args []string) (restart bool, err error) {
 	if err != nil {
 		return false, err
 	}
+	// Where this djinn up's output starts in the console log, read before it writes there: the start after a crash
+	// copies what it wrote last (abort.go).
+	console := consoleOffset(home)
 	if p, ok := machine.ReadBrake(home); ok && !brakeFixed {
 		brakeMemory = p
 	}
@@ -219,11 +222,15 @@ func runUp(args []string) (restart bool, err error) {
 	}
 	defer lock.Release() //nolint:errcheck // Closing the file lets the lock go; the process ends it anyway.
 	unclean := false
+	var crash crashFound
+	crashRead := false
 	if addr, err := server.ReadAddr(home); err == nil {
 		// A djinn up older than the lock may run on the folder still.
 		if cli.Alive(addr) {
 			return false, showRunning(addr, flags)
 		}
+		// The last lines of its standard error and its core go to the crash file before the log keeps it (W1817).
+		crash, crashRead = readCrash(home)
 		fmt.Fprintln(os.Stderr, "djinn: the last djinn up did not stop cleanly; starting again")
 		unclean = true
 	}
@@ -246,6 +253,27 @@ func runUp(args []string) (restart bool, err error) {
 		"flags", flagNames(flags))
 	if unclean {
 		logx.L().Warn("the last djinn up did not stop cleanly", "addr", filepath.Join(home, server.AddrFile))
+	}
+	if crashRead {
+		logx.L().Warn("what the last djinn up left", "pid", crash.run.Pid, "stderr", crash.source,
+			"lines", len(crash.lines), "core", crash.core, "no_core", crash.noCore)
+		if crash.core != "" {
+			go func() {
+				defer logx.Crash("keep the last core")
+				if err := copyCore(home, crash.core); err != nil {
+					logx.L().Warn("keep the last core", "core", crash.core, "err", err)
+					return
+				}
+				logx.L().Info("kept the last core", "core", keptCore(home, crash.core))
+			}()
+		}
+	}
+	// A crash of this djinn up, or of its web process, leaves a core and how to find its standard error (abort.go).
+	noteRun(home, started, console)
+	if did, err := armCores(); err != nil {
+		logx.L().Info("no core asked", "why", err)
+	} else {
+		logx.L().Info("core asked", "did", did)
 	}
 	for _, line := range restored {
 		logx.L().Warn("a cut restore", "did", line)
@@ -751,6 +779,9 @@ func runUp(args []string) (restart bool, err error) {
 		defer logx.Crash("serve")
 		served <- server.Serve(ctx, ln, h)
 	}()
+	if afterServe != nil {
+		go afterServe()
+	}
 	// Once asked to stop, the window and the server are waited for; a restart that hangs starts the newer djinn all
 	// the same before it exits.
 	down.BeforeExit = func() {
