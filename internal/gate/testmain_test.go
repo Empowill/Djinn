@@ -75,7 +75,8 @@ type tasks struct {
 	works  map[string]bool
 	ifrits map[string]ifritAt
 	notes  []string
-	long   []string // what HoldsLong told
+	noting chan struct{} // closed at the next note: waitNoted waits on it
+	long   []string      // what HoldsLong told
 }
 
 func (f *tasks) HoldsLong(id, line string) {
@@ -176,12 +177,40 @@ func (f *tasks) Note(id string, ev harness.Event) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.notes = append(f.notes, id+" "+ev.Text)
+	if f.noting != nil {
+		close(f.noting)
+		f.noting = nil
+	}
 }
 
 func (f *tasks) noted() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.notes)
+}
+
+// waitNoted waits, at most 5 s, until the notes taken say ok, waking at each note rather than polling; it gives the
+// notes, and whether they said it.
+func (f *tasks) waitNoted(ok func(notes []string) bool) ([]string, bool) {
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	for {
+		f.mu.Lock()
+		notes := slices.Clone(f.notes)
+		if f.noting == nil {
+			f.noting = make(chan struct{})
+		}
+		next := f.noting
+		f.mu.Unlock()
+		if ok(notes) {
+			return notes, true
+		}
+		select {
+		case <-next:
+		case <-deadline.C:
+			return notes, false
+		}
+	}
 }
 
 // times replaces the durations of a text by Ns: a loaded machine takes longer.
