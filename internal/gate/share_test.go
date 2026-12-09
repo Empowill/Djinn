@@ -1,10 +1,14 @@
 package gate
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -14,6 +18,7 @@ import (
 
 	djinnv1 "github.com/empowill/djinn/gen/go/djinn/v1"
 	machinev1 "github.com/empowill/djinn/gen/go/machine/v1"
+	"github.com/empowill/djinn/gen/go/machine/v1/machinev1connect"
 	"github.com/empowill/djinn/internal/machine"
 	djinnserver "github.com/empowill/djinn/internal/server"
 	"github.com/empowill/djinn/locales"
@@ -54,6 +59,7 @@ func TestServiceShare(t *testing.T) {
 	}{
 		{"ancestors", serviceShareAncestors},
 		{"peer pid", serviceSharePeer},
+		{"a pid named by another, over a real server", serviceShareSpoof},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -66,7 +72,7 @@ func TestServiceShare(t *testing.T) {
 func shareRefusedFrench(t *testing.T) {
 	g := New(calm(), peaks{}, nil)
 	g.lang = "fr"
-	_, _, _, err := g.Share(t.Context(), "", "codegen", 4242)
+	_, _, _, err := g.Share(t.Context(), "", "codegen", 4242, false)
 	var refused *RefusedError
 	if !errors.As(err, &refused) {
 		t.Fatalf("Share = %v", err)
@@ -103,7 +109,7 @@ func shareRecette(t *testing.T) {
 	notGranted(t, reader, "W3's reader while W1 holds the stack alone")
 
 	// A process the hold does not run is refused, saying who holds the gate.
-	_, _, _, err := g.Share(t.Context(), "", "stack", 999)
+	_, _, _, err := g.Share(t.Context(), "", "stack", 999, false)
 	var refused *RefusedError
 	if !errors.As(err, &refused) {
 		t.Fatalf("a process the hold does not run: %v", err)
@@ -114,7 +120,7 @@ func shareRecette(t *testing.T) {
 		t.Errorf("refused because\n%q, want\n%q", refused.Reason, want)
 	}
 
-	full, who, already, err := g.Share(t.Context(), "", "STACK", script)
+	full, who, already, err := g.Share(t.Context(), "", "STACK", script, false)
 	if err != nil || full != "stack@dolmen" || who != "W1: bash recette.sh" || already {
 		t.Fatalf("Share = %q, %q, %v, %v", full, who, already, err)
 	}
@@ -124,7 +130,7 @@ func shareRecette(t *testing.T) {
 		return c
 	}(), "W4's reader, come after the share")
 	notGranted(t, other, "W2's recette while W1's shared hold runs")
-	if _, _, already, err := g.Share(t.Context(), "W1", "stack", script); err != nil || !already {
+	if _, _, already, err := g.Share(t.Context(), "W1", "stack", script, false); err != nil || !already {
 		t.Errorf("Share again = %v, %v", already, err)
 	}
 
@@ -163,7 +169,7 @@ func shareUndeclared(t *testing.T) {
 		c, _ := ask(t, g, Request{Name: "codegen", TaskID: "W1", PID: os.Getpid()})
 		return c
 	}(), "W1's hold alone")
-	if full, _, _, err := g.Share(t.Context(), "W1", "codegen", script); err != nil || full != "codegen" {
+	if full, _, _, err := g.Share(t.Context(), "W1", "codegen", script, false); err != nil || full != "codegen" {
 		t.Fatalf("Share = %q, %v", full, err)
 	}
 	alone, aloneWaits := run(t, g, "codegen", "W2", "")
@@ -188,7 +194,7 @@ func shareRefused(t *testing.T) {
 
 	reason := func(taskID, name string) string {
 		t.Helper()
-		_, _, _, err := g.Share(t.Context(), taskID, name, 4242)
+		_, _, _, err := g.Share(t.Context(), taskID, name, 4242, false)
 		var refused *RefusedError
 		if !errors.As(err, &refused) {
 			t.Fatalf("Share(%s, %s) = %v", taskID, name, err)
@@ -278,7 +284,7 @@ func shareNearestHold(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		full, _, _, err := g.Share(t.Context(), "", "stack", script)
+		full, _, _, err := g.Share(t.Context(), "", "stack", script, false)
 		if err != nil || full != "stack@b" {
 			t.Fatalf("pass %d: Share = %q, %v; want stack@b", i, full, err)
 		}
@@ -322,7 +328,7 @@ func shareWorksOutsideLock(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, _, _, err := g.Share(t.Context(), "W1", "stack", script)
+		_, _, _, err := g.Share(t.Context(), "W1", "stack", script, false)
 		done <- err
 	}()
 	if err := await(t, done, "end of the share: it waits for its own lock"); err != nil {
@@ -366,4 +372,110 @@ func serviceSharePeer(t *testing.T) {
 	if err != nil || res.Msg.GetName() != "codegen" {
 		t.Fatalf("the child's call: %v, %v", res, err)
 	}
+}
+
+// serviceShareSpoof (PR #57, Q857 A): a process the hold does not run names the holder's pid to djinn gate share,
+// through the server djinn up runs (server.Serve). Over a Unix socket the system tells the calling process: the share
+// is refused, and one the hold runs is shared, not marked. Over TCP (Windows, djinn up --browser) it does not: the pid
+// named is taken on its word, the share is accepted and marked unverified, in the reply and in the list of the gates.
+func serviceShareSpoof(t *testing.T) {
+	for _, network := range []string{"unix", "tcp"} {
+		t.Run(network, func(t *testing.T) {
+			g := New(calm(), peaks{}, nil)
+			g.tick = 10 * time.Millisecond
+			client := served(t, g, network)
+			// The recette's setup: a process apart, which this one does not run under, holds the gate alone.
+			holder := exec.Command("sleep", "30")
+			if err := holder.Start(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = holder.Process.Kill(); _ = holder.Wait() })
+			hold, err := g.Take(t.Context(), Request{Name: "codegen", PID: holder.Process.Pid}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer hold.Give()
+
+			spoof := &machinev1.GateServiceShareRequest{Name: "codegen", Pid: int32(holder.Process.Pid)}
+			res, err := client.Share(t.Context(), connect.NewRequest(spoof))
+			list, lerr := client.List(t.Context(), connect.NewRequest(&machinev1.GateServiceListRequest{}))
+			if lerr != nil {
+				t.Fatal(lerr)
+			}
+			sharers := list.Msg.GetGates()[0].GetSharers()
+			if network == "unix" {
+				if cerr := new(connect.Error); !errors.As(err, &cerr) || cerr.Code() != connect.CodeFailedPrecondition ||
+					!strings.Contains(cerr.Message(), fmt.Sprintf("does not run this process (%d)", os.Getpid())) {
+					t.Fatalf("a pid named by another over a Unix socket: %v, %v; want it refused", res, err)
+				}
+				if len(sharers) != 0 {
+					t.Fatalf("shared by a process it does not run: %v", sharers)
+				}
+				// One that the hold runs, this process, shares the gate it holds itself: not marked.
+				own, err := g.Take(t.Context(), Request{Name: "lint", PID: os.Getpid()}, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer own.Give()
+				res, err := client.Share(t.Context(), connect.NewRequest(&machinev1.GateServiceShareRequest{Name: "lint", Pid: 1}))
+				if err != nil || res.Msg.GetUnverified() {
+					t.Fatalf("its own hold over a Unix socket: %v, %v; want it shared, verified", res, err)
+				}
+				return
+			}
+			if err != nil || !res.Msg.GetUnverified() || res.Msg.GetName() != "codegen" {
+				t.Fatalf("a pid named over TCP: %v, %v; want it shared, marked unverified", res, err)
+			}
+			if len(sharers) != 1 || !sharers[0].GetUnverified() {
+				t.Fatalf("sharers %v; want the hold, marked unverified", sharers)
+			}
+			if st := g.List(); len(st) != 1 || len(st[0].Sharers) != 1 || !st[0].Sharers[0].Unverified {
+				t.Errorf("gates: %+v", st)
+			}
+		})
+	}
+}
+
+// served serves the gates' service as djinn up does (server.Serve), over a Unix socket or TCP on the loopback, and
+// returns its client.
+func served(t *testing.T, g *Gates, network string) machinev1connect.GateServiceClient {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	mux := http.NewServeMux()
+	mux.Handle(Handler(g))
+	var ln net.Listener
+	var err error
+	base, transport := "", &http.Transport{}
+	if network == "unix" {
+		// A short folder: a socket's path holds 103 bytes at most, and a test's folder may be longer.
+		dir, derr := os.MkdirTemp("", "dj")
+		if derr != nil {
+			t.Fatal(derr)
+		}
+		t.Cleanup(func() { os.RemoveAll(dir) })
+		socket := filepath.Join(dir, djinnserver.SocketFile)
+		ln, err = djinnserver.ListenUnix(socket)
+		var d net.Dialer
+		transport.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return d.DialContext(ctx, "unix", socket)
+		}
+		base = "http://djinn"
+	} else {
+		ln, err = net.Listen("tcp", "127.0.0.1:0")
+		if err == nil {
+			base = "http://" + ln.Addr().String()
+		}
+	}
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- djinnserver.Serve(ctx, ln, mux) }()
+	t.Cleanup(func() {
+		transport.CloseIdleConnections()
+		cancel()
+		<-done
+	})
+	return machinev1connect.NewGateServiceClient(&http.Client{Transport: transport}, base)
 }

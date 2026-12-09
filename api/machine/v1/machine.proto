@@ -591,6 +591,10 @@ message GateServiceShareResponse {
   string holder = 2;
   // Whether it was held shared already, by an earlier djinn gate share: nothing changed.
   bool already = 3;
+  // The calling process is the one the request named (pid), which Djinn could not check: it serves over TCP (Windows,
+  // djinn up --browser, a build without the window), where the system does not tell the process at the other end. Over a
+  // Unix socket the system tells it, and the pid the request names is not read.
+  bool unverified = 4;
 }
 
 message GateServiceAdmitResponse {
@@ -644,6 +648,9 @@ message GateSharer {
   // Project of the sharer, by name; empty for a sharer outside any project. A gate named for the machine (lint, e2e)
   // may be shared by workers of several projects.
   string project = 3;
+  // A hold alone that djinn gate share made shared on the pid its request named, which Djinn could not check (a call
+  // over TCP: GateServiceShareResponse.unverified).
+  bool unverified = 4;
 }
 
 // GateWaiter is a command that waits for a gate.

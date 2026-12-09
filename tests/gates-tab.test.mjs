@@ -849,6 +849,8 @@ test("now, a gate held alone names its holder; held beside, each sharer under it
       who: "a holder outside any task: ./read-db.sh",
       taskId: "",
       project: "dolmen",
+      // Shared by djinn gate share over TCP: its pid taken on its word (Q857 A).
+      unverified: true,
     },
     {
       who: "W2 (Test): go tool task lint",
@@ -939,10 +941,11 @@ test("now, a gate held alone names its holder; held beside, each sharer under it
     /^stack held declared by the project W1 W1 \(Lint\): \.\/rebuild\.sh, for \S+ 1 waiting: W2 W2 \(Test\): \.\/read-logs\.sh$/,
   );
   // Beside: held beside, each sharer in grant order with its task's code, none of the holder's use or expiry; the waiter.
+  // The one djinn gate share opened over TCP says its pid was not verified (Q857 A).
   const recette = card(html, "recette@dolmen");
   assert.match(
     recette,
-    /^recette held beside declared by the project 2 hold it beside, the first for \S+: W1 W1 \(Lint\): \.\/read-logs\.sh a holder outside any task: \.\/read-db\.sh 1 waiting: W2 W2 \(Test\): \.\/rebuild\.sh$/,
+    /^recette held beside declared by the project 2 hold it beside, the first for \S+: W1 W1 \(Lint\): \.\/read-logs\.sh a holder outside any task: \.\/read-db\.sh pid not verified 1 waiting: W2 W2 \(Test\): \.\/rebuild\.sh$/,
   );
   assert.doesNotMatch(recette, /uses|taken back/);
   // The machine's lint under dolmen: its own sharer, and one more elsewhere.

@@ -228,7 +228,8 @@ var GateShare = Command{
 djinn gate run <name> -- <script> calls it once it has set up what the gate guards, and only reads it after. The gate
 is not given back: it keeps its place. The commands that share it pass at once, even past one that waits to hold it
 alone, which stays behind it until the script ends. Djinn finds the hold by its process: djinn gate run's, among the
-ancestors of this command. Exit 0 once shared, or when it was shared already; 1 when no hold of the gate alone runs
+ancestors of this command, as the system names it over a Unix socket; over TCP (Windows, djinn up --browser) the
+system does not, and the gate is shared on this command's word, marked not verified. Exit 0 once shared, or when it was shared already; 1 when no hold of the gate alone runs
 this command (the gate held by another, held shared, or not held), saying why; 2 on a wrong argument.`,
 	Args: []Param{
 		{Name: "<name>", Type: "string", Help: "The gate, as djinn gate run was given it: stack for the gate stack the project declares."},

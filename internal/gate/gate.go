@@ -186,6 +186,7 @@ type waiter struct {
 	heavy                   bool                              // the command was measured heavy: it goes one at a time (Heavy)
 	exclusive               bool                              // held alone under a gate its project declares: it waits for those that share it too
 	opened                  time.Time                         // when djinn gate share made its hold alone shared, keeping its place (Share); zero: never; guarded by Gates.mu
+	unverified              bool                              // shared on the pid its call named, which Djinn could not check (Share); guarded by Gates.mu
 	label                   string                            // how a reason names the declared gate it is for, "stack (dolmen, .agents/djinn.yaml)"; "" for another
 	find                    func(skip func(pid int) bool) int // finds the admitted command's process (Request.Find)
 	lost                    bool                              // no process of its command was found; guarded by Gates.mu
@@ -1335,9 +1336,10 @@ func (g *Gates) opened(name string) *waiter {
 // and asking it again shared would let that one pass first. name is the gate as djinn gate run was given it, stack for
 // stack@dolmen; taskID, when not empty, the task the hold must be of. Of several holds of the gate that run pid, stack
 // of two projects one run by the other, the nearest ancestor's is the one: the hold of the command djinn gate share runs
-// in. It returns the hold's full name and who holds it, and already when an earlier call shared it. A *RefusedError
-// says why when no hold of the gate alone runs pid.
-func (g *Gates) Share(ctx context.Context, taskID, name string, pid int) (full, who string, already bool, err error) {
+// in. unverified says pid is the one the call named, which the caller could not check (a call over TCP): the hold is
+// shared all the same, and marked (Sharer.Unverified) and logged. It returns the hold's full name and who holds it, and
+// already when an earlier call shared it. A *RefusedError says why when no hold of the gate alone runs pid.
+func (g *Gates) Share(ctx context.Context, taskID, name string, pid int, unverified bool) (full, who string, already bool, err error) {
 	name = Name(name)
 	for {
 		g.mu.Lock()
@@ -1375,14 +1377,20 @@ func (g *Gates) Share(ctx context.Context, taskID, name string, pid int) (full, 
 		now := time.Now()
 		alone.ReleaseTime = timestamppb.New(now)
 		delete(g.held, own.name)
-		own.shared, own.exclusive, own.opened = true, false, now
+		own.shared, own.exclusive, own.opened, own.unverified = true, false, now, unverified
 		g.shared[own] = true
 		full, who = own.name, own.who
 		g.mu.Unlock()
 		lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		g.log.Add(lctx, alone)
 		cancel()
-		g.note(own, "shared, keeping its place: those that share it pass, one that waits to hold it alone stays behind")
+		text := "shared, keeping its place: those that share it pass, one that waits to hold it alone stays behind"
+		if unverified {
+			// Over TCP the system does not tell the calling process: the one the call named is taken on its word (Q857 A).
+			logx.L().Warn("a gate shared on a pid not verified", "gate", full, "holder", who, "pid", pid)
+			text += "; the calling process (" + strconv.Itoa(pid) + ") is the one its call named, not verified"
+		}
+		g.note(own, text)
 		g.pass(context.WithoutCancel(ctx))
 		if g.freed != nil {
 			g.freed()
@@ -1510,6 +1518,8 @@ type Sharer struct {
 	Who     string // who it is, with what it runs
 	TaskID  string // its task; "" outside any task
 	Project string // its project, by name; "" outside any
+	// Unverified: a hold alone that djinn gate share made shared on the pid its call named, which Djinn could not check.
+	Unverified bool
 }
 
 // Waiter is a command that waits for a gate.
@@ -1553,7 +1563,7 @@ func (g *Gates) List() []State {
 		})
 		s := get(name)
 		for _, h := range hs {
-			s.Sharers = append(s.Sharers, Sharer{Who: h.who, TaskID: h.taskID, Project: h.project})
+			s.Sharers = append(s.Sharers, Sharer{Who: h.who, TaskID: h.taskID, Project: h.project, Unverified: h.unverified})
 		}
 		if h := hs[0]; !alone[name] {
 			s.Holder, s.HolderTaskID, s.Project, s.Since, s.Until, s.Use = h.who, h.taskID, h.project, h.since, h.until, h.use

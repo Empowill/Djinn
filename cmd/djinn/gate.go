@@ -141,6 +141,11 @@ func runGateShare(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "djinn: gate %s: shared already by %s\n", res.Msg.GetName(), res.Msg.GetHolder())
 	} else {
 		fmt.Fprintf(stderr, "djinn: gate %s: shared by %s, its place kept\n", res.Msg.GetName(), res.Msg.GetHolder())
+		if res.Msg.GetUnverified() {
+			// Over TCP the djinn reads no process at the other end: it took this one's pid on its word (Q857 A).
+			fmt.Fprintf(stderr, "djinn: gate %s: this process (%d) not verified: the djinn serves over TCP\n",
+				res.Msg.GetName(), os.Getpid())
+		}
 	}
 	return 0
 }
