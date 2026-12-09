@@ -193,6 +193,7 @@ type waiter struct {
 	pid                     int                               // the holder's process; 0 when unknown
 	caller                  int                               // the process that asked (Request.Caller); 0 when unknown
 	under                   string                            // the hold of its own task it passed under, "W1: task run-back holds stack@dolmen"; "" for none; guarded by Gates.mu
+	underNote               string                            // what its task's events say of under, in Gates.lang; guarded by Gates.mu
 	refusal                 string                            // why it was refused rather than wait for its own task; guarded by Gates.mu
 	refused                 chan struct{}                     // closed when it is refused (RefusedError)
 	first                   bool                              // Djinn's request for a merge or a push: it goes before the others (Request.First)
@@ -214,6 +215,7 @@ type waiter struct {
 	unmeasured              bool                    // its command had no measured cost of its own when it asked
 	memory                  time.Time               // when it first waited for the memory; guarded by Gates.mu
 	forced                  string                  // why it was granted past MemoryWait, "" when it was not; guarded by Gates.mu
+	forcedNote              string                  // what its task's events say of forced, in Gates.lang; guarded by Gates.mu
 	back                    string                  // why Djinn took the gate back; guarded by Gates.mu
 	leaving                 bool                    // given or taken back, its task being told; guarded by Gates.mu
 	use                     *planv1.Resources
@@ -347,7 +349,7 @@ type Hold struct {
 }
 
 // Give gives the gate back; calling it again, or once Djinn took it back, does nothing.
-func (h *Hold) Give() { h.once.Do(func() { h.g.give(h.w, "") }) }
+func (h *Hold) Give() { h.once.Do(func() { h.g.give(h.w, "", nil) }) }
 
 // Done is closed once the gate is no longer held: given back, or taken back (TakenBack says why).
 func (h *Hold) Done() <-chan struct{} { return h.w.done }
@@ -481,7 +483,7 @@ func (g *Gates) Take(ctx context.Context, r Request, waiting func(why string)) (
 	}
 	g.queue = append(g.queue, w)
 	g.mu.Unlock()
-	g.note(w, "asked")
+	g.note(w, locales.T(g.lang, "gate.note_asked", nil))
 
 	tick := time.NewTicker(g.tick)
 	defer tick.Stop()
@@ -491,25 +493,25 @@ func (g *Gates) Take(ctx context.Context, r Request, waiting func(why string)) (
 		select {
 		case <-w.granted:
 			g.mu.Lock()
-			forced, under := w.forced, w.under
+			forced, forcedNote, underNote := w.forced, w.forcedNote, w.underNote
 			g.mu.Unlock()
 			if forced != "" {
-				g.note(w, forced)
+				g.note(w, forcedNote)
 				if waiting != nil {
 					waiting(forced)
 				}
 			}
-			if under != "" {
-				g.note(w, "passes under its own task's hold, rather than wait for it: "+under)
+			if underNote != "" {
+				g.note(w, underNote)
 			}
-			g.note(w, "taken")
+			g.note(w, locales.T(g.lang, "gate.note_taken", nil))
 			go g.keep(context.WithoutCancel(ctx), w) // It follows the hold, not the call that asked for it.
 			return &Hold{g: g, w: w}, nil
 		case <-w.refused:
 			g.mu.Lock()
 			why := w.refusal
 			g.mu.Unlock()
-			g.note(w, "refused: "+why)
+			g.note(w, locales.T(g.lang, "gate.note_refused", map[string]string{"why": why}))
 			return nil, &RefusedError{Reason: why}
 		case <-w.changed:
 			g.mu.Lock()
@@ -517,7 +519,7 @@ func (g *Gates) Take(ctx context.Context, r Request, waiting func(why string)) (
 			g.mu.Unlock()
 			if why != said && why != "" {
 				said = why
-				g.note(w, "waiting: "+why)
+				g.note(w, locales.T(g.lang, "gate.note_waiting", map[string]string{"why": why}))
 				if waiting != nil {
 					waiting(why)
 				}
@@ -538,9 +540,10 @@ func (g *Gates) Take(ctx context.Context, r Request, waiting func(why string)) (
 	}
 }
 
-// give gives the gate back, or takes it back saying why, and grants it to the next waiter. Its task is told before
-// the gate frees: no waiter, whose own pass grants it, takes it before then.
-func (g *Gates) give(w *waiter, why string) {
+// give gives the gate back, or, with the key of why, takes it back saying why, and grants it to the next waiter. Its
+// task is told before the gate frees: no waiter, whose own pass grants it, takes it before then. Its task's events say
+// why in the developer's language, TakenBack in English.
+func (g *Gates) give(w *waiter, key string, params map[string]string) {
 	g.mu.Lock()
 	if !g.holds(w) || w.leaving {
 		g.mu.Unlock()
@@ -548,13 +551,16 @@ func (g *Gates) give(w *waiter, why string) {
 	}
 	w.leaving = true
 	g.mu.Unlock()
+	why := ""
 	switch {
-	case why != "":
-		g.note(w, "taken back: "+why)
+	case key != "":
+		why = locales.T(locales.Source, key, params)
+		g.note(w, locales.T(g.lang, "gate.note_taken_back", map[string]string{"why": locales.T(g.lang, key, params)}))
 	case w.lost:
-		g.note(w, "given back: its command ran too short to be found, or did not run")
+		g.note(w, locales.T(g.lang, "gate.note_given_back_lost", nil))
 	default:
-		g.note(w, "given back after "+time.Since(w.since).Round(time.Second).String())
+		g.note(w, locales.T(g.lang, "gate.note_given_back",
+			map[string]string{"held": time.Since(w.since).Round(time.Second).String()}))
 	}
 	outside := g.outside(w.taskID)
 	g.mu.Lock()
@@ -676,23 +682,27 @@ func (g *Gates) keep(ctx context.Context, w *waiter) {
 		case <-w.done:
 			return
 		case <-limit:
-			g.give(w, "held past its timeout of "+w.timeout.String())
+			g.give(w, "gate.back_timeout", map[string]string{"timeout": w.timeout.String()})
 			return
 		case <-long:
 			g.holdsLong(w)
 		case <-tick.C:
 			if w.pid != 0 && !alive(w.pid) {
 				if w.admission {
-					g.give(w, "") // Its command ended: an admission lasts that long.
+					g.give(w, "", nil) // Its command ended: an admission lasts that long.
 				} else {
-					g.give(w, fmt.Sprintf("its process %d ended", w.pid))
+					g.give(w, "gate.back_process_ended", map[string]string{"pid": strconv.Itoa(w.pid)})
 				}
 				return
 			}
 			if w.ifrit {
 				lit, out, why := g.tasks.Ifrit(ctx, w.taskID)
 				if !lit {
-					g.give(w, "its ifrit "+cmp.Or(why, "ended"))
+					if why == "" || why == "ended" {
+						g.give(w, "gate.back_ifrit_ended", nil)
+					} else {
+						g.give(w, "gate.back_ifrit", map[string]string{"why": why}) // The harness's why, in English.
+					}
 					return
 				}
 				g.mu.Lock()
@@ -726,10 +736,13 @@ func (g *Gates) readEvery(w *waiter) time.Duration {
 func (g *Gates) holdsLong(w *waiter) {
 	held := rounded(time.Since(w.since))
 	usual := "its command never measured"
+	note := locales.T(g.lang, "gate.note_held_long_unmeasured", map[string]string{"held": held.String()})
 	if w.usual > 0 {
 		usual = fmt.Sprintf("past %d times its usual hold of %s", LongTimes, rounded(w.usual))
+		note = locales.T(g.lang, "gate.note_held_long",
+			map[string]string{"held": held.String(), "times": strconv.Itoa(LongTimes), "usual": rounded(w.usual).String()})
 	}
-	g.note(w, fmt.Sprintf("held for %s, %s: nothing is taken back", held, usual))
+	g.note(w, note)
 	if w.taskID == "" || g.tasks == nil {
 		logx.L().Warn("a gate held long", "gate", w.name, "holder", w.who, "held", held)
 		return
@@ -785,7 +798,7 @@ func (g *Gates) found(w *waiter) bool {
 			g.mu.Lock()
 			w.lost = true
 			g.mu.Unlock()
-			g.give(w, "")
+			g.give(w, "", nil)
 			return false
 		}
 		select {
@@ -1150,7 +1163,9 @@ func (g *Gates) room(w *waiter, heavy bool, snap machine.Snapshot, policy machin
 	if time.Since(w.memory) < g.memWait {
 		return why
 	}
-	w.forced = fmt.Sprintf("admitted after %s waiting for memory, the most a command waits for it: %s", g.memWait, why)
+	params := map[string]string{"wait": g.memWait.String(), "why": why}
+	w.forced = locales.T(locales.Source, "gate.note_admitted_memory", params)
+	w.forcedNote = locales.T(g.lang, "gate.note_admitted_memory", params)
 	return ""
 }
 
@@ -1199,6 +1214,7 @@ func (g *Gates) selfWaits(queue []*waiter, blocker map[*waiter]*waiter,
 			}
 			w.shared, w.exclusive, w.heavy = true, false, heavy
 			w.under = own.who + " holds " + own.name
+			w.underNote = locales.T(g.lang, "gate.note_under", map[string]string{"holder": own.who, "name": own.name})
 			g.grant(w)
 		case g.within != nil && g.within(w.caller, own.pid):
 			if n, wait := machineWait(w, w.heavy); wait {
@@ -1206,6 +1222,7 @@ func (g *Gates) selfWaits(queue []*waiter, blocker map[*waiter]*waiter,
 				continue
 			}
 			w.under = own.who + " holds " + own.name + " and runs this request"
+			w.underNote = locales.T(g.lang, "gate.note_under_runs", map[string]string{"holder": own.who, "name": own.name})
 			g.grant(w)
 		default:
 			w.refusal = refusal(w, own, between)
