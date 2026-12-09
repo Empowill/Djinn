@@ -30,8 +30,9 @@ the wish goes on with its other work.
 - The wish's watcher runs `sh .agents/skills/babysit-mr/watch.sh <mr>`. It spends no token: it looks at the merge
   request every minute and prints a paragraph only when something changes. Its first line reaches your terminal:
   `Djinn: W1's watcher says: MR !12 · pipeline: 1 failed, 4 success (failed: lint) · merge status: ci_must_pass · …`.
-  A comment that holds the mark `<!-- djinn:reply -->` is Djinn's own answer: the watcher neither counts it nor shows
-  it as the latest (step 4).
+  A comment whose last non-empty line is Djinn's signature `🧞 Posted by a Djinn minion` is Djinn's own answer: the
+  watcher neither counts it nor shows it as the latest (step 4). The hidden mark `<!-- djinn:reply -->` it replaced
+  still counts, for comments posted before.
 - When the merge request is merged, the watcher prints `MERGED` and stops. Djinn then asks the developer whether to
   grant the wish. Never grant it yourself.
 
@@ -48,11 +49,13 @@ the wish goes on with its other work.
    `git fetch`) contains it (`git merge-base --is-ancestor <commit> <head>`), answer citing the commit, then resolve
    the thread if it is yours to resolve; never before, or an auto-merge takes the request without the fix. A thread
    answered with no fix may resolve at once.
-   Every comment Djinn posts on the merge request, yours or a worker's, ends with an empty line, then the mark
-   `<!-- djinn:reply -->` on a line of its own, whatever the tool (`glab`, the API, an MCP server). GitLab shows
-   nothing of it; the watcher, which reads the comments under the developer's login too, neither counts nor shows one
-   that holds it. Without it, Djinn's answer wakes you as a new comment by the developer. Every worker reads the rule
-   in its first prompt. Never put the mark on a comment the developer wrote: it would never be said.
+   Every comment Djinn posts on the merge request, yours or a worker's, ends with an empty line, then the signature
+   `🧞 Posted by a Djinn minion` on a line of its own, the comment's last line, whatever the tool (`glab`, the API, an
+   MCP server). GitLab shows it, so a reviewer knows an agent wrote the comment under the developer's login; the
+   watcher, which reads the comments under that login too, neither counts nor shows one whose last line it is. A
+   comment that quotes it (`> 🧞 ...`) or names it in a sentence still counts. Without it, Djinn's answer wakes you as
+   a new comment by the developer. Every worker reads the rule in its first prompt. Never put the signature on a
+   comment the developer wrote: it would never be said.
 5. Nothing to do (a pipeline still running, an approval to wait for): wait for the next line. A thread that needs
    the developer is a question in the wish (`djinn question ask`); say nothing in your terminal.
 

@@ -71,13 +71,15 @@ request's target branch into its branch and resolves, never rebasing, one at a t
 runs on that branch, the resolution comes after it, and the azima's tasks not started yet wait for the resolution. The
 watcher says a conflict only once, until the request is mergeable again. The Djinn answers
 a reviewer's thread citing the commit that fixes it. Every comment Djinn posts on a request, the Djinn's or a worker's,
-an answer in a thread, a comment or a review, ends with a hidden mark: each worker is told at launch to sign so what it
-posts on a forge, whatever the tool. The watcher, on GitHub as on GitLab, reads the comments under your login, Djinn's
-too: a marked one is Djinn's own answer, and it says nothing of it, so an answer never wakes the Djinn as a new comment
-of yours. Your own comments, never marked, are said. On GitHub as on GitLab, it never resolves someone else's thread (a
-reviewer's, a review bot's): that is theirs to resolve. A thread that is its own to resolve, it resolves only once the
-request holds that commit: an auto-merge never takes a request whose threads are resolved but whose fixes are not there
-yet. The watcher ends when the skill says it is done, the request merged.
+an answer in a thread, a comment or a review, ends with a visible signature, Posted by a Djinn minion, on its last
+line: a reviewer reads that an agent wrote it under your login. Each worker is told at launch to sign so what it posts
+on a forge, whatever the tool. The watcher, on GitHub as on GitLab, reads the comments under your login, Djinn's too:
+one whose last line is the signature alone, or the hidden mark that came before it on older comments, is Djinn's own
+answer, and it says nothing of it, so an answer never wakes the Djinn as a new comment of yours. Your own comments are
+said, even one that quotes the signature or names it in a sentence. On GitHub as on GitLab, it never resolves someone
+else's thread (a reviewer's, a review bot's): that is theirs to resolve. A thread that is its own to resolve, it
+resolves only once the request holds that commit: an auto-merge never takes a request whose threads are resolved but
+whose fixes are not there yet. The watcher ends when the skill says it is done, the request merged.
 
 A request is never watched twice: when one already is, the Djinn hears which watcher babysits it.
 
