@@ -479,7 +479,6 @@ func (h *Harness) Recover(ctx context.Context) error {
 	if err := passes("read the tasks", err); err != nil {
 		return err
 	}
-	h.recoverTeardowns(ctx, tasks)
 	for _, step := range []struct {
 		name string
 		do   func() error
@@ -577,6 +576,8 @@ func (h *Harness) Recover(ctx context.Context) error {
 			return fmt.Errorf("recover task %s: %w", t.GetCode(), err)
 		}
 	}
+	// Interrupted now, a task the last djinn up left running whose worktree is gone has its teardown queued too.
+	h.recoverTeardowns(ctx, tasks)
 	var resumed, watchers []string
 	if h.resumeHeld == "" {
 		resumed, watchers, err = h.queueInterrupted(ctx, tasks)

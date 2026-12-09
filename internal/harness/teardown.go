@@ -171,30 +171,39 @@ func (h *Harness) queueTeardown(project *planv1.Project, t *planv1.Task, path, r
 		}
 		return nil
 	}
-	dir := teardownDir(h.home, project.GetId())
-	key := teardownKey(path)
-	for _, ext := range []string{".json", ".log"} {
-		if _, err := os.Stat(filepath.Join(dir, key+ext)); err == nil {
-			return nil // Queued, or run, already: by the reviewed task's door, or the review's.
-		}
-	}
 	rec := teardownRecord{
 		Queued: time.Now(), Project: project.GetId(), ProjectDir: project.GetDirectory(), Task: t.GetId(),
 		Code: t.GetCode(), Wish: t.GetWishId(), Branch: t.GetBranch(), Worktree: path,
 		ConfigRef: configRef(h.home, project), Reason: reason, Command: settings.Teardown,
 	}
-	b, err := json.Marshal(rec)
-	if err == nil {
-		if err = os.MkdirAll(dir, 0o700); err == nil {
-			err = fsx.WriteAtomic(filepath.Join(dir, key+".json"), b, 0o600)
-		}
-	}
-	if err != nil {
+	queued, err := h.recordTeardown(teardownDir(h.home, project.GetId()), teardownKey(path), rec)
+	if err != nil || !queued {
 		return err
 	}
 	logx.L().Info("teardown queued", "task", t.GetCode(), "reason", reason, "worktree", path)
 	h.kickTeardowns(project.GetId())
 	return nil
+}
+
+// recordTeardown writes rec as key's record in dir, unless key's teardown is queued, or has run, already (by the
+// reviewed task's door, or the review's): false then. The check and the write hold the queues' lock, as the queue
+// reads its next record: two doors at once record one teardown, and one that ended is not recorded again.
+func (h *Harness) recordTeardown(dir, key string, rec teardownRecord) (bool, error) {
+	b, err := json.Marshal(rec)
+	if err != nil {
+		return false, err
+	}
+	h.teardowns.mu.Lock()
+	defer h.teardowns.mu.Unlock()
+	for _, ext := range []string{".json", ".log"} {
+		if _, err := os.Stat(filepath.Join(dir, key+ext)); err == nil {
+			return false, nil
+		}
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return false, err
+	}
+	return true, fsx.WriteAtomic(filepath.Join(dir, key+".json"), b, 0o600)
 }
 
 // kickTeardowns starts going through the project's queue, unless a goroutine does already or Djinn is closing.
@@ -401,9 +410,9 @@ func (h *Harness) teardownLine(rec teardownRecord, text string) {
 
 // recoverTeardowns, at djinn up, starts the queues the last djinn up left, then queues the teardown of each ended
 // task whose worktree is gone without Djinn removing it: by hand, or while Djinn was stopped; or removed when its
-// record could not be written. Ended is done, cancelled, failed, stopped or interrupted: an interrupted task whose
-// worktree is gone is not resumed by itself (resumable); made again later, its worktree holds the record back
-// (nextTeardown).
+// record could not be written. Ended is done, cancelled, failed, stopped or interrupted, the tasks the last djinn up left
+// running or paused included: Recover interrupts them first. An interrupted task whose worktree is gone is not resumed
+// by itself (resumable); made again later, its worktree holds the record back (nextTeardown).
 func (h *Harness) recoverTeardowns(ctx context.Context, tasks []*planv1.Task) {
 	if h.home == "" {
 		return
