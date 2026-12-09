@@ -684,9 +684,10 @@ func (g *Gates) keep(ctx context.Context, w *waiter) {
 	defer tick.Stop()
 	var limit, long, alone <-chan time.Time
 	g.mu.Lock()
-	aloneFor := g.alone
+	// Read under g.mu: djinn gate share may share the hold as soon as Take returns (Share, PR #74).
+	aloneFor, bounded := g.alone, !w.ifrit && (!w.shared || w.heavy)
 	g.mu.Unlock()
-	if !w.ifrit && (!w.shared || w.heavy) && aloneFor > 0 {
+	if bounded && aloneFor > 0 {
 		// A lit ifrit holds its gates alone until it goes out (T51): its out time bounds it, not this.
 		timer := time.NewTimer(time.Until(w.since.Add(aloneFor)))
 		defer timer.Stop()
@@ -1423,10 +1424,11 @@ func (g *Gates) sharer(w *waiter) *waiter {
 	return found
 }
 
-// opened is the hold of the gate name that djinn gate share made shared (Share); nil when none. The caller holds g.mu.
+// opened is the hold of the gate name that djinn gate share made shared (Share), and not demoted since: past AloneLimit
+// it no longer keeps one that would hold the gate alone waiting (demote, PR #74); nil when none. The caller holds g.mu.
 func (g *Gates) opened(name string) *waiter {
 	for h := range g.shared {
-		if h.name == name && !h.opened.IsZero() {
+		if h.name == name && !h.opened.IsZero() && h.demoted.IsZero() {
 			return h
 		}
 	}
