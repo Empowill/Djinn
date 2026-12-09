@@ -177,7 +177,11 @@ export function QuestionColumn({
     question?: Question,
     files?: LeadFileInit[],
   ) => Promise<void>;
-  onEnlighten?: (note: string, question?: Question) => Promise<void>;
+  onEnlighten?: (
+    note: string,
+    question?: Question,
+    files?: LeadFileInit[],
+  ) => Promise<void>;
   onMove?: (question: Question) => void;
   onWithdraw?: (question: Question) => void;
   // Puts a question to sleep until conditions hold (SleepQuestionDialog).

@@ -2821,6 +2821,11 @@ message QuestionServiceEnlightenRequest {
     (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
     (buf.validate.field).string.uuid = true
   ];
+  // Files handed with the request, a screenshot or a log, up to 10 of 20 MB each, as with an answer
+  // (QuestionServiceAnswerRequest.files): each is kept in the wish's folder with a block of kind "file", and the note
+  // names it in a line "Files: <path> (<type>, <size>)" that the investigator reads. Give a file's path, repeated for
+  // more.
+  repeated LeadFile files = 4 [(buf.validate.field).repeated.max_items = 10];
 }
 
 message QuestionServiceEnlightenResponse {

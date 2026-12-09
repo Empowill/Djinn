@@ -86,13 +86,21 @@ func Investigating(q *planv1.Question) bool {
 	return k == planv1.RoundKind_ROUND_KIND_ENLIGHTEN || k == planv1.RoundKind_ROUND_KIND_ITERATE
 }
 
-// Enlighten records a request to investigate an open question, with what to dig into.
+// Enlighten records a request to investigate an open question, with what to dig into, and the files handed with it.
 func (q *Questions) Enlighten(
 	ctx context.Context, req *connect.Request[planv1.QuestionServiceEnlightenRequest],
 ) (*connect.Response[planv1.QuestionServiceEnlightenResponse], error) {
-	question, err := q.round(ctx, req.Spec(), req.Msg, req.Msg.GetQuestion(), req.Msg.GetWishId(),
-		func(_ *store.Tx, question *planv1.Question, round *planv1.Round) error {
-			round.Kind, round.Note = planv1.RoundKind_ROUND_KIND_ENLIGHTEN, req.Msg.GetNote()
+	// The files are kept in the wish's folder, not in the journal: it names them only, as an answer's.
+	note := req.Msg.GetNote()
+	question, err := q.round(ctx, req.Spec(), filesNamed(req.Msg), req.Msg.GetQuestion(), req.Msg.GetWishId(),
+		func(tx *store.Tx, question *planv1.Question, round *planv1.Round) error {
+			// The note names the files, kept in the wish's folder (KeepFiles): the investigator reads them under it.
+			files, err := KeepFiles(ctx, tx, q.home(), q.now(), question.GetWishId(), req.Msg.GetFiles())
+			if err != nil {
+				return err
+			}
+			note = withFiles(req.Msg.GetNote(), strings.Join(files, "\n"))
+			round.Kind, round.Note = planv1.RoundKind_ROUND_KIND_ENLIGHTEN, note
 			round.Context, round.Options, round.Recommendation =
 				question.GetContext(), slices.Clone(question.GetOptions()), question.GetRecommendation()
 			return nil
@@ -104,7 +112,7 @@ func (q *Questions) Enlighten(
 	// meanwhile. A window that gave up left it under investigation with neither (W536).
 	ctx = context.WithoutCancel(ctx)
 	for _, f := range q.Enlightened {
-		f(ctx, proto.CloneOf(question), req.Msg.GetNote())
+		f(ctx, proto.CloneOf(question), note)
 	}
 	return connect.NewResponse(&planv1.QuestionServiceEnlightenResponse{Question: question}), nil
 }

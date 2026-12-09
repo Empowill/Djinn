@@ -68,7 +68,7 @@ export function useWrites(onToast: (text: string) => void) {
   );
 
   const enlighten = useCallback(
-    (wishId: string, id: string, note: string) =>
+    (wishId: string, id: string, note: string, files?: LeadFileInit[]) =>
       act(
         wishId,
         () =>
@@ -76,6 +76,7 @@ export function useWrites(onToast: (text: string) => void) {
             question: { ref: { case: "id", value: id } },
             note,
             wishId,
+            files,
           }),
         QUESTIONS_CHANGES,
         t("question.enlighten_toast"),

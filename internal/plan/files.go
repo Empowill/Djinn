@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	planv1 "github.com/empowill/djinn/gen/go/plan/v1"
 	"github.com/empowill/djinn/gen/go/plan/v1/planv1connect"
@@ -330,4 +331,20 @@ func ReadDirs(home, prompt string) []string {
 		}
 	}
 	return dirs
+}
+
+// filesNamed is the request m as the journal keeps it: its files named only, their contents kept in the wish's folder
+// (KeepFiles). m itself when it hands no file.
+func filesNamed[M interface {
+	proto.Message
+	GetFiles() []*planv1.LeadFile
+}](m M) proto.Message {
+	if len(m.GetFiles()) == 0 {
+		return m
+	}
+	named := proto.CloneOf(m)
+	for _, f := range named.GetFiles() {
+		f.Data, f.Agent = nil, nil
+	}
+	return named
 }

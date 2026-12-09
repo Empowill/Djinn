@@ -1845,3 +1845,41 @@ test("W1584: a refused answer brings the card back with its files", async () => 
   const after = live(s.WishQuestion, { question, onAnswer: async () => {} });
   assert.doesNotMatch(after.html(), /lead-files/);
 });
+
+// PR #59 (Greptile): Enlighten me takes the files joined to the note to the investigator, as an answer takes them to
+// the lead; the chips are cleared once it has left.
+test("PR #59: files joined to the note go with Enlighten me", async () => {
+  const sent = [];
+  const card = live(s.WishQuestion, {
+    question: {
+      id: "q59",
+      code: "Q59",
+      text: "Which oil?",
+      options: ["Olive", "Paraffin"],
+      recommendation: "A: it smells good.",
+      rounds: [],
+    },
+    onAnswer: async () => assert.fail("Enlighten me answers nothing"),
+    onEnlighten: async (note, _q, files) => {
+      sent.push({ note, files });
+    },
+  });
+  card.one(s.TextField).onText("Which one smokes?");
+  card
+    .one(s.AttachButton)
+    .onFiles([new File(["line one\n"], "build.log", { type: "text/plain" })]);
+  for (let i = 0; i < 20 && !/build\.log/.test(card.html()); i++)
+    await card.settle();
+  card.one("lamp-enlighten").onClick();
+  for (let i = 0; i < 100 && sent.length === 0; i++)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].note, "Which one smokes?");
+  assert.deepEqual(
+    sent[0].files.map((f) => [f.name, new TextDecoder().decode(f.data)]),
+    [["build.log", "line one\n"]],
+  );
+  for (let i = 0; i < 20 && /lead-files/.test(card.html()); i++)
+    await card.settle();
+  assert.doesNotMatch(card.html(), /lead-files/);
+});

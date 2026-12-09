@@ -1516,15 +1516,7 @@ func (q *Questions) Answer(
 	var same, edited bool
 	var iteration *planv1.Round
 	// The files handed with the answer are kept in the wish's folder, not in the journal: it names them only.
-	journaled := proto.Message(req.Msg)
-	if len(req.Msg.GetFiles()) > 0 {
-		named := proto.CloneOf(req.Msg)
-		for _, f := range named.GetFiles() {
-			f.Data, f.Agent = nil, nil
-		}
-		journaled = named
-	}
-	err := write(ctx, q.Store, req.Spec(), journaled, func(tx *store.Tx) error {
+	err := write(ctx, q.Store, req.Spec(), filesNamed(req.Msg), func(tx *store.Tx) error {
 		var err error
 		if question, err = find(ctx, tx, req.Msg.GetQuestion(), req.Msg.GetWishId()); err != nil {
 			return err

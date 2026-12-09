@@ -2,6 +2,7 @@ package plan
 
 import (
 	"bytes"
+	"context"
 	"image"
 	"image/png"
 	"os"
@@ -561,6 +562,55 @@ func TestAnswerFiles(t *testing.T) {
 	events, err = waitingEvents(ctx, c.store)
 	if err != nil || len(events) != 1 || events[0].GetDetail() != strings.Join(again, "\n") {
 		t.Errorf("the answer's event after one more file: %v, %v", events, err)
+	}
+}
+
+// TestEnlightenFiles (PR #59, Greptile): the files handed with Enlighten me are kept in the wish's folder as an
+// answer's, and the note of the request names them, for the investigator and the lead; the journal keeps no bytes.
+func TestEnlightenFiles(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	home := t.TempDir()
+	var heard []string
+	c := serve(t, WithHome(home), WithEnlightened(func(_ context.Context, _ *planv1.Question, note string) {
+		heard = append(heard, note)
+	}))
+	wishID := c.wish(t)
+	q := c.ask(t, wishID, "Olive", "Paraffin")
+	shot := []byte("\x89PNG\r\n\x1a\n")
+	res, err := c.questions.Enlighten(ctx, connect.NewRequest(&planv1.QuestionServiceEnlightenRequest{
+		Question: &planv1.QuestionRef{Ref: &planv1.QuestionRef_Id{Id: q.GetId()}}, Note: "which one smokes?",
+		Files: []*planv1.LeadFile{{Name: "shot.png", Type: "image/png", Data: shot}},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rounds := res.Msg.GetQuestion().GetRounds()
+	if len(rounds) == 0 {
+		t.Fatal("no round")
+	}
+	note := rounds[len(rounds)-1].GetNote()
+	text, line, ok := strings.Cut(note, "\n")
+	m := filesLines.FindStringSubmatch(line)
+	if !ok || text != "which one smokes?" || m == nil || filepath.Dir(m[1]) != filepath.Join(home, "wishes", wishID, "files") {
+		t.Fatalf("the request's note %q, want its text, then a line Files: naming the file", note)
+	}
+	if data, err := os.ReadFile(m[1]); err != nil || !bytes.Equal(data, shot) {
+		t.Errorf("file kept: %q, %v", data, err)
+	}
+	if len(heard) != 1 || heard[0] != note {
+		t.Errorf("the investigator heard %q, want %q", heard, note)
+	}
+	commands, err := store.Commands(ctx, c.store, func(cmd store.Command) bool {
+		return cmd.Method == planv1connect.QuestionServiceEnlightenProcedure
+	})
+	if err != nil || len(commands) == 0 {
+		t.Fatal(commands, err)
+	}
+	for _, cmd := range commands {
+		if bytes.Contains(cmd.Request, shot) {
+			t.Errorf("the journal holds the file's bytes")
+		}
 	}
 }
 

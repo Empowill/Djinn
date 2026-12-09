@@ -132,7 +132,7 @@ the note as they join **Write to the Djinn** (see [Files joined to Write to the 
 screenshot into it, drop files on it, or choose them with the paper clip beside it. Each becomes a chip above the note,
 up to 10 files of 20 MB each, and goes with your answer: Djinn keeps it in the wish, and the Djinn reads its path,
 Files: with its type and size, under the line of your answer. A file counts as a note: the answer goes to the Djinn,
-even on a planned build.
+even on a planned build. With **Enlighten me**, the files go to the investigator instead, under your note.
 
 - **The answer button** names the worker that starts, in its colour, for the option selected: **Build**,
   **Iterate · round 1/3**, **Investigate** or **To the lead** (and **Send to the lead** when a note on a planned build

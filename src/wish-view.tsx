@@ -891,8 +891,8 @@ export function WishView({
   );
 
   const handleQuestionEnlighten = useCallback(
-    (note: string, q?: Question) => {
-      if (q) return enlighten(q.wishId, q.id, note);
+    (note: string, q?: Question, files?: LeadFileInit[]) => {
+      if (q) return enlighten(q.wishId, q.id, note, files);
       return Promise.resolve();
     },
     [enlighten],
