@@ -198,8 +198,9 @@ kept:
   Djinn, as a worker's processes do.
 - **What it is told.** The worktree's path, which no longer exists: the command finds by it what was started there, a
   container's label say. Also the task, its code, its wish and its branch, kept; the project's folder; the worktree's
-  loopback address, none yet; the commit Djinn read the configuration on; and why the worktree left, among merged,
-  cancelled, cleaned, freed, wish deleted and gone.
+  loopback address, none yet; the commit Djinn read the configuration on, the reference branch's at the last fetch, or
+  your configuration branch's when you name one; and why the worktree left, among merged, cancelled, cleaned, freed,
+  wish deleted and gone.
 - **What it says.** Its output goes to a log in that folder, and one line to the task's events: done and how long, or
   its exit code and its log. A failure blocks nothing, neither the merge, the cancellation nor the deletion, and Djinn
   neither runs it again nor asks.

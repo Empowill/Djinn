@@ -13,6 +13,7 @@ import (
 	"connectrpc.com/connect"
 
 	planv1 "github.com/empowill/djinn/gen/go/plan/v1"
+	"github.com/empowill/djinn/internal/plan"
 	"github.com/empowill/djinn/internal/store"
 )
 
@@ -295,5 +296,68 @@ func TestTeardownScript(t *testing.T) {
 	teardownsIdle(t, in.h, in.projectID)
 	if got := teardownRuns(t, out); !slices.Equal(got, []string{"committed_W1"}) {
 		t.Errorf("runs %q; want the committed script, told W1", got)
+	}
+}
+
+// TestTeardownConfigRef (dolmen !3207): with a remote, the command is told in DJINN_CONFIG_REF the commit Djinn read
+// the configuration on, the reference branch's at the last fetch, then the developer's config_branch once they name
+// one; and DJINN_PROJECT_DIR and DJINN_WORKTREE beside it. The script the documentation recommends runs as committed
+// there.
+func TestTeardownConfigRef(t *testing.T) {
+	teardownTest(t)
+	in := integrating(t)
+	out := t.TempDir()
+	bare := filepath.Join(t.TempDir(), "origin.git")
+	in.git(t, in.repo, "init", "--quiet", "--bare", bare)
+	in.git(t, in.repo, "remote", "add", "origin", bare)
+	writeFile(t, in.repo, "down.sh", "echo reference \"$1\" >> '"+out+"/runs.txt'\n")
+	in.git(t, in.repo, "add", "down.sh")
+	in.git(t, in.repo, "commit", "--quiet", "-m", "down")
+	in.git(t, in.repo, "push", "--quiet", "origin", in.branch)
+	reference := in.git(t, in.repo, "rev-parse", "refs/remotes/origin/"+in.branch)
+	in.git(t, in.repo, "switch", "--quiet", "-c", "djinn/gates")
+	writeFile(t, in.repo, "down.sh", "echo config_branch \"$1\" >> '"+out+"/runs.txt'\n")
+	in.git(t, in.repo, "commit", "--quiet", "-am", "down on the configuration branch")
+	in.git(t, in.repo, "push", "--quiet", "origin", "djinn/gates")
+	gates := in.git(t, in.repo, "rev-parse", "refs/remotes/origin/djinn/gates")
+	in.git(t, in.repo, "switch", "--quiet", in.branch)
+	writeFile(t, in.repo, "down.sh", "echo copy >> '"+out+"/runs.txt'\n") // changed, not committed: never run
+	in.withTeardown(t, teardownSays(out)+`; git -C "$DJINN_PROJECT_DIR" show "$DJINN_CONFIG_REF:down.sh" | sh -s -- "$DJINN_TASK_CODE"`)
+	project, err := store.Get[*planv1.Project](t.Context(), in.db, in.projectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cancelled := func(code, configRef string) {
+		t.Helper()
+		task := in.finished(t, code, nil, func(task *planv1.Task) {
+			task.Status, task.Integration = planv1.TaskStatus_TASK_STATUS_STOPPED, nil
+		})
+		if _, err := in.tasks.Cancel(t.Context(), connect.NewRequest(&planv1.TaskServiceCancelRequest{TaskId: task.GetId()})); err != nil {
+			t.Fatal(err)
+		}
+		teardownsIdle(t, in.h, in.projectID)
+		env, err := os.ReadFile(filepath.Join(out, "env-"+code+".txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"DJINN_CONFIG_REF=" + configRef, "DJINN_PROJECT_DIR=" + project.GetDirectory(),
+			"DJINN_WORKTREE=" + task.GetWorktree(),
+		} {
+			if !slices.Contains(strings.Split(string(env), "\n"), want) {
+				t.Errorf("%s: the command is not told %s:\n%s", code, want, env)
+			}
+		}
+	}
+	cancelled("W1", reference)
+	if err := plan.SaveDeveloperConfigBranch(in.home, in.projectID, "djinn/gates"); err != nil {
+		t.Fatal(err)
+	}
+	cancelled("W2", gates)
+	if got, want := teardownRuns(t, out), []string{
+		"cancelled_W1", "reference_W1", "cancelled_W2", "config_branch_W2",
+	}; !slices.Equal(got, want) {
+		t.Errorf("runs %q; want %q: the script as committed on the branch Djinn read the configuration on", got, want)
 	}
 }
