@@ -1456,24 +1456,27 @@ func prepare(
 }
 
 // workerDjinnRule (Q862) opens the rules of every agent a task runs, edits or not: it works in Djinn, whose commands
-// djinn --help lists, and it signs every comment it posts on a forge with Djinn's mark, whatever the tool. The mark is
-// the worker's to write: a babysit watcher, which reads the comments under the developer's login, says none that holds
-// it (.agents/skills/babysit-pr/watch.sh, babysit-mr/watch.sh), so Djinn's answer wakes no task for nothing.
+// djinn --help lists, and it signs every comment it posts on a forge with Djinn's signature, whatever the tool. The
+// signature is the worker's to write: a babysit watcher, which reads the comments under the developer's login, says
+// none whose last line is the signature (.agents/skills/babysit-pr/watch.sh, babysit-mr/watch.sh), so Djinn's answer
+// wakes no task for nothing. Q892: the signature is a line a reviewer reads, so they know an agent wrote it.
 const workerDjinnRule = "You work in Djinn, as one of its workers: `djinn --help` lists its commands and `djinn " +
 	"<command> --help` explains one; a command a worker may not run answers permission_denied. Every comment you post " +
 	"on a forge (a pull or merge request, an issue, a review), whatever the tool (gh, glab, an API, an MCP server), " +
-	"ends with an empty line, then Djinn's mark `" + djinnMark + "` on a line of its own: the forge hides it, and " +
-	"Djinn's watchers, which read the comments under the developer's login, wake no one on it. Never put the mark in " +
-	"a comment you did not write."
+	"ends with an empty line, then Djinn's signature `" + djinnMark + "` on a line of its own, the comment's last " +
+	"line: the forge shows it, so a reviewer knows an agent wrote the comment, and Djinn's watchers, which read the " +
+	"comments under the developer's login, wake no one on it. Never put the signature on a comment you did not write."
 
-// djinnMark ends every comment Djinn posts on a forge (workerDjinnRule): a babysit watcher says none that holds it.
-const djinnMark = "<!-- djinn:reply -->"
+// djinnMark is Djinn's signature, the last line of every comment Djinn posts on a forge (workerDjinnRule, Q892): a
+// babysit watcher says none whose last non-empty line it is. The watchers still know the hidden mark it replaced,
+// <!-- djinn:reply -->, on the comments posted before.
+const djinnMark = "🧞 Posted by a Djinn minion"
 
 const workerHandRule = "Write any scratch file, temporary data, screenshot, build output or test Djinn data folder in your scratch folder (`$DJINN_SCRATCH`), never in the home folder or `/tmp`. To try a command by hand, start a Djinn of your own with its own data folder in `$DJINN_SCRATCH`; never create a wish, a question or a task in the person's Djinn to test."
 
 // workerCheckRule (Q246): what an agent can check, it checks; the developer runs no command to verify a worker's work.
 const workerCheckRule = "Never ask the developer for a check, a measure, a log to read, a CI result to look at or a command to run: do it yourself when you can; otherwise say in your final note what remains to verify, and the lead spawns a task for it or lets a watcher report it (a CI result comes from the PR's babysit watcher)."
-const workerMoveRule = "A question to the developer is only for a decision or a move only a person can make (grant a right, push a tag, open or merge a PR, start a release, check on a Mac or Windows Djinn does not have, install): ask it with `djinn question ask` before you end. " + plan.QuestionShape
+const workerMoveRule = "A question to the developer is only for a decision or a move only a person can make (grant a right, push a tag, open or merge a PR, start a release, check on a Mac or Windows Djinn does not have, install): ask it with `djinn question ask` before you end. " + plan.MoveOptionsRule + " " + plan.QuestionShape
 
 // workerCommitRule (W360): a worker that edits a worktree commits its work itself; Djinn commits nothing for it, and
 // starts a review worker on what it leaves (docs/team-settings.md#integration). Review and correction workers are
