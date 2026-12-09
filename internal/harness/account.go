@@ -49,10 +49,15 @@ type AccountOption struct {
 	// it back there; Detected tells Djinn found it gives no quota at all (quota.go), which the developer's word
 	// (SignIn.Unlimited) overrides either way.
 	Unlimited, Detected bool
+	// SignedOut is since when Djinn holds it signed out (signin.go): a session there failed to sign in, and its agent
+	// confirmed it; zero when it is not. Checked is when Djinn last checked it again since.
+	SignedOut, Checked time.Time
 }
 
-// Free tells whether a worker may start on o at now: not paused, and no limit known to hold it.
-func (o AccountOption) Free(now time.Time) bool { return !o.Paused && !o.LimitedUntil.After(now) }
+// Free tells whether a worker may start on o at now: not paused, not signed out, and no limit known to hold it.
+func (o AccountOption) Free(now time.Time) bool {
+	return !o.Paused && o.SignedOut.IsZero() && !o.LimitedUntil.After(now)
+}
 
 // AccountChoice is what an AccountPolicy picks from.
 type AccountChoice struct {
@@ -165,6 +170,9 @@ func (h *Harness) accountOptions(provider planv1.Provider) []AccountOption {
 		k := accountKey{provider, s.Name}
 		l := h.accountLimits[k]
 		out[i] = AccountOption{SignIn: s, LimitedUntil: l.until, Limit: l.what}
+		if so, ok := h.signedOut[k]; ok {
+			out[i].SignedOut, out[i].Checked = so.since, so.checked
+		}
 		q, read := h.quotaOf(k)
 		if read {
 			out[i].Quota = copyQuota(q)
@@ -277,6 +285,8 @@ func noSignInWhy(provider planv1.Provider, options []AccountOption, now time.Tim
 		switch {
 		case o.Paused:
 			parts = append(parts, who+" is paused")
+		case !o.SignedOut.IsZero():
+			parts = append(parts, who+whySignedOut)
 		case o.LimitedUntil.After(now):
 			parts = append(parts, fmt.Sprintf("%s hit %s, resets at %s", who, cmp.Or(o.Limit, "its usage limit"),
 				ClockText(o.LimitedUntil, now)))

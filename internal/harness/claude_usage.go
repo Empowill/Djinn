@@ -34,6 +34,10 @@ var claudeUsageArgs = []string{"-p", "--input-format", "stream-json", "--output-
 // read.
 var errNoUsage = errors.New("no usage limits told: signed out, on an API key, or a subscription not read")
 
+// errProbeSignedOut is a sign-in that tells no usage limits because its agent's status says it is signed out: the
+// probe found it before any worker failed there (signin.go).
+var errProbeSignedOut = errors.New("signed out: its agent's status says so")
+
 // Usage implements UsageProber: one claude process, in the folder env names, asked once.
 func (c Claude) Usage(ctx context.Context, env []string) (Quota, error) {
 	command := c.Command
@@ -70,11 +74,18 @@ func (c Claude) Usage(ctx context.Context, env []string) (Quota, error) {
 	_ = cmd.Process.Kill() // It answered, or said all it would.
 	werr := cmd.Wait()
 	switch {
-	case found && errors.Is(perr, errNoUsage) && claudeOnAPIKey(ctx, command, env):
-		// No window told, on an API key: a reading with no window, that makes the sign-in pseudo-unlimited
-		// (quota.go). Signed out, or a subscription whose usage claude could not read, it stays a failure, and its
-		// quota only unknown.
-		return Quota{Source: planv1.UsageSource_USAGE_SOURCE_PROBE}, nil
+	case found && errors.Is(perr, errNoUsage):
+		// No window told: claude auth status says why. On an API key, a reading with no window, that makes the
+		// sign-in pseudo-unlimited (quota.go). Signed out, the probe says so (errProbeSignedOut): Djinn sets the sign-in
+		// aside before a worker fails there (signin.go). A subscription whose usage claude could not read stays a
+		// failure, its quota only unknown.
+		switch in, method, known := claudeAuthStatus(ctx, command, env); {
+		case known && in && slices.Contains(claudePayPerUse, method):
+			return Quota{Source: planv1.UsageSource_USAGE_SOURCE_PROBE}, nil
+		case known && !in:
+			return Quota{}, errProbeSignedOut
+		}
+		return q, perr
 	case found:
 		return q, perr
 	case ctx.Err() != nil:
@@ -92,26 +103,28 @@ func (c Claude) Usage(ctx context.Context, env []string) (Quota, error) {
 // (Bedrock, Vertex, Foundry). A subscription (claude.ai, oauth_token) is not one, even when get_usage tells no window.
 var claudePayPerUse = []string{"api_key", "api_key_helper", "third_party"}
 
-// claudeOnAPIKey tells whether claude auth status, in the folder env names, says it is signed in on a pay-per-use
-// key (claudePayPerUse). Its exit status alone does not tell: it exits 0 on a subscription too, and does not check
-// the key. Djinn reads only loggedIn and authMethod of what it prints, never its email or organization.
-func claudeOnAPIKey(ctx context.Context, command string, env []string) bool {
+// claudeAuthStatus reads claude auth status in the folder env names: whether it is signed in, and how (authMethod);
+// known is false when it printed nothing Djinn can read. Its exit status alone does not tell: it exits 1 signed out,
+// but 0 on a subscription and on an API key alike, and does not check the key. Djinn reads only loggedIn and
+// authMethod of what it prints, never its email or organization.
+func claudeAuthStatus(ctx context.Context, command string, env []string) (signedIn bool, method string, known bool) {
 	cmd := exec.CommandContext(ctx, command, "auth", "status", "--json")
 	cmd.Dir = os.TempDir()
 	cmd.Env = append(os.Environ(), env...)
 	cmd.WaitDelay = 2 * time.Second
 	out, err := cmd.Output()
-	if err != nil {
-		return false
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		return false, "", false // Not started, or killed: it told nothing.
 	}
 	var status struct {
-		LoggedIn   bool   `json:"loggedIn"`
+		LoggedIn   *bool  `json:"loggedIn"`
 		AuthMethod string `json:"authMethod"`
 	}
-	if json.Unmarshal(out, &status) != nil {
-		return false
+	if json.Unmarshal(out, &status) != nil || status.LoggedIn == nil {
+		return false, "", false
 	}
-	return status.LoggedIn && slices.Contains(claudePayPerUse, status.AuthMethod)
+	return *status.LoggedIn, status.AuthMethod, true
 }
 
 // errOtherResponse is a control response to another request than Djinn's.

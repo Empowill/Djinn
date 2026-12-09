@@ -6472,7 +6472,8 @@ func (x *LeadBatch) GetOverflow() bool {
 // and never reads nor stores a token. Kept in settings.json of Djinn's data folder: never a secret, never shared.
 // Every worker of the agent runs on one of its sign-ins, in the developer's order of priority (djinn lead order): the
 // first neither paused, limited nor known out of quota, and the one it ran on before while that one may. A limit of
-// the whole account that a worker hits moves its task at once to another sign-in free.
+// the whole account that a worker hits moves its task at once to another sign-in free. What Djinn sees of it while it
+// runs (its limits, signed out) is not here but in AccountUsage, never stored.
 type Account struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// How the commands name it: lowercase letters, digits and dashes, such as work.
@@ -6595,8 +6596,18 @@ type AccountUsage struct {
 	UnlimitedDetected bool `protobuf:"varint,13,opt,name=unlimited_detected,json=unlimitedDetected,proto3" json:"unlimited_detected,omitempty"`
 	// The developer's override of the detection (djinn lead unlimited); unset or auto: the detection decides.
 	UnlimitedSetting UnlimitedSetting `protobuf:"varint,14,opt,name=unlimited_setting,json=unlimitedSetting,proto3,enum=plan.v1.UnlimitedSetting" json:"unlimited_setting,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Since when it is signed out: a session there failed to sign in, or the usage probe found it so, and its agent's
+	// status confirmed it signed out. No worker nor the lead starts there until Djinn finds it signed in again (it checks
+	// every 5 minutes, wherever it was signed in again); unset while it is not. Held in memory, never stored: a restart
+	// forgets it, and the probe or the next session there finds it again.
+	SignedOutTime *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=signed_out_time,json=signedOutTime,proto3" json:"signed_out_time,omitempty"`
+	// When Djinn last checked, while it is signed out, whether it signed in again; unset before the first check again.
+	CheckedTime *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=checked_time,json=checkedTime,proto3" json:"checked_time,omitempty"`
+	// The command that signs it in again, in its folder, for the developer's shell (djinn lead add-account prints it);
+	// set while it is signed out.
+	LoginCommand  string `protobuf:"bytes,17,opt,name=login_command,json=loginCommand,proto3" json:"login_command,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AccountUsage) Reset() {
@@ -6725,6 +6736,27 @@ func (x *AccountUsage) GetUnlimitedSetting() UnlimitedSetting {
 		return x.UnlimitedSetting
 	}
 	return UnlimitedSetting_UNLIMITED_SETTING_UNSPECIFIED
+}
+
+func (x *AccountUsage) GetSignedOutTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.SignedOutTime
+	}
+	return nil
+}
+
+func (x *AccountUsage) GetCheckedTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CheckedTime
+	}
+	return nil
+}
+
+func (x *AccountUsage) GetLoginCommand() string {
+	if x != nil {
+		return x.LoginCommand
+	}
+	return ""
 }
 
 // UsageWindow is one window of a sign-in's usage limit.
@@ -20312,7 +20344,11 @@ type LeadServiceGetResponse struct {
 	Journal []*LeadBatch `protobuf:"bytes,11,rep,name=journal,proto3" json:"journal,omitempty"`
 	// The driven lead stays on its seat's account whatever the order (djinn lead pin); false: each batch starts on the
 	// first free sign-in of its agent in the order of the accounts.
-	Pinned        bool `protobuf:"varint,12,opt,name=pinned,proto3" json:"pinned,omitempty"`
+	Pinned bool `protobuf:"varint,12,opt,name=pinned,proto3" json:"pinned,omitempty"`
+	// The sign-ins Djinn set aside as signed out (AccountUsage.signed_out_time), driven lead or not: the window shows
+	// a line for each in its attention bar, whatever page is open, with the command that signs it in again, until it
+	// signs in. Only those: the whole usage (LeadService.Accounts) changes at each worker's turn, these seldom.
+	SignedOut     []*AccountUsage `protobuf:"bytes,13,rep,name=signed_out,json=signedOut,proto3" json:"signed_out,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -20429,6 +20465,13 @@ func (x *LeadServiceGetResponse) GetPinned() bool {
 		return x.Pinned
 	}
 	return false
+}
+
+func (x *LeadServiceGetResponse) GetSignedOut() []*AccountUsage {
+	if x != nil {
+		return x.SignedOut
+	}
+	return nil
 }
 
 // LeadExit is how the program of the lead's terminal ended.
@@ -22114,7 +22157,11 @@ func (x *LeadServiceSetCircleResponse) GetProviders() []*CircleProvider {
 }
 
 type LeadServiceAccountsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Check again at once, before answering, whether each sign-in set aside as signed out signed in again
+	// (AccountUsage.signed_out_time): what the window's Check again asks. Djinn checks them every 5 minutes anyway.
+	// One check runs at a time, shared by those asked at once; a worker's is refused.
+	Recheck       bool `protobuf:"varint,1,opt,name=recheck,proto3" json:"recheck,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -22147,6 +22194,13 @@ func (x *LeadServiceAccountsRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use LeadServiceAccountsRequest.ProtoReflect.Descriptor instead.
 func (*LeadServiceAccountsRequest) Descriptor() ([]byte, []int) {
 	return file_plan_v1_plan_proto_rawDescGZIP(), []int{241}
+}
+
+func (x *LeadServiceAccountsRequest) GetRecheck() bool {
+	if x != nil {
+		return x.Recheck
+	}
+	return false
 }
 
 type LeadServiceAccountsResponse struct {
@@ -29536,7 +29590,7 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\bprovider\x18\x02 \x01(\x0e2\x11.plan.v1.ProviderR\bprovider\x12\x14\n" +
 	"\x05label\x18\x03 \x01(\tR\x05label\x12)\n" +
 	"\x10config_directory\x18\x04 \x01(\tR\x0fconfigDirectory\x12\x16\n" +
-	"\x06paused\x18\x05 \x01(\bR\x06paused\"\xe9\x04\n" +
+	"\x06paused\x18\x05 \x01(\bR\x06paused\"\x91\x06\n" +
 	"\fAccountUsage\x12-\n" +
 	"\bprovider\x18\x01 \x01(\x0e2\x11.plan.v1.ProviderR\bprovider\x12\x18\n" +
 	"\aaccount\x18\x02 \x01(\tR\aaccount\x121\n" +
@@ -29553,7 +29607,10 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\voverflowing\x18\v \x01(\bR\voverflowing\x12\x1c\n" +
 	"\tunlimited\x18\f \x01(\bR\tunlimited\x12-\n" +
 	"\x12unlimited_detected\x18\r \x01(\bR\x11unlimitedDetected\x12F\n" +
-	"\x11unlimited_setting\x18\x0e \x01(\x0e2\x19.plan.v1.UnlimitedSettingR\x10unlimitedSetting\"m\n" +
+	"\x11unlimited_setting\x18\x0e \x01(\x0e2\x19.plan.v1.UnlimitedSettingR\x10unlimitedSetting\x12B\n" +
+	"\x0fsigned_out_time\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\rsignedOutTime\x12=\n" +
+	"\fchecked_time\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampR\vcheckedTime\x12#\n" +
+	"\rlogin_command\x18\x11 \x01(\tR\floginCommand\"m\n" +
 	"\vUsageWindow\x12!\n" +
 	"\fused_percent\x18\x01 \x01(\x01R\vusedPercent\x12;\n" +
 	"\vresets_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
@@ -30638,7 +30695,7 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\tdirectory\x18\x04 \x01(\tR\tdirectory\x12\x1a\n" +
 	"\battached\x18\x05 \x01(\bR\battached\x12\x12\n" +
 	"\x04note\x18\x06 \x01(\tR\x04note\"\x17\n" +
-	"\x15LeadServiceGetRequest\"\xe4\x03\n" +
+	"\x15LeadServiceGetRequest\"\x9a\x04\n" +
 	"\x16LeadServiceGetResponse\x12!\n" +
 	"\x04lead\x18\x01 \x01(\v2\r.plan.v1.LeadR\x04lead\x12+\n" +
 	"\x06prompt\x18\x02 \x01(\v2\x13.plan.v1.LeadPromptR\x06prompt\x12%\n" +
@@ -30653,7 +30710,9 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\x06circle\x18\n" +
 	" \x03(\v2\x13.plan.v1.WorkerSeatR\x06circle\x12,\n" +
 	"\ajournal\x18\v \x03(\v2\x12.plan.v1.LeadBatchR\ajournal\x12\x16\n" +
-	"\x06pinned\x18\f \x01(\bR\x06pinned\"\x1e\n" +
+	"\x06pinned\x18\f \x01(\bR\x06pinned\x124\n" +
+	"\n" +
+	"signed_out\x18\r \x03(\v2\x15.plan.v1.AccountUsageR\tsignedOut\"\x1e\n" +
 	"\bLeadExit\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\x05R\x04code\"\x80\x02\n" +
 	"\x17LeadServiceWatchRequest\x12!\n" +
@@ -30761,8 +30820,9 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\x1cLeadServiceSetCircleResponse\x12'\n" +
 	"\x04rows\x18\x01 \x03(\v2\x13.plan.v1.WorkerSeatR\x04rows\x12,\n" +
 	"\x06models\x18\x02 \x03(\v2\x14.plan.v1.CircleModelR\x06models\x125\n" +
-	"\tproviders\x18\x03 \x03(\v2\x17.plan.v1.CircleProviderR\tproviders\"\x1c\n" +
-	"\x1aLeadServiceAccountsRequest\"\xaf\x02\n" +
+	"\tproviders\x18\x03 \x03(\v2\x17.plan.v1.CircleProviderR\tproviders\"6\n" +
+	"\x1aLeadServiceAccountsRequest\x12\x18\n" +
+	"\arecheck\x18\x01 \x01(\bR\arecheck\"\xaf\x02\n" +
 	"\x1bLeadServiceAccountsResponse\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x122\n" +
 	"\baccounts\x18\x02 \x03(\v2\x10.plan.v1.AccountB\x04\x90\xf4\x18\x01R\baccounts\x12+\n" +
@@ -32239,614 +32299,617 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	14,  // 68: plan.v1.AccountUsage.source:type_name -> plan.v1.UsageSource
 	400, // 69: plan.v1.AccountUsage.limited_until:type_name -> google.protobuf.Timestamp
 	47,  // 70: plan.v1.AccountUsage.unlimited_setting:type_name -> plan.v1.UnlimitedSetting
-	400, // 71: plan.v1.UsageWindow.resets_time:type_name -> google.protobuf.Timestamp
-	15,  // 72: plan.v1.WorkerSeat.kind:type_name -> plan.v1.WorkerKind
-	21,  // 73: plan.v1.WorkerSeat.provider:type_name -> plan.v1.Provider
-	21,  // 74: plan.v1.LeadSeat.provider:type_name -> plan.v1.Provider
-	400, // 75: plan.v1.LeadLimit.until:type_name -> google.protobuf.Timestamp
-	78,  // 76: plan.v1.LeadLimit.seat:type_name -> plan.v1.LeadSeat
-	78,  // 77: plan.v1.LeadLimit.moves:type_name -> plan.v1.LeadSeat
-	17,  // 78: plan.v1.ProjectAllowance.allowance:type_name -> plan.v1.Allowance
-	18,  // 79: plan.v1.Task.status:type_name -> plan.v1.TaskStatus
-	21,  // 80: plan.v1.Task.provider:type_name -> plan.v1.Provider
-	81,  // 81: plan.v1.Task.usage:type_name -> plan.v1.Usage
-	400, // 82: plan.v1.Task.create_time:type_name -> google.protobuf.Timestamp
-	400, // 83: plan.v1.Task.start_time:type_name -> google.protobuf.Timestamp
-	400, // 84: plan.v1.Task.end_time:type_name -> google.protobuf.Timestamp
-	19,  // 85: plan.v1.Task.access:type_name -> plan.v1.TaskAccess
-	400, // 86: plan.v1.Task.resume_after:type_name -> google.protobuf.Timestamp
-	400, // 87: plan.v1.Task.last_line_time:type_name -> google.protobuf.Timestamp
-	104, // 88: plan.v1.Task.closed:type_name -> plan.v1.Closure
-	103, // 89: plan.v1.Task.resources:type_name -> plan.v1.Resources
-	27,  // 90: plan.v1.Task.kind:type_name -> plan.v1.TaskKind
-	99,  // 91: plan.v1.Task.azima:type_name -> plan.v1.Azima
-	92,  // 92: plan.v1.Task.integration:type_name -> plan.v1.TaskIntegration
-	90,  // 93: plan.v1.Task.correction:type_name -> plan.v1.TaskCorrection
-	94,  // 94: plan.v1.Task.proof_needs:type_name -> plan.v1.ProofNeed
-	20,  // 95: plan.v1.Task.role:type_name -> plan.v1.TaskRole
-	89,  // 96: plan.v1.Task.review:type_name -> plan.v1.TaskReview
-	21,  // 97: plan.v1.Task.prior_provider:type_name -> plan.v1.Provider
-	400, // 98: plan.v1.Task.first_start_time:type_name -> google.protobuf.Timestamp
-	87,  // 99: plan.v1.Task.runs:type_name -> plan.v1.TaskRun
-	401, // 100: plan.v1.Task.running:type_name -> google.protobuf.Duration
-	401, // 101: plan.v1.Task.waiting_gate:type_name -> google.protobuf.Duration
-	401, // 102: plan.v1.Task.paused:type_name -> google.protobuf.Duration
-	401, // 103: plan.v1.Task.waiting_before_start:type_name -> google.protobuf.Duration
-	400, // 104: plan.v1.Task.last_activity_time:type_name -> google.protobuf.Timestamp
-	105, // 105: plan.v1.Task.cancelled:type_name -> plan.v1.Cancellation
-	88,  // 106: plan.v1.Task.comments:type_name -> plan.v1.TaskComment
-	118, // 107: plan.v1.Task.marks:type_name -> plan.v1.Mark
-	102, // 108: plan.v1.Task.turns:type_name -> plan.v1.Turns
-	86,  // 109: plan.v1.Task.refused:type_name -> plan.v1.TaskRefusals
-	85,  // 110: plan.v1.Task.babysit:type_name -> plan.v1.TaskBabysit
-	96,  // 111: plan.v1.Task.ifrit:type_name -> plan.v1.TaskIfrit
-	84,  // 112: plan.v1.Task.health:type_name -> plan.v1.TaskHealth
-	95,  // 113: plan.v1.Task.investigation:type_name -> plan.v1.TaskInvestigation
-	23,  // 114: plan.v1.Task.hold:type_name -> plan.v1.TaskHold
-	83,  // 115: plan.v1.Task.freed:type_name -> plan.v1.Freed
-	400, // 116: plan.v1.Freed.time:type_name -> google.protobuf.Timestamp
-	22,  // 117: plan.v1.Freed.rule:type_name -> plan.v1.FreeRule
-	24,  // 118: plan.v1.TaskHealth.state:type_name -> plan.v1.HealthState
-	400, // 119: plan.v1.TaskHealth.since:type_name -> google.protobuf.Timestamp
-	400, // 120: plan.v1.TaskBabysit.done_time:type_name -> google.protobuf.Timestamp
-	400, // 121: plan.v1.TaskRun.start_time:type_name -> google.protobuf.Timestamp
-	400, // 122: plan.v1.TaskRun.end_time:type_name -> google.protobuf.Timestamp
-	400, // 123: plan.v1.TaskComment.create_time:type_name -> google.protobuf.Timestamp
-	400, // 124: plan.v1.TaskComment.resolve_time:type_name -> google.protobuf.Timestamp
-	91,  // 125: plan.v1.TaskCorrection.failure:type_name -> plan.v1.IntegrationFailure
-	25,  // 126: plan.v1.IntegrationFailure.state:type_name -> plan.v1.IntegrationState
-	25,  // 127: plan.v1.TaskIntegration.state:type_name -> plan.v1.IntegrationState
-	400, // 128: plan.v1.TaskIntegration.update_time:type_name -> google.protobuf.Timestamp
-	91,  // 129: plan.v1.TaskIntegration.failure:type_name -> plan.v1.IntegrationFailure
-	26,  // 130: plan.v1.ProofNeed.provers:type_name -> plan.v1.Prover
-	400, // 131: plan.v1.TaskInvestigation.publish_time:type_name -> google.protobuf.Timestamp
-	28,  // 132: plan.v1.TaskIfrit.state:type_name -> plan.v1.IfritState
-	400, // 133: plan.v1.TaskIfrit.out_time:type_name -> google.protobuf.Timestamp
-	400, // 134: plan.v1.TaskIfrit.warn_time:type_name -> google.protobuf.Timestamp
-	97,  // 135: plan.v1.TaskIfrit.serves:type_name -> plan.v1.Serve
-	401, // 136: plan.v1.TaskIfrit.listened:type_name -> google.protobuf.Duration
-	29,  // 137: plan.v1.Serve.state:type_name -> plan.v1.ServeState
-	400, // 138: plan.v1.Serve.start_time:type_name -> google.protobuf.Timestamp
-	98,  // 139: plan.v1.Serve.ports:type_name -> plan.v1.Port
-	30,  // 140: plan.v1.Azima.state:type_name -> plan.v1.AzimaState
-	54,  // 141: plan.v1.Azima.sync:type_name -> plan.v1.ProjectSync
-	101, // 142: plan.v1.Azima.pr:type_name -> plan.v1.AzimaPr
-	67,  // 143: plan.v1.Azima.main:type_name -> plan.v1.WishMain
-	100, // 144: plan.v1.Azima.merged:type_name -> plan.v1.AzimaMerged
-	400, // 145: plan.v1.AzimaMerged.time:type_name -> google.protobuf.Timestamp
-	31,  // 146: plan.v1.AzimaPr.state:type_name -> plan.v1.AzimaPrState
-	400, // 147: plan.v1.Resources.read_time:type_name -> google.protobuf.Timestamp
-	32,  // 148: plan.v1.Closure.actor:type_name -> plan.v1.Closer
-	400, // 149: plan.v1.Closure.create_time:type_name -> google.protobuf.Timestamp
-	32,  // 150: plan.v1.Cancellation.actor:type_name -> plan.v1.Closer
-	400, // 151: plan.v1.Cancellation.create_time:type_name -> google.protobuf.Timestamp
-	33,  // 152: plan.v1.TaskEvent.kind:type_name -> plan.v1.TaskEventKind
-	81,  // 153: plan.v1.TaskEvent.usage:type_name -> plan.v1.Usage
-	400, // 154: plan.v1.TaskEvent.create_time:type_name -> google.protobuf.Timestamp
-	399, // 155: plan.v1.GateWait.asked:type_name -> plan.v1.GateWait.AskedEntry
-	401, // 156: plan.v1.GateWait.waited:type_name -> google.protobuf.Duration
-	400, // 157: plan.v1.Question.create_time:type_name -> google.protobuf.Timestamp
-	119, // 158: plan.v1.Question.answer:type_name -> plan.v1.Answer
-	118, // 159: plan.v1.Question.marks:type_name -> plan.v1.Mark
-	117, // 160: plan.v1.Question.rounds:type_name -> plan.v1.Round
-	115, // 161: plan.v1.Question.route:type_name -> plan.v1.Route
-	120, // 162: plan.v1.Question.withdrawal:type_name -> plan.v1.Withdrawal
-	114, // 163: plan.v1.Question.djinn_move:type_name -> plan.v1.DjinnMove
-	112, // 164: plan.v1.Question.plans:type_name -> plan.v1.PlannedTask
-	110, // 165: plan.v1.Question.sleep:type_name -> plan.v1.QuestionSleep
-	111, // 166: plan.v1.QuestionSleep.conditions:type_name -> plan.v1.SleepCondition
-	400, // 167: plan.v1.QuestionSleep.create_time:type_name -> google.protobuf.Timestamp
-	400, // 168: plan.v1.QuestionSleep.wake_time:type_name -> google.protobuf.Timestamp
-	35,  // 169: plan.v1.SleepCondition.kind:type_name -> plan.v1.SleepKind
-	400, // 170: plan.v1.SleepCondition.time:type_name -> google.protobuf.Timestamp
-	34,  // 171: plan.v1.PlannedTask.option:type_name -> plan.v1.Choice
-	21,  // 172: plan.v1.PlannedTask.provider:type_name -> plan.v1.Provider
-	27,  // 173: plan.v1.PlannedTask.kind:type_name -> plan.v1.TaskKind
-	113, // 174: plan.v1.PlannedTask.dependencies:type_name -> plan.v1.PlannedDependency
-	18,  // 175: plan.v1.PlannedDependency.status:type_name -> plan.v1.TaskStatus
-	36,  // 176: plan.v1.DjinnMove.kind:type_name -> plan.v1.MoveKind
-	116, // 177: plan.v1.Route.options:type_name -> plan.v1.RouteOption
-	37,  // 178: plan.v1.RouteOption.kind:type_name -> plan.v1.RouteKind
-	70,  // 179: plan.v1.RouteOption.template:type_name -> plan.v1.WishTemplate
-	38,  // 180: plan.v1.Round.kind:type_name -> plan.v1.RoundKind
-	400, // 181: plan.v1.Round.create_time:type_name -> google.protobuf.Timestamp
-	34,  // 182: plan.v1.Round.option:type_name -> plan.v1.Choice
-	39,  // 183: plan.v1.Mark.kind:type_name -> plan.v1.MarkKind
-	400, // 184: plan.v1.Mark.create_time:type_name -> google.protobuf.Timestamp
-	34,  // 185: plan.v1.Answer.choice:type_name -> plan.v1.Choice
-	400, // 186: plan.v1.Answer.create_time:type_name -> google.protobuf.Timestamp
-	32,  // 187: plan.v1.Answer.actor:type_name -> plan.v1.Closer
-	400, // 188: plan.v1.Withdrawal.create_time:type_name -> google.protobuf.Timestamp
-	32,  // 189: plan.v1.Withdrawal.actor:type_name -> plan.v1.Closer
-	121, // 190: plan.v1.QuestionServiceLaunchRequest.question:type_name -> plan.v1.QuestionRef
-	21,  // 191: plan.v1.QuestionServiceLaunchRequest.provider:type_name -> plan.v1.Provider
-	27,  // 192: plan.v1.QuestionServiceLaunchRequest.kind:type_name -> plan.v1.TaskKind
-	82,  // 193: plan.v1.QuestionServiceLaunchResponse.task:type_name -> plan.v1.Task
-	109, // 194: plan.v1.QuestionServiceLaunchResponse.question:type_name -> plan.v1.Question
-	121, // 195: plan.v1.QuestionServiceEnlightenRequest.question:type_name -> plan.v1.QuestionRef
-	109, // 196: plan.v1.QuestionServiceEnlightenResponse.question:type_name -> plan.v1.Question
-	121, // 197: plan.v1.QuestionServiceReviseRequest.question:type_name -> plan.v1.QuestionRef
-	109, // 198: plan.v1.QuestionServiceReviseResponse.question:type_name -> plan.v1.Question
-	109, // 199: plan.v1.QuestionServiceAskResponse.question:type_name -> plan.v1.Question
-	121, // 200: plan.v1.QuestionServiceAnswerRequest.question:type_name -> plan.v1.QuestionRef
-	34,  // 201: plan.v1.QuestionServiceAnswerRequest.choice:type_name -> plan.v1.Choice
-	32,  // 202: plan.v1.QuestionServiceAnswerRequest.by:type_name -> plan.v1.Closer
-	266, // 203: plan.v1.QuestionServiceAnswerRequest.files:type_name -> plan.v1.LeadFile
-	109, // 204: plan.v1.QuestionServiceAnswerResponse.question:type_name -> plan.v1.Question
-	400, // 205: plan.v1.QuestionServiceListRequest.since:type_name -> google.protobuf.Timestamp
-	109, // 206: plan.v1.QuestionServiceListResponse.questions:type_name -> plan.v1.Question
-	121, // 207: plan.v1.QuestionServiceGetRequest.question:type_name -> plan.v1.QuestionRef
-	109, // 208: plan.v1.QuestionServiceGetResponse.question:type_name -> plan.v1.Question
-	121, // 209: plan.v1.QuestionServiceMoveRequest.question:type_name -> plan.v1.QuestionRef
-	109, // 210: plan.v1.QuestionServiceMoveResponse.question:type_name -> plan.v1.Question
-	82,  // 211: plan.v1.QuestionServiceMoveResponse.tasks:type_name -> plan.v1.Task
-	121, // 212: plan.v1.QuestionServiceWithdrawRequest.question:type_name -> plan.v1.QuestionRef
-	32,  // 213: plan.v1.QuestionServiceWithdrawRequest.by:type_name -> plan.v1.Closer
-	109, // 214: plan.v1.QuestionServiceWithdrawResponse.question:type_name -> plan.v1.Question
-	121, // 215: plan.v1.QuestionServiceLaterRequest.question:type_name -> plan.v1.QuestionRef
-	121, // 216: plan.v1.QuestionServiceSleepRequest.question:type_name -> plan.v1.QuestionRef
-	109, // 217: plan.v1.QuestionServiceSleepResponse.question:type_name -> plan.v1.Question
-	48,  // 218: plan.v1.ProjectServiceAddResponse.project:type_name -> plan.v1.Project
-	48,  // 219: plan.v1.ProjectServiceListResponse.projects:type_name -> plan.v1.Project
-	48,  // 220: plan.v1.ProjectServiceShowResponse.project:type_name -> plan.v1.Project
-	61,  // 221: plan.v1.ProjectServiceShowResponse.settings:type_name -> plan.v1.ProjectSetting
-	49,  // 222: plan.v1.ProjectServiceShowResponse.notices:type_name -> plan.v1.ProjectNotice
-	50,  // 223: plan.v1.ProjectServiceShowResponse.reference:type_name -> plan.v1.ProjectReference
-	51,  // 224: plan.v1.ProjectServiceShowResponse.watch:type_name -> plan.v1.ConfigWatch
-	52,  // 225: plan.v1.ProjectServiceShowResponse.changes:type_name -> plan.v1.ConfigChange
-	60,  // 226: plan.v1.ProjectServiceShowResponse.checks:type_name -> plan.v1.ProjectCheck
-	402, // 227: plan.v1.ProjectServiceShowResponse.permissions:type_name -> djinn.v1.Permissions
-	403, // 228: plan.v1.ProjectServiceShowResponse.containers:type_name -> djinn.v1.Containers
-	59,  // 229: plan.v1.ProjectServiceShowResponse.instructions:type_name -> plan.v1.WorkerInstruction
-	66,  // 230: plan.v1.ProjectServicePushResponse.push:type_name -> plan.v1.IntegrationPush
-	5,   // 231: plan.v1.ProjectServiceSetPushRequest.push:type_name -> plan.v1.ProjectPush
-	48,  // 232: plan.v1.ProjectServiceSetPushResponse.project:type_name -> plan.v1.Project
-	3,   // 233: plan.v1.ProjectServiceInstructionsRequest.kind:type_name -> plan.v1.InstructionKind
-	59,  // 234: plan.v1.ProjectServiceInstructionsResponse.instructions:type_name -> plan.v1.WorkerInstruction
-	9,   // 235: plan.v1.ProjectServicePushStrategyRequest.strategy:type_name -> plan.v1.PushStrategy
-	9,   // 236: plan.v1.ProjectServicePushStrategyResponse.strategy:type_name -> plan.v1.PushStrategy
-	7,   // 237: plan.v1.ProjectServicePushStrategyResponse.source:type_name -> plan.v1.SettingSource
-	404, // 238: plan.v1.ProjectServiceGatesResponse.gates:type_name -> djinn.v1.ProjectGate
-	404, // 239: plan.v1.ProjectServiceGatesResponse.off_gates:type_name -> djinn.v1.ProjectGate
-	165, // 240: plan.v1.ProjectServicePullResponse.pulls:type_name -> plan.v1.BranchPull
-	52,  // 241: plan.v1.ProjectServiceAcknowledgeResponse.changes:type_name -> plan.v1.ConfigChange
-	50,  // 242: plan.v1.ProjectServiceSetBranchResponse.reference:type_name -> plan.v1.ProjectReference
-	172, // 243: plan.v1.SkillServiceSummonResponse.skill:type_name -> plan.v1.Skill
-	172, // 244: plan.v1.SkillServiceListResponse.skills:type_name -> plan.v1.Skill
-	48,  // 245: plan.v1.SkillServiceUnsummonResponse.project:type_name -> plan.v1.Project
-	40,  // 246: plan.v1.InboxItem.state:type_name -> plan.v1.InboxState
-	400, // 247: plan.v1.InboxItem.create_time:type_name -> google.protobuf.Timestamp
-	115, // 248: plan.v1.InboxItem.route:type_name -> plan.v1.Route
-	400, // 249: plan.v1.InboxItem.settle_time:type_name -> google.protobuf.Timestamp
-	181, // 250: plan.v1.InboxSource.last_run:type_name -> plan.v1.SourceRun
-	400, // 251: plan.v1.SourceRun.end_time:type_name -> google.protobuf.Timestamp
-	400, // 252: plan.v1.SourceRun.failing_since:type_name -> google.protobuf.Timestamp
-	400, // 253: plan.v1.PluggedSource.create_time:type_name -> google.protobuf.Timestamp
-	400, // 254: plan.v1.DeclinedSource.create_time:type_name -> google.protobuf.Timestamp
-	180, // 255: plan.v1.InboxServiceSourcesResponse.sources:type_name -> plan.v1.InboxSource
-	180, // 256: plan.v1.InboxServicePlugResponse.source:type_name -> plan.v1.InboxSource
-	180, // 257: plan.v1.InboxServiceUnplugResponse.source:type_name -> plan.v1.InboxSource
-	179, // 258: plan.v1.InboxServiceListResponse.items:type_name -> plan.v1.InboxItem
-	179, // 259: plan.v1.InboxServiceDismissResponse.item:type_name -> plan.v1.InboxItem
-	34,  // 260: plan.v1.InboxServiceRouteRequest.choice:type_name -> plan.v1.Choice
-	179, // 261: plan.v1.InboxServiceRouteResponse.item:type_name -> plan.v1.InboxItem
-	115, // 262: plan.v1.WishServiceRouteResponse.route:type_name -> plan.v1.Route
-	109, // 263: plan.v1.WishServiceRouteResponse.question:type_name -> plan.v1.Question
-	41,  // 264: plan.v1.WishServiceWatchResponse.changes:type_name -> plan.v1.Change
-	200, // 265: plan.v1.WishServiceWatchResponse.changed:type_name -> plan.v1.WishChanges
-	405, // 266: plan.v1.WishServiceWatchResponse.load:type_name -> djinn.v1.LoadNotch
-	82,  // 267: plan.v1.WishChanges.tasks:type_name -> plan.v1.Task
-	109, // 268: plan.v1.WishChanges.questions:type_name -> plan.v1.Question
-	309, // 269: plan.v1.WishChanges.blocks:type_name -> plan.v1.Block
-	17,  // 270: plan.v1.WishServiceAllowRequest.mode:type_name -> plan.v1.Allowance
-	62,  // 271: plan.v1.WishServiceAllowResponse.wish:type_name -> plan.v1.Wish
-	8,   // 272: plan.v1.WishServiceSetIntegrationRequest.push_mode:type_name -> plan.v1.PushMode
-	9,   // 273: plan.v1.WishServiceSetIntegrationRequest.push_strategy:type_name -> plan.v1.PushStrategy
-	62,  // 274: plan.v1.WishServiceSetIntegrationResponse.wish:type_name -> plan.v1.Wish
-	9,   // 275: plan.v1.WishServicePushStrategyRequest.strategy:type_name -> plan.v1.PushStrategy
-	9,   // 276: plan.v1.WishServicePushStrategyResponse.strategy:type_name -> plan.v1.PushStrategy
-	7,   // 277: plan.v1.WishServicePushStrategyResponse.source:type_name -> plan.v1.SettingSource
-	62,  // 278: plan.v1.WishServiceGrantResponse.wish:type_name -> plan.v1.Wish
-	62,  // 279: plan.v1.WishServicePauseResponse.wish:type_name -> plan.v1.Wish
-	62,  // 280: plan.v1.WishServiceActivateResponse.wish:type_name -> plan.v1.Wish
-	62,  // 281: plan.v1.WishServiceActivateResponse.paused:type_name -> plan.v1.Wish
-	62,  // 282: plan.v1.WishServiceDeleteResponse.wish:type_name -> plan.v1.Wish
-	219, // 283: plan.v1.WishServiceDeleteResponse.kept:type_name -> plan.v1.KeptWorktree
-	62,  // 284: plan.v1.WishServiceMoveResponse.wishes:type_name -> plan.v1.Wish
-	62,  // 285: plan.v1.WishServiceMoveResponse.paused:type_name -> plan.v1.Wish
-	62,  // 286: plan.v1.WishServiceReorderResponse.wishes:type_name -> plan.v1.Wish
-	9,   // 287: plan.v1.WishServiceMakeRequest.push_strategy:type_name -> plan.v1.PushStrategy
-	62,  // 288: plan.v1.WishServiceMakeResponse.wish:type_name -> plan.v1.Wish
-	62,  // 289: plan.v1.WishServiceListResponse.wishes:type_name -> plan.v1.Wish
-	62,  // 290: plan.v1.WishServiceImportResponse.wish:type_name -> plan.v1.Wish
-	249, // 291: plan.v1.WishServiceImportResponse.projects:type_name -> plan.v1.ProjectMatch
-	62,  // 292: plan.v1.WishServiceImportDataResponse.wish:type_name -> plan.v1.Wish
-	249, // 293: plan.v1.WishServiceImportDataResponse.projects:type_name -> plan.v1.ProjectMatch
-	62,  // 294: plan.v1.WishServiceDescribeResponse.wish:type_name -> plan.v1.Wish
-	62,  // 295: plan.v1.WishServiceRenameResponse.wish:type_name -> plan.v1.Wish
-	62,  // 296: plan.v1.WishServiceIconResponse.wish:type_name -> plan.v1.Wish
-	242, // 297: plan.v1.WishServiceIconsResponse.icons:type_name -> plan.v1.WishIcon
-	62,  // 298: plan.v1.WishServiceAddProjectResponse.wish:type_name -> plan.v1.Wish
-	250, // 299: plan.v1.WishServiceSnapshotResponse.export:type_name -> plan.v1.WishExport
-	48,  // 300: plan.v1.WishServiceSnapshotResponse.projects:type_name -> plan.v1.Project
-	48,  // 301: plan.v1.ProjectMatch.project:type_name -> plan.v1.Project
-	42,  // 302: plan.v1.ProjectMatch.match:type_name -> plan.v1.ProjectMatchKind
-	400, // 303: plan.v1.WishExport.create_time:type_name -> google.protobuf.Timestamp
-	62,  // 304: plan.v1.WishExport.wish:type_name -> plan.v1.Wish
-	251, // 305: plan.v1.WishExport.projects:type_name -> plan.v1.ProjectRef
-	82,  // 306: plan.v1.WishExport.tasks:type_name -> plan.v1.Task
-	106, // 307: plan.v1.WishExport.events:type_name -> plan.v1.TaskEvent
-	109, // 308: plan.v1.WishExport.questions:type_name -> plan.v1.Question
-	309, // 309: plan.v1.WishExport.blocks:type_name -> plan.v1.Block
-	252, // 310: plan.v1.WishExport.commands:type_name -> plan.v1.Command
-	406, // 311: plan.v1.WishExport.tilasms:type_name -> plan.v1.TilasmExport
-	73,  // 312: plan.v1.WishExport.lead_batches:type_name -> plan.v1.LeadBatch
-	400, // 313: plan.v1.Command.at:type_name -> google.protobuf.Timestamp
-	407, // 314: plan.v1.Command.request:type_name -> google.protobuf.Any
-	21,  // 315: plan.v1.LeadServiceSetRequest.provider:type_name -> plan.v1.Provider
-	71,  // 316: plan.v1.LeadServiceSetResponse.lead:type_name -> plan.v1.Lead
-	21,  // 317: plan.v1.LeadServiceResumeRequest.provider:type_name -> plan.v1.Provider
-	71,  // 318: plan.v1.LeadServiceResumeResponse.lead:type_name -> plan.v1.Lead
-	71,  // 319: plan.v1.LeadServiceGetResponse.lead:type_name -> plan.v1.Lead
-	253, // 320: plan.v1.LeadServiceGetResponse.prompt:type_name -> plan.v1.LeadPrompt
-	260, // 321: plan.v1.LeadServiceGetResponse.exit:type_name -> plan.v1.LeadExit
-	73,  // 322: plan.v1.LeadServiceGetResponse.batch:type_name -> plan.v1.LeadBatch
-	78,  // 323: plan.v1.LeadServiceGetResponse.seat:type_name -> plan.v1.LeadSeat
-	74,  // 324: plan.v1.LeadServiceGetResponse.accounts:type_name -> plan.v1.Account
-	79,  // 325: plan.v1.LeadServiceGetResponse.limit:type_name -> plan.v1.LeadLimit
-	77,  // 326: plan.v1.LeadServiceGetResponse.circle:type_name -> plan.v1.WorkerSeat
-	73,  // 327: plan.v1.LeadServiceGetResponse.journal:type_name -> plan.v1.LeadBatch
-	401, // 328: plan.v1.LeadServiceWatchRequest.timeout:type_name -> google.protobuf.Duration
-	266, // 329: plan.v1.LeadServiceTellRequest.files:type_name -> plan.v1.LeadFile
-	309, // 330: plan.v1.LeadServiceDescribeResponse.block:type_name -> plan.v1.Block
-	309, // 331: plan.v1.LeadServiceSayResponse.block:type_name -> plan.v1.Block
-	73,  // 332: plan.v1.LeadServiceJournalResponse.batches:type_name -> plan.v1.LeadBatch
-	73,  // 333: plan.v1.LeadSession.batch:type_name -> plan.v1.LeadBatch
-	274, // 334: plan.v1.LeadServiceSessionsResponse.sessions:type_name -> plan.v1.LeadSession
-	73,  // 335: plan.v1.LeadServiceShowResponse.batch:type_name -> plan.v1.LeadBatch
-	21,  // 336: plan.v1.LeadServiceMoveRequest.provider:type_name -> plan.v1.Provider
-	78,  // 337: plan.v1.LeadServiceMoveResponse.seat:type_name -> plan.v1.LeadSeat
-	21,  // 338: plan.v1.CircleModel.provider:type_name -> plan.v1.Provider
-	21,  // 339: plan.v1.CircleProvider.provider:type_name -> plan.v1.Provider
-	77,  // 340: plan.v1.LeadServiceGetCircleResponse.rows:type_name -> plan.v1.WorkerSeat
-	281, // 341: plan.v1.LeadServiceGetCircleResponse.models:type_name -> plan.v1.CircleModel
-	282, // 342: plan.v1.LeadServiceGetCircleResponse.providers:type_name -> plan.v1.CircleProvider
-	58,  // 343: plan.v1.LeadServiceGetCircleResponse.instructions:type_name -> plan.v1.WorkerInstructions
-	3,   // 344: plan.v1.LeadServiceInstructionsRequest.kind:type_name -> plan.v1.InstructionKind
-	58,  // 345: plan.v1.LeadServiceInstructionsResponse.instructions:type_name -> plan.v1.WorkerInstructions
-	15,  // 346: plan.v1.LeadServiceSetCircleRequest.kind:type_name -> plan.v1.WorkerKind
-	21,  // 347: plan.v1.LeadServiceSetCircleRequest.provider:type_name -> plan.v1.Provider
-	77,  // 348: plan.v1.LeadServiceSetCircleResponse.rows:type_name -> plan.v1.WorkerSeat
-	281, // 349: plan.v1.LeadServiceSetCircleResponse.models:type_name -> plan.v1.CircleModel
-	282, // 350: plan.v1.LeadServiceSetCircleResponse.providers:type_name -> plan.v1.CircleProvider
-	74,  // 351: plan.v1.LeadServiceAccountsResponse.accounts:type_name -> plan.v1.Account
-	78,  // 352: plan.v1.LeadServiceAccountsResponse.seat:type_name -> plan.v1.LeadSeat
-	75,  // 353: plan.v1.LeadServiceAccountsResponse.usage:type_name -> plan.v1.AccountUsage
-	46,  // 354: plan.v1.LeadServiceAccountsResponse.mode:type_name -> plan.v1.AccountMode
-	78,  // 355: plan.v1.LeadServicePinResponse.seat:type_name -> plan.v1.LeadSeat
-	21,  // 356: plan.v1.LeadServiceAddAccountRequest.provider:type_name -> plan.v1.Provider
-	74,  // 357: plan.v1.LeadServiceAddAccountResponse.account:type_name -> plan.v1.Account
-	21,  // 358: plan.v1.LeadServicePauseAccountRequest.provider:type_name -> plan.v1.Provider
-	21,  // 359: plan.v1.LeadServiceResumeAccountRequest.provider:type_name -> plan.v1.Provider
-	400, // 360: plan.v1.Block.create_time:type_name -> google.protobuf.Timestamp
-	400, // 361: plan.v1.Block.update_time:type_name -> google.protobuf.Timestamp
-	118, // 362: plan.v1.Block.marks:type_name -> plan.v1.Mark
-	309, // 363: plan.v1.BlockServicePutResponse.block:type_name -> plan.v1.Block
-	309, // 364: plan.v1.BlockServiceListResponse.blocks:type_name -> plan.v1.Block
-	118, // 365: plan.v1.Marked.mark:type_name -> plan.v1.Mark
-	316, // 366: plan.v1.MarkServicePutRequest.target:type_name -> plan.v1.MarkTarget
-	39,  // 367: plan.v1.MarkServicePutRequest.kind:type_name -> plan.v1.MarkKind
-	317, // 368: plan.v1.MarkServicePutResponse.marked:type_name -> plan.v1.Marked
-	317, // 369: plan.v1.MarkServiceListResponse.marks:type_name -> plan.v1.Marked
-	21,  // 370: plan.v1.TaskServiceSpawnRequest.provider:type_name -> plan.v1.Provider
-	27,  // 371: plan.v1.TaskServiceSpawnRequest.kind:type_name -> plan.v1.TaskKind
-	82,  // 372: plan.v1.TaskServiceSpawnResponse.task:type_name -> plan.v1.Task
-	18,  // 373: plan.v1.TaskServiceListRequest.status:type_name -> plan.v1.TaskStatus
-	82,  // 374: plan.v1.TaskServiceListResponse.tasks:type_name -> plan.v1.Task
-	328, // 375: plan.v1.TaskServiceOverlapsResponse.tasks:type_name -> plan.v1.TaskFiles
-	329, // 376: plan.v1.TaskServiceOverlapsResponse.overlaps:type_name -> plan.v1.TaskOverlap
-	18,  // 377: plan.v1.TaskFiles.status:type_name -> plan.v1.TaskStatus
-	43,  // 378: plan.v1.TaskFiles.source:type_name -> plan.v1.TaskFilesSource
-	82,  // 379: plan.v1.TaskServiceGetResponse.task:type_name -> plan.v1.Task
-	45,  // 380: plan.v1.DiffLine.kind:type_name -> plan.v1.DiffLineKind
-	332, // 381: plan.v1.DiffLine.tokens:type_name -> plan.v1.DiffToken
-	333, // 382: plan.v1.DiffHunk.lines:type_name -> plan.v1.DiffLine
-	44,  // 383: plan.v1.TaskDiffFile.status:type_name -> plan.v1.DiffStatus
-	44,  // 384: plan.v1.TaskFileDiff.status:type_name -> plan.v1.DiffStatus
-	334, // 385: plan.v1.TaskFileDiff.hunks:type_name -> plan.v1.DiffHunk
-	337, // 386: plan.v1.TaskServiceDiffRequest.task:type_name -> plan.v1.TaskRef
-	335, // 387: plan.v1.TaskServiceDiffResponse.files:type_name -> plan.v1.TaskDiffFile
-	336, // 388: plan.v1.TaskServiceDiffResponse.file:type_name -> plan.v1.TaskFileDiff
-	82,  // 389: plan.v1.TaskServiceStopResponse.task:type_name -> plan.v1.Task
-	106, // 390: plan.v1.TaskServiceSendResponse.event:type_name -> plan.v1.TaskEvent
-	82,  // 391: plan.v1.TaskServicePauseResponse.task:type_name -> plan.v1.Task
-	82,  // 392: plan.v1.TaskServiceResumeResponse.task:type_name -> plan.v1.Task
-	82,  // 393: plan.v1.TaskServiceStartResponse.task:type_name -> plan.v1.Task
-	106, // 394: plan.v1.TaskServiceWatchResponse.event:type_name -> plan.v1.TaskEvent
-	82,  // 395: plan.v1.TaskServiceCleanResponse.task:type_name -> plan.v1.Task
-	355, // 396: plan.v1.TaskServiceDependRequest.also:type_name -> plan.v1.TaskAfter
-	82,  // 397: plan.v1.TaskServiceDependResponse.task:type_name -> plan.v1.Task
-	82,  // 398: plan.v1.TaskServiceDependResponse.also:type_name -> plan.v1.Task
-	82,  // 399: plan.v1.TaskServiceGroupResponse.task:type_name -> plan.v1.Task
-	82,  // 400: plan.v1.TaskServiceDeleteResponse.task:type_name -> plan.v1.Task
-	32,  // 401: plan.v1.TaskServiceDoneRequest.by:type_name -> plan.v1.Closer
-	82,  // 402: plan.v1.TaskServiceDoneResponse.task:type_name -> plan.v1.Task
-	32,  // 403: plan.v1.TaskServiceCancelRequest.by:type_name -> plan.v1.Closer
-	82,  // 404: plan.v1.TaskServiceCancelResponse.task:type_name -> plan.v1.Task
-	32,  // 405: plan.v1.TaskServiceContinueRequest.by:type_name -> plan.v1.Closer
-	82,  // 406: plan.v1.TaskServiceContinueResponse.task:type_name -> plan.v1.Task
-	21,  // 407: plan.v1.TaskServiceUpdateRequest.provider:type_name -> plan.v1.Provider
-	82,  // 408: plan.v1.TaskServiceUpdateResponse.task:type_name -> plan.v1.Task
-	82,  // 409: plan.v1.TaskServiceDescribeResponse.task:type_name -> plan.v1.Task
-	82,  // 410: plan.v1.TaskServiceOpenResponse.task:type_name -> plan.v1.Task
-	82,  // 411: plan.v1.TaskServiceMoveResponse.task:type_name -> plan.v1.Task
-	82,  // 412: plan.v1.TaskServiceRankResponse.azimas:type_name -> plan.v1.Task
-	88,  // 413: plan.v1.TaskServiceCommentResponse.comment:type_name -> plan.v1.TaskComment
-	82,  // 414: plan.v1.TaskServiceCommentResponse.task:type_name -> plan.v1.Task
-	32,  // 415: plan.v1.TaskServiceTurnCommentsRequest.by:type_name -> plan.v1.Closer
-	82,  // 416: plan.v1.TaskServiceTurnCommentsResponse.task:type_name -> plan.v1.Task
-	21,  // 417: plan.v1.TaskServiceUpdateModelsRequest.provider:type_name -> plan.v1.Provider
-	21,  // 418: plan.v1.TaskServiceUpdateModelsResponse.provider:type_name -> plan.v1.Provider
-	82,  // 419: plan.v1.TaskServiceUpdateModelsResponse.tasks:type_name -> plan.v1.Task
-	82,  // 420: plan.v1.TaskServiceUpdateModelsResponse.skipped:type_name -> plan.v1.Task
-	77,  // 421: plan.v1.TaskServiceUpdateModelsResponse.circle:type_name -> plan.v1.WorkerSeat
-	97,  // 422: plan.v1.ServeServiceRunResponse.serve:type_name -> plan.v1.Serve
-	97,  // 423: plan.v1.ServeServiceListResponse.serves:type_name -> plan.v1.Serve
-	97,  // 424: plan.v1.ServeServiceStopResponse.serve:type_name -> plan.v1.Serve
-	82,  // 425: plan.v1.PlanServiceSyncResponse.azimas:type_name -> plan.v1.Task
-	46,  // 426: plan.v1.LeadServiceAccountModeRequest.mode:type_name -> plan.v1.AccountMode
-	46,  // 427: plan.v1.LeadServiceAccountModeResponse.mode:type_name -> plan.v1.AccountMode
-	47,  // 428: plan.v1.LeadServiceUnlimitedRequest.unlimited:type_name -> plan.v1.UnlimitedSetting
-	47,  // 429: plan.v1.LeadServiceUnlimitedResponse.unlimited:type_name -> plan.v1.UnlimitedSetting
-	64,  // 430: plan.v1.WishPush.HoldsEntry.value:type_name -> plan.v1.PushHold
-	400, // 431: plan.v1.GateWait.AskedEntry.value:type_name -> google.protobuf.Timestamp
-	128, // 432: plan.v1.QuestionService.Ask:input_type -> plan.v1.QuestionServiceAskRequest
-	130, // 433: plan.v1.QuestionService.Answer:input_type -> plan.v1.QuestionServiceAnswerRequest
-	132, // 434: plan.v1.QuestionService.List:input_type -> plan.v1.QuestionServiceListRequest
-	134, // 435: plan.v1.QuestionService.Get:input_type -> plan.v1.QuestionServiceGetRequest
-	124, // 436: plan.v1.QuestionService.Enlighten:input_type -> plan.v1.QuestionServiceEnlightenRequest
-	126, // 437: plan.v1.QuestionService.Revise:input_type -> plan.v1.QuestionServiceReviseRequest
-	136, // 438: plan.v1.QuestionService.Move:input_type -> plan.v1.QuestionServiceMoveRequest
-	138, // 439: plan.v1.QuestionService.Withdraw:input_type -> plan.v1.QuestionServiceWithdrawRequest
-	141, // 440: plan.v1.QuestionService.Sleep:input_type -> plan.v1.QuestionServiceSleepRequest
-	122, // 441: plan.v1.QuestionService.Launch:input_type -> plan.v1.QuestionServiceLaunchRequest
-	143, // 442: plan.v1.ProjectService.Add:input_type -> plan.v1.ProjectServiceAddRequest
-	145, // 443: plan.v1.ProjectService.List:input_type -> plan.v1.ProjectServiceListRequest
-	147, // 444: plan.v1.ProjectService.Show:input_type -> plan.v1.ProjectServiceShowRequest
-	149, // 445: plan.v1.ProjectService.Push:input_type -> plan.v1.ProjectServicePushRequest
-	151, // 446: plan.v1.ProjectService.SetPush:input_type -> plan.v1.ProjectServiceSetPushRequest
-	153, // 447: plan.v1.ProjectService.Instructions:input_type -> plan.v1.ProjectServiceInstructionsRequest
-	155, // 448: plan.v1.ProjectService.PushStrategy:input_type -> plan.v1.ProjectServicePushStrategyRequest
-	157, // 449: plan.v1.ProjectService.Allow:input_type -> plan.v1.ProjectServiceAllowRequest
-	159, // 450: plan.v1.ProjectService.Gates:input_type -> plan.v1.ProjectServiceGatesRequest
-	161, // 451: plan.v1.ProjectService.ForgetSync:input_type -> plan.v1.ProjectServiceForgetSyncRequest
-	163, // 452: plan.v1.ProjectService.Pull:input_type -> plan.v1.ProjectServicePullRequest
-	166, // 453: plan.v1.ProjectService.Branches:input_type -> plan.v1.ProjectServiceBranchesRequest
-	168, // 454: plan.v1.ProjectService.SetBranch:input_type -> plan.v1.ProjectServiceSetBranchRequest
-	169, // 455: plan.v1.ProjectService.Acknowledge:input_type -> plan.v1.ProjectServiceAcknowledgeRequest
-	173, // 456: plan.v1.SkillService.Summon:input_type -> plan.v1.SkillServiceSummonRequest
-	175, // 457: plan.v1.SkillService.List:input_type -> plan.v1.SkillServiceListRequest
-	177, // 458: plan.v1.SkillService.Unsummon:input_type -> plan.v1.SkillServiceUnsummonRequest
-	190, // 459: plan.v1.InboxService.List:input_type -> plan.v1.InboxServiceListRequest
-	192, // 460: plan.v1.InboxService.Dismiss:input_type -> plan.v1.InboxServiceDismissRequest
-	194, // 461: plan.v1.InboxService.Route:input_type -> plan.v1.InboxServiceRouteRequest
-	184, // 462: plan.v1.InboxService.Sources:input_type -> plan.v1.InboxServiceSourcesRequest
-	186, // 463: plan.v1.InboxService.Plug:input_type -> plan.v1.InboxServicePlugRequest
-	188, // 464: plan.v1.InboxService.Unplug:input_type -> plan.v1.InboxServiceUnplugRequest
-	224, // 465: plan.v1.WishService.Make:input_type -> plan.v1.WishServiceMakeRequest
-	226, // 466: plan.v1.WishService.List:input_type -> plan.v1.WishServiceListRequest
-	228, // 467: plan.v1.WishService.Export:input_type -> plan.v1.WishServiceExportRequest
-	230, // 468: plan.v1.WishService.Import:input_type -> plan.v1.WishServiceImportRequest
-	232, // 469: plan.v1.WishService.ImportData:input_type -> plan.v1.WishServiceImportDataRequest
-	234, // 470: plan.v1.WishService.Describe:input_type -> plan.v1.WishServiceDescribeRequest
-	236, // 471: plan.v1.WishService.Rename:input_type -> plan.v1.WishServiceRenameRequest
-	238, // 472: plan.v1.WishService.Icon:input_type -> plan.v1.WishServiceIconRequest
-	240, // 473: plan.v1.WishService.Icons:input_type -> plan.v1.WishServiceIconsRequest
-	243, // 474: plan.v1.WishService.AddProject:input_type -> plan.v1.WishServiceAddProjectRequest
-	245, // 475: plan.v1.WishService.Brief:input_type -> plan.v1.WishServiceBriefRequest
-	247, // 476: plan.v1.WishService.Snapshot:input_type -> plan.v1.WishServiceSnapshotRequest
-	205, // 477: plan.v1.WishService.Allow:input_type -> plan.v1.WishServiceAllowRequest
-	207, // 478: plan.v1.WishService.SetIntegration:input_type -> plan.v1.WishServiceSetIntegrationRequest
-	209, // 479: plan.v1.WishService.PushStrategy:input_type -> plan.v1.WishServicePushStrategyRequest
-	211, // 480: plan.v1.WishService.Grant:input_type -> plan.v1.WishServiceGrantRequest
-	213, // 481: plan.v1.WishService.Pause:input_type -> plan.v1.WishServicePauseRequest
-	215, // 482: plan.v1.WishService.Activate:input_type -> plan.v1.WishServiceActivateRequest
-	217, // 483: plan.v1.WishService.Delete:input_type -> plan.v1.WishServiceDeleteRequest
-	220, // 484: plan.v1.WishService.Move:input_type -> plan.v1.WishServiceMoveRequest
-	222, // 485: plan.v1.WishService.Reorder:input_type -> plan.v1.WishServiceReorderRequest
-	201, // 486: plan.v1.WishService.Render:input_type -> plan.v1.WishServiceRenderRequest
-	203, // 487: plan.v1.WishService.Sync:input_type -> plan.v1.WishServiceSyncRequest
-	196, // 488: plan.v1.WishService.Route:input_type -> plan.v1.WishServiceRouteRequest
-	198, // 489: plan.v1.WishService.Watch:input_type -> plan.v1.WishServiceWatchRequest
-	254, // 490: plan.v1.LeadService.Set:input_type -> plan.v1.LeadServiceSetRequest
-	256, // 491: plan.v1.LeadService.Resume:input_type -> plan.v1.LeadServiceResumeRequest
-	258, // 492: plan.v1.LeadService.Get:input_type -> plan.v1.LeadServiceGetRequest
-	305, // 493: plan.v1.LeadService.Brief:input_type -> plan.v1.LeadServiceBriefRequest
-	307, // 494: plan.v1.LeadService.Notes:input_type -> plan.v1.LeadServiceNotesRequest
-	261, // 495: plan.v1.LeadService.Watch:input_type -> plan.v1.LeadServiceWatchRequest
-	263, // 496: plan.v1.LeadService.Event:input_type -> plan.v1.LeadServiceEventRequest
-	265, // 497: plan.v1.LeadService.Tell:input_type -> plan.v1.LeadServiceTellRequest
-	270, // 498: plan.v1.LeadService.Say:input_type -> plan.v1.LeadServiceSayRequest
-	268, // 499: plan.v1.LeadService.Describe:input_type -> plan.v1.LeadServiceDescribeRequest
-	272, // 500: plan.v1.LeadService.Journal:input_type -> plan.v1.LeadServiceJournalRequest
-	275, // 501: plan.v1.LeadService.Sessions:input_type -> plan.v1.LeadServiceSessionsRequest
-	277, // 502: plan.v1.LeadService.Show:input_type -> plan.v1.LeadServiceShowRequest
-	279, // 503: plan.v1.LeadService.Move:input_type -> plan.v1.LeadServiceMoveRequest
-	289, // 504: plan.v1.LeadService.Accounts:input_type -> plan.v1.LeadServiceAccountsRequest
-	295, // 505: plan.v1.LeadService.AddAccount:input_type -> plan.v1.LeadServiceAddAccountRequest
-	297, // 506: plan.v1.LeadService.RemoveAccount:input_type -> plan.v1.LeadServiceRemoveAccountRequest
-	299, // 507: plan.v1.LeadService.PauseAccount:input_type -> plan.v1.LeadServicePauseAccountRequest
-	301, // 508: plan.v1.LeadService.ResumeAccount:input_type -> plan.v1.LeadServiceResumeAccountRequest
-	291, // 509: plan.v1.LeadService.Order:input_type -> plan.v1.LeadServiceOrderRequest
-	293, // 510: plan.v1.LeadService.Pin:input_type -> plan.v1.LeadServicePinRequest
-	303, // 511: plan.v1.LeadService.Choose:input_type -> plan.v1.LeadServiceChooseRequest
-	393, // 512: plan.v1.LeadService.AccountMode:input_type -> plan.v1.LeadServiceAccountModeRequest
-	395, // 513: plan.v1.LeadService.Unlimited:input_type -> plan.v1.LeadServiceUnlimitedRequest
-	283, // 514: plan.v1.LeadService.GetCircle:input_type -> plan.v1.LeadServiceGetCircleRequest
-	287, // 515: plan.v1.LeadService.SetCircle:input_type -> plan.v1.LeadServiceSetCircleRequest
-	285, // 516: plan.v1.LeadService.Instructions:input_type -> plan.v1.LeadServiceInstructionsRequest
-	310, // 517: plan.v1.BlockService.Put:input_type -> plan.v1.BlockServicePutRequest
-	312, // 518: plan.v1.BlockService.List:input_type -> plan.v1.BlockServiceListRequest
-	314, // 519: plan.v1.BlockService.Delete:input_type -> plan.v1.BlockServiceDeleteRequest
-	318, // 520: plan.v1.MarkService.Put:input_type -> plan.v1.MarkServicePutRequest
-	320, // 521: plan.v1.MarkService.List:input_type -> plan.v1.MarkServiceListRequest
-	322, // 522: plan.v1.TaskService.Spawn:input_type -> plan.v1.TaskServiceSpawnRequest
-	324, // 523: plan.v1.TaskService.List:input_type -> plan.v1.TaskServiceListRequest
-	326, // 524: plan.v1.TaskService.Overlaps:input_type -> plan.v1.TaskServiceOverlapsRequest
-	330, // 525: plan.v1.TaskService.Get:input_type -> plan.v1.TaskServiceGetRequest
-	338, // 526: plan.v1.TaskService.Diff:input_type -> plan.v1.TaskServiceDiffRequest
-	340, // 527: plan.v1.TaskService.Stop:input_type -> plan.v1.TaskServiceStopRequest
-	344, // 528: plan.v1.TaskService.Pause:input_type -> plan.v1.TaskServicePauseRequest
-	346, // 529: plan.v1.TaskService.Resume:input_type -> plan.v1.TaskServiceResumeRequest
-	348, // 530: plan.v1.TaskService.Start:input_type -> plan.v1.TaskServiceStartRequest
-	350, // 531: plan.v1.TaskService.Watch:input_type -> plan.v1.TaskServiceWatchRequest
-	352, // 532: plan.v1.TaskService.Clean:input_type -> plan.v1.TaskServiceCleanRequest
-	354, // 533: plan.v1.TaskService.Depend:input_type -> plan.v1.TaskServiceDependRequest
-	357, // 534: plan.v1.TaskService.Group:input_type -> plan.v1.TaskServiceGroupRequest
-	359, // 535: plan.v1.TaskService.Delete:input_type -> plan.v1.TaskServiceDeleteRequest
-	361, // 536: plan.v1.TaskService.Done:input_type -> plan.v1.TaskServiceDoneRequest
-	363, // 537: plan.v1.TaskService.Cancel:input_type -> plan.v1.TaskServiceCancelRequest
-	365, // 538: plan.v1.TaskService.Continue:input_type -> plan.v1.TaskServiceContinueRequest
-	342, // 539: plan.v1.TaskService.Send:input_type -> plan.v1.TaskServiceSendRequest
-	367, // 540: plan.v1.TaskService.Update:input_type -> plan.v1.TaskServiceUpdateRequest
-	369, // 541: plan.v1.TaskService.Describe:input_type -> plan.v1.TaskServiceDescribeRequest
-	371, // 542: plan.v1.TaskService.Open:input_type -> plan.v1.TaskServiceOpenRequest
-	373, // 543: plan.v1.TaskService.Move:input_type -> plan.v1.TaskServiceMoveRequest
-	375, // 544: plan.v1.TaskService.Rank:input_type -> plan.v1.TaskServiceRankRequest
-	377, // 545: plan.v1.TaskService.Comment:input_type -> plan.v1.TaskServiceCommentRequest
-	379, // 546: plan.v1.TaskService.TurnComments:input_type -> plan.v1.TaskServiceTurnCommentsRequest
-	381, // 547: plan.v1.TaskService.UpdateModels:input_type -> plan.v1.TaskServiceUpdateModelsRequest
-	383, // 548: plan.v1.ServeService.Run:input_type -> plan.v1.ServeServiceRunRequest
-	385, // 549: plan.v1.ServeService.List:input_type -> plan.v1.ServeServiceListRequest
-	387, // 550: plan.v1.ServeService.Stop:input_type -> plan.v1.ServeServiceStopRequest
-	389, // 551: plan.v1.ServeService.Logs:input_type -> plan.v1.ServeServiceLogsRequest
-	391, // 552: plan.v1.PlanService.Sync:input_type -> plan.v1.PlanServiceSyncRequest
-	129, // 553: plan.v1.QuestionService.Ask:output_type -> plan.v1.QuestionServiceAskResponse
-	131, // 554: plan.v1.QuestionService.Answer:output_type -> plan.v1.QuestionServiceAnswerResponse
-	133, // 555: plan.v1.QuestionService.List:output_type -> plan.v1.QuestionServiceListResponse
-	135, // 556: plan.v1.QuestionService.Get:output_type -> plan.v1.QuestionServiceGetResponse
-	125, // 557: plan.v1.QuestionService.Enlighten:output_type -> plan.v1.QuestionServiceEnlightenResponse
-	127, // 558: plan.v1.QuestionService.Revise:output_type -> plan.v1.QuestionServiceReviseResponse
-	137, // 559: plan.v1.QuestionService.Move:output_type -> plan.v1.QuestionServiceMoveResponse
-	139, // 560: plan.v1.QuestionService.Withdraw:output_type -> plan.v1.QuestionServiceWithdrawResponse
-	142, // 561: plan.v1.QuestionService.Sleep:output_type -> plan.v1.QuestionServiceSleepResponse
-	123, // 562: plan.v1.QuestionService.Launch:output_type -> plan.v1.QuestionServiceLaunchResponse
-	144, // 563: plan.v1.ProjectService.Add:output_type -> plan.v1.ProjectServiceAddResponse
-	146, // 564: plan.v1.ProjectService.List:output_type -> plan.v1.ProjectServiceListResponse
-	148, // 565: plan.v1.ProjectService.Show:output_type -> plan.v1.ProjectServiceShowResponse
-	150, // 566: plan.v1.ProjectService.Push:output_type -> plan.v1.ProjectServicePushResponse
-	152, // 567: plan.v1.ProjectService.SetPush:output_type -> plan.v1.ProjectServiceSetPushResponse
-	154, // 568: plan.v1.ProjectService.Instructions:output_type -> plan.v1.ProjectServiceInstructionsResponse
-	156, // 569: plan.v1.ProjectService.PushStrategy:output_type -> plan.v1.ProjectServicePushStrategyResponse
-	158, // 570: plan.v1.ProjectService.Allow:output_type -> plan.v1.ProjectServiceAllowResponse
-	160, // 571: plan.v1.ProjectService.Gates:output_type -> plan.v1.ProjectServiceGatesResponse
-	162, // 572: plan.v1.ProjectService.ForgetSync:output_type -> plan.v1.ProjectServiceForgetSyncResponse
-	164, // 573: plan.v1.ProjectService.Pull:output_type -> plan.v1.ProjectServicePullResponse
-	167, // 574: plan.v1.ProjectService.Branches:output_type -> plan.v1.ProjectServiceBranchesResponse
-	171, // 575: plan.v1.ProjectService.SetBranch:output_type -> plan.v1.ProjectServiceSetBranchResponse
-	170, // 576: plan.v1.ProjectService.Acknowledge:output_type -> plan.v1.ProjectServiceAcknowledgeResponse
-	174, // 577: plan.v1.SkillService.Summon:output_type -> plan.v1.SkillServiceSummonResponse
-	176, // 578: plan.v1.SkillService.List:output_type -> plan.v1.SkillServiceListResponse
-	178, // 579: plan.v1.SkillService.Unsummon:output_type -> plan.v1.SkillServiceUnsummonResponse
-	191, // 580: plan.v1.InboxService.List:output_type -> plan.v1.InboxServiceListResponse
-	193, // 581: plan.v1.InboxService.Dismiss:output_type -> plan.v1.InboxServiceDismissResponse
-	195, // 582: plan.v1.InboxService.Route:output_type -> plan.v1.InboxServiceRouteResponse
-	185, // 583: plan.v1.InboxService.Sources:output_type -> plan.v1.InboxServiceSourcesResponse
-	187, // 584: plan.v1.InboxService.Plug:output_type -> plan.v1.InboxServicePlugResponse
-	189, // 585: plan.v1.InboxService.Unplug:output_type -> plan.v1.InboxServiceUnplugResponse
-	225, // 586: plan.v1.WishService.Make:output_type -> plan.v1.WishServiceMakeResponse
-	227, // 587: plan.v1.WishService.List:output_type -> plan.v1.WishServiceListResponse
-	229, // 588: plan.v1.WishService.Export:output_type -> plan.v1.WishServiceExportResponse
-	231, // 589: plan.v1.WishService.Import:output_type -> plan.v1.WishServiceImportResponse
-	233, // 590: plan.v1.WishService.ImportData:output_type -> plan.v1.WishServiceImportDataResponse
-	235, // 591: plan.v1.WishService.Describe:output_type -> plan.v1.WishServiceDescribeResponse
-	237, // 592: plan.v1.WishService.Rename:output_type -> plan.v1.WishServiceRenameResponse
-	239, // 593: plan.v1.WishService.Icon:output_type -> plan.v1.WishServiceIconResponse
-	241, // 594: plan.v1.WishService.Icons:output_type -> plan.v1.WishServiceIconsResponse
-	244, // 595: plan.v1.WishService.AddProject:output_type -> plan.v1.WishServiceAddProjectResponse
-	246, // 596: plan.v1.WishService.Brief:output_type -> plan.v1.WishServiceBriefResponse
-	248, // 597: plan.v1.WishService.Snapshot:output_type -> plan.v1.WishServiceSnapshotResponse
-	206, // 598: plan.v1.WishService.Allow:output_type -> plan.v1.WishServiceAllowResponse
-	208, // 599: plan.v1.WishService.SetIntegration:output_type -> plan.v1.WishServiceSetIntegrationResponse
-	210, // 600: plan.v1.WishService.PushStrategy:output_type -> plan.v1.WishServicePushStrategyResponse
-	212, // 601: plan.v1.WishService.Grant:output_type -> plan.v1.WishServiceGrantResponse
-	214, // 602: plan.v1.WishService.Pause:output_type -> plan.v1.WishServicePauseResponse
-	216, // 603: plan.v1.WishService.Activate:output_type -> plan.v1.WishServiceActivateResponse
-	218, // 604: plan.v1.WishService.Delete:output_type -> plan.v1.WishServiceDeleteResponse
-	221, // 605: plan.v1.WishService.Move:output_type -> plan.v1.WishServiceMoveResponse
-	223, // 606: plan.v1.WishService.Reorder:output_type -> plan.v1.WishServiceReorderResponse
-	202, // 607: plan.v1.WishService.Render:output_type -> plan.v1.WishServiceRenderResponse
-	204, // 608: plan.v1.WishService.Sync:output_type -> plan.v1.WishServiceSyncResponse
-	197, // 609: plan.v1.WishService.Route:output_type -> plan.v1.WishServiceRouteResponse
-	199, // 610: plan.v1.WishService.Watch:output_type -> plan.v1.WishServiceWatchResponse
-	255, // 611: plan.v1.LeadService.Set:output_type -> plan.v1.LeadServiceSetResponse
-	257, // 612: plan.v1.LeadService.Resume:output_type -> plan.v1.LeadServiceResumeResponse
-	259, // 613: plan.v1.LeadService.Get:output_type -> plan.v1.LeadServiceGetResponse
-	306, // 614: plan.v1.LeadService.Brief:output_type -> plan.v1.LeadServiceBriefResponse
-	308, // 615: plan.v1.LeadService.Notes:output_type -> plan.v1.LeadServiceNotesResponse
-	262, // 616: plan.v1.LeadService.Watch:output_type -> plan.v1.LeadServiceWatchResponse
-	264, // 617: plan.v1.LeadService.Event:output_type -> plan.v1.LeadServiceEventResponse
-	267, // 618: plan.v1.LeadService.Tell:output_type -> plan.v1.LeadServiceTellResponse
-	271, // 619: plan.v1.LeadService.Say:output_type -> plan.v1.LeadServiceSayResponse
-	269, // 620: plan.v1.LeadService.Describe:output_type -> plan.v1.LeadServiceDescribeResponse
-	273, // 621: plan.v1.LeadService.Journal:output_type -> plan.v1.LeadServiceJournalResponse
-	276, // 622: plan.v1.LeadService.Sessions:output_type -> plan.v1.LeadServiceSessionsResponse
-	278, // 623: plan.v1.LeadService.Show:output_type -> plan.v1.LeadServiceShowResponse
-	280, // 624: plan.v1.LeadService.Move:output_type -> plan.v1.LeadServiceMoveResponse
-	290, // 625: plan.v1.LeadService.Accounts:output_type -> plan.v1.LeadServiceAccountsResponse
-	296, // 626: plan.v1.LeadService.AddAccount:output_type -> plan.v1.LeadServiceAddAccountResponse
-	298, // 627: plan.v1.LeadService.RemoveAccount:output_type -> plan.v1.LeadServiceRemoveAccountResponse
-	300, // 628: plan.v1.LeadService.PauseAccount:output_type -> plan.v1.LeadServicePauseAccountResponse
-	302, // 629: plan.v1.LeadService.ResumeAccount:output_type -> plan.v1.LeadServiceResumeAccountResponse
-	292, // 630: plan.v1.LeadService.Order:output_type -> plan.v1.LeadServiceOrderResponse
-	294, // 631: plan.v1.LeadService.Pin:output_type -> plan.v1.LeadServicePinResponse
-	304, // 632: plan.v1.LeadService.Choose:output_type -> plan.v1.LeadServiceChooseResponse
-	394, // 633: plan.v1.LeadService.AccountMode:output_type -> plan.v1.LeadServiceAccountModeResponse
-	396, // 634: plan.v1.LeadService.Unlimited:output_type -> plan.v1.LeadServiceUnlimitedResponse
-	284, // 635: plan.v1.LeadService.GetCircle:output_type -> plan.v1.LeadServiceGetCircleResponse
-	288, // 636: plan.v1.LeadService.SetCircle:output_type -> plan.v1.LeadServiceSetCircleResponse
-	286, // 637: plan.v1.LeadService.Instructions:output_type -> plan.v1.LeadServiceInstructionsResponse
-	311, // 638: plan.v1.BlockService.Put:output_type -> plan.v1.BlockServicePutResponse
-	313, // 639: plan.v1.BlockService.List:output_type -> plan.v1.BlockServiceListResponse
-	315, // 640: plan.v1.BlockService.Delete:output_type -> plan.v1.BlockServiceDeleteResponse
-	319, // 641: plan.v1.MarkService.Put:output_type -> plan.v1.MarkServicePutResponse
-	321, // 642: plan.v1.MarkService.List:output_type -> plan.v1.MarkServiceListResponse
-	323, // 643: plan.v1.TaskService.Spawn:output_type -> plan.v1.TaskServiceSpawnResponse
-	325, // 644: plan.v1.TaskService.List:output_type -> plan.v1.TaskServiceListResponse
-	327, // 645: plan.v1.TaskService.Overlaps:output_type -> plan.v1.TaskServiceOverlapsResponse
-	331, // 646: plan.v1.TaskService.Get:output_type -> plan.v1.TaskServiceGetResponse
-	339, // 647: plan.v1.TaskService.Diff:output_type -> plan.v1.TaskServiceDiffResponse
-	341, // 648: plan.v1.TaskService.Stop:output_type -> plan.v1.TaskServiceStopResponse
-	345, // 649: plan.v1.TaskService.Pause:output_type -> plan.v1.TaskServicePauseResponse
-	347, // 650: plan.v1.TaskService.Resume:output_type -> plan.v1.TaskServiceResumeResponse
-	349, // 651: plan.v1.TaskService.Start:output_type -> plan.v1.TaskServiceStartResponse
-	351, // 652: plan.v1.TaskService.Watch:output_type -> plan.v1.TaskServiceWatchResponse
-	353, // 653: plan.v1.TaskService.Clean:output_type -> plan.v1.TaskServiceCleanResponse
-	356, // 654: plan.v1.TaskService.Depend:output_type -> plan.v1.TaskServiceDependResponse
-	358, // 655: plan.v1.TaskService.Group:output_type -> plan.v1.TaskServiceGroupResponse
-	360, // 656: plan.v1.TaskService.Delete:output_type -> plan.v1.TaskServiceDeleteResponse
-	362, // 657: plan.v1.TaskService.Done:output_type -> plan.v1.TaskServiceDoneResponse
-	364, // 658: plan.v1.TaskService.Cancel:output_type -> plan.v1.TaskServiceCancelResponse
-	366, // 659: plan.v1.TaskService.Continue:output_type -> plan.v1.TaskServiceContinueResponse
-	343, // 660: plan.v1.TaskService.Send:output_type -> plan.v1.TaskServiceSendResponse
-	368, // 661: plan.v1.TaskService.Update:output_type -> plan.v1.TaskServiceUpdateResponse
-	370, // 662: plan.v1.TaskService.Describe:output_type -> plan.v1.TaskServiceDescribeResponse
-	372, // 663: plan.v1.TaskService.Open:output_type -> plan.v1.TaskServiceOpenResponse
-	374, // 664: plan.v1.TaskService.Move:output_type -> plan.v1.TaskServiceMoveResponse
-	376, // 665: plan.v1.TaskService.Rank:output_type -> plan.v1.TaskServiceRankResponse
-	378, // 666: plan.v1.TaskService.Comment:output_type -> plan.v1.TaskServiceCommentResponse
-	380, // 667: plan.v1.TaskService.TurnComments:output_type -> plan.v1.TaskServiceTurnCommentsResponse
-	382, // 668: plan.v1.TaskService.UpdateModels:output_type -> plan.v1.TaskServiceUpdateModelsResponse
-	384, // 669: plan.v1.ServeService.Run:output_type -> plan.v1.ServeServiceRunResponse
-	386, // 670: plan.v1.ServeService.List:output_type -> plan.v1.ServeServiceListResponse
-	388, // 671: plan.v1.ServeService.Stop:output_type -> plan.v1.ServeServiceStopResponse
-	390, // 672: plan.v1.ServeService.Logs:output_type -> plan.v1.ServeServiceLogsResponse
-	392, // 673: plan.v1.PlanService.Sync:output_type -> plan.v1.PlanServiceSyncResponse
-	553, // [553:674] is the sub-list for method output_type
-	432, // [432:553] is the sub-list for method input_type
-	432, // [432:432] is the sub-list for extension type_name
-	432, // [432:432] is the sub-list for extension extendee
-	0,   // [0:432] is the sub-list for field type_name
+	400, // 71: plan.v1.AccountUsage.signed_out_time:type_name -> google.protobuf.Timestamp
+	400, // 72: plan.v1.AccountUsage.checked_time:type_name -> google.protobuf.Timestamp
+	400, // 73: plan.v1.UsageWindow.resets_time:type_name -> google.protobuf.Timestamp
+	15,  // 74: plan.v1.WorkerSeat.kind:type_name -> plan.v1.WorkerKind
+	21,  // 75: plan.v1.WorkerSeat.provider:type_name -> plan.v1.Provider
+	21,  // 76: plan.v1.LeadSeat.provider:type_name -> plan.v1.Provider
+	400, // 77: plan.v1.LeadLimit.until:type_name -> google.protobuf.Timestamp
+	78,  // 78: plan.v1.LeadLimit.seat:type_name -> plan.v1.LeadSeat
+	78,  // 79: plan.v1.LeadLimit.moves:type_name -> plan.v1.LeadSeat
+	17,  // 80: plan.v1.ProjectAllowance.allowance:type_name -> plan.v1.Allowance
+	18,  // 81: plan.v1.Task.status:type_name -> plan.v1.TaskStatus
+	21,  // 82: plan.v1.Task.provider:type_name -> plan.v1.Provider
+	81,  // 83: plan.v1.Task.usage:type_name -> plan.v1.Usage
+	400, // 84: plan.v1.Task.create_time:type_name -> google.protobuf.Timestamp
+	400, // 85: plan.v1.Task.start_time:type_name -> google.protobuf.Timestamp
+	400, // 86: plan.v1.Task.end_time:type_name -> google.protobuf.Timestamp
+	19,  // 87: plan.v1.Task.access:type_name -> plan.v1.TaskAccess
+	400, // 88: plan.v1.Task.resume_after:type_name -> google.protobuf.Timestamp
+	400, // 89: plan.v1.Task.last_line_time:type_name -> google.protobuf.Timestamp
+	104, // 90: plan.v1.Task.closed:type_name -> plan.v1.Closure
+	103, // 91: plan.v1.Task.resources:type_name -> plan.v1.Resources
+	27,  // 92: plan.v1.Task.kind:type_name -> plan.v1.TaskKind
+	99,  // 93: plan.v1.Task.azima:type_name -> plan.v1.Azima
+	92,  // 94: plan.v1.Task.integration:type_name -> plan.v1.TaskIntegration
+	90,  // 95: plan.v1.Task.correction:type_name -> plan.v1.TaskCorrection
+	94,  // 96: plan.v1.Task.proof_needs:type_name -> plan.v1.ProofNeed
+	20,  // 97: plan.v1.Task.role:type_name -> plan.v1.TaskRole
+	89,  // 98: plan.v1.Task.review:type_name -> plan.v1.TaskReview
+	21,  // 99: plan.v1.Task.prior_provider:type_name -> plan.v1.Provider
+	400, // 100: plan.v1.Task.first_start_time:type_name -> google.protobuf.Timestamp
+	87,  // 101: plan.v1.Task.runs:type_name -> plan.v1.TaskRun
+	401, // 102: plan.v1.Task.running:type_name -> google.protobuf.Duration
+	401, // 103: plan.v1.Task.waiting_gate:type_name -> google.protobuf.Duration
+	401, // 104: plan.v1.Task.paused:type_name -> google.protobuf.Duration
+	401, // 105: plan.v1.Task.waiting_before_start:type_name -> google.protobuf.Duration
+	400, // 106: plan.v1.Task.last_activity_time:type_name -> google.protobuf.Timestamp
+	105, // 107: plan.v1.Task.cancelled:type_name -> plan.v1.Cancellation
+	88,  // 108: plan.v1.Task.comments:type_name -> plan.v1.TaskComment
+	118, // 109: plan.v1.Task.marks:type_name -> plan.v1.Mark
+	102, // 110: plan.v1.Task.turns:type_name -> plan.v1.Turns
+	86,  // 111: plan.v1.Task.refused:type_name -> plan.v1.TaskRefusals
+	85,  // 112: plan.v1.Task.babysit:type_name -> plan.v1.TaskBabysit
+	96,  // 113: plan.v1.Task.ifrit:type_name -> plan.v1.TaskIfrit
+	84,  // 114: plan.v1.Task.health:type_name -> plan.v1.TaskHealth
+	95,  // 115: plan.v1.Task.investigation:type_name -> plan.v1.TaskInvestigation
+	23,  // 116: plan.v1.Task.hold:type_name -> plan.v1.TaskHold
+	83,  // 117: plan.v1.Task.freed:type_name -> plan.v1.Freed
+	400, // 118: plan.v1.Freed.time:type_name -> google.protobuf.Timestamp
+	22,  // 119: plan.v1.Freed.rule:type_name -> plan.v1.FreeRule
+	24,  // 120: plan.v1.TaskHealth.state:type_name -> plan.v1.HealthState
+	400, // 121: plan.v1.TaskHealth.since:type_name -> google.protobuf.Timestamp
+	400, // 122: plan.v1.TaskBabysit.done_time:type_name -> google.protobuf.Timestamp
+	400, // 123: plan.v1.TaskRun.start_time:type_name -> google.protobuf.Timestamp
+	400, // 124: plan.v1.TaskRun.end_time:type_name -> google.protobuf.Timestamp
+	400, // 125: plan.v1.TaskComment.create_time:type_name -> google.protobuf.Timestamp
+	400, // 126: plan.v1.TaskComment.resolve_time:type_name -> google.protobuf.Timestamp
+	91,  // 127: plan.v1.TaskCorrection.failure:type_name -> plan.v1.IntegrationFailure
+	25,  // 128: plan.v1.IntegrationFailure.state:type_name -> plan.v1.IntegrationState
+	25,  // 129: plan.v1.TaskIntegration.state:type_name -> plan.v1.IntegrationState
+	400, // 130: plan.v1.TaskIntegration.update_time:type_name -> google.protobuf.Timestamp
+	91,  // 131: plan.v1.TaskIntegration.failure:type_name -> plan.v1.IntegrationFailure
+	26,  // 132: plan.v1.ProofNeed.provers:type_name -> plan.v1.Prover
+	400, // 133: plan.v1.TaskInvestigation.publish_time:type_name -> google.protobuf.Timestamp
+	28,  // 134: plan.v1.TaskIfrit.state:type_name -> plan.v1.IfritState
+	400, // 135: plan.v1.TaskIfrit.out_time:type_name -> google.protobuf.Timestamp
+	400, // 136: plan.v1.TaskIfrit.warn_time:type_name -> google.protobuf.Timestamp
+	97,  // 137: plan.v1.TaskIfrit.serves:type_name -> plan.v1.Serve
+	401, // 138: plan.v1.TaskIfrit.listened:type_name -> google.protobuf.Duration
+	29,  // 139: plan.v1.Serve.state:type_name -> plan.v1.ServeState
+	400, // 140: plan.v1.Serve.start_time:type_name -> google.protobuf.Timestamp
+	98,  // 141: plan.v1.Serve.ports:type_name -> plan.v1.Port
+	30,  // 142: plan.v1.Azima.state:type_name -> plan.v1.AzimaState
+	54,  // 143: plan.v1.Azima.sync:type_name -> plan.v1.ProjectSync
+	101, // 144: plan.v1.Azima.pr:type_name -> plan.v1.AzimaPr
+	67,  // 145: plan.v1.Azima.main:type_name -> plan.v1.WishMain
+	100, // 146: plan.v1.Azima.merged:type_name -> plan.v1.AzimaMerged
+	400, // 147: plan.v1.AzimaMerged.time:type_name -> google.protobuf.Timestamp
+	31,  // 148: plan.v1.AzimaPr.state:type_name -> plan.v1.AzimaPrState
+	400, // 149: plan.v1.Resources.read_time:type_name -> google.protobuf.Timestamp
+	32,  // 150: plan.v1.Closure.actor:type_name -> plan.v1.Closer
+	400, // 151: plan.v1.Closure.create_time:type_name -> google.protobuf.Timestamp
+	32,  // 152: plan.v1.Cancellation.actor:type_name -> plan.v1.Closer
+	400, // 153: plan.v1.Cancellation.create_time:type_name -> google.protobuf.Timestamp
+	33,  // 154: plan.v1.TaskEvent.kind:type_name -> plan.v1.TaskEventKind
+	81,  // 155: plan.v1.TaskEvent.usage:type_name -> plan.v1.Usage
+	400, // 156: plan.v1.TaskEvent.create_time:type_name -> google.protobuf.Timestamp
+	399, // 157: plan.v1.GateWait.asked:type_name -> plan.v1.GateWait.AskedEntry
+	401, // 158: plan.v1.GateWait.waited:type_name -> google.protobuf.Duration
+	400, // 159: plan.v1.Question.create_time:type_name -> google.protobuf.Timestamp
+	119, // 160: plan.v1.Question.answer:type_name -> plan.v1.Answer
+	118, // 161: plan.v1.Question.marks:type_name -> plan.v1.Mark
+	117, // 162: plan.v1.Question.rounds:type_name -> plan.v1.Round
+	115, // 163: plan.v1.Question.route:type_name -> plan.v1.Route
+	120, // 164: plan.v1.Question.withdrawal:type_name -> plan.v1.Withdrawal
+	114, // 165: plan.v1.Question.djinn_move:type_name -> plan.v1.DjinnMove
+	112, // 166: plan.v1.Question.plans:type_name -> plan.v1.PlannedTask
+	110, // 167: plan.v1.Question.sleep:type_name -> plan.v1.QuestionSleep
+	111, // 168: plan.v1.QuestionSleep.conditions:type_name -> plan.v1.SleepCondition
+	400, // 169: plan.v1.QuestionSleep.create_time:type_name -> google.protobuf.Timestamp
+	400, // 170: plan.v1.QuestionSleep.wake_time:type_name -> google.protobuf.Timestamp
+	35,  // 171: plan.v1.SleepCondition.kind:type_name -> plan.v1.SleepKind
+	400, // 172: plan.v1.SleepCondition.time:type_name -> google.protobuf.Timestamp
+	34,  // 173: plan.v1.PlannedTask.option:type_name -> plan.v1.Choice
+	21,  // 174: plan.v1.PlannedTask.provider:type_name -> plan.v1.Provider
+	27,  // 175: plan.v1.PlannedTask.kind:type_name -> plan.v1.TaskKind
+	113, // 176: plan.v1.PlannedTask.dependencies:type_name -> plan.v1.PlannedDependency
+	18,  // 177: plan.v1.PlannedDependency.status:type_name -> plan.v1.TaskStatus
+	36,  // 178: plan.v1.DjinnMove.kind:type_name -> plan.v1.MoveKind
+	116, // 179: plan.v1.Route.options:type_name -> plan.v1.RouteOption
+	37,  // 180: plan.v1.RouteOption.kind:type_name -> plan.v1.RouteKind
+	70,  // 181: plan.v1.RouteOption.template:type_name -> plan.v1.WishTemplate
+	38,  // 182: plan.v1.Round.kind:type_name -> plan.v1.RoundKind
+	400, // 183: plan.v1.Round.create_time:type_name -> google.protobuf.Timestamp
+	34,  // 184: plan.v1.Round.option:type_name -> plan.v1.Choice
+	39,  // 185: plan.v1.Mark.kind:type_name -> plan.v1.MarkKind
+	400, // 186: plan.v1.Mark.create_time:type_name -> google.protobuf.Timestamp
+	34,  // 187: plan.v1.Answer.choice:type_name -> plan.v1.Choice
+	400, // 188: plan.v1.Answer.create_time:type_name -> google.protobuf.Timestamp
+	32,  // 189: plan.v1.Answer.actor:type_name -> plan.v1.Closer
+	400, // 190: plan.v1.Withdrawal.create_time:type_name -> google.protobuf.Timestamp
+	32,  // 191: plan.v1.Withdrawal.actor:type_name -> plan.v1.Closer
+	121, // 192: plan.v1.QuestionServiceLaunchRequest.question:type_name -> plan.v1.QuestionRef
+	21,  // 193: plan.v1.QuestionServiceLaunchRequest.provider:type_name -> plan.v1.Provider
+	27,  // 194: plan.v1.QuestionServiceLaunchRequest.kind:type_name -> plan.v1.TaskKind
+	82,  // 195: plan.v1.QuestionServiceLaunchResponse.task:type_name -> plan.v1.Task
+	109, // 196: plan.v1.QuestionServiceLaunchResponse.question:type_name -> plan.v1.Question
+	121, // 197: plan.v1.QuestionServiceEnlightenRequest.question:type_name -> plan.v1.QuestionRef
+	109, // 198: plan.v1.QuestionServiceEnlightenResponse.question:type_name -> plan.v1.Question
+	121, // 199: plan.v1.QuestionServiceReviseRequest.question:type_name -> plan.v1.QuestionRef
+	109, // 200: plan.v1.QuestionServiceReviseResponse.question:type_name -> plan.v1.Question
+	109, // 201: plan.v1.QuestionServiceAskResponse.question:type_name -> plan.v1.Question
+	121, // 202: plan.v1.QuestionServiceAnswerRequest.question:type_name -> plan.v1.QuestionRef
+	34,  // 203: plan.v1.QuestionServiceAnswerRequest.choice:type_name -> plan.v1.Choice
+	32,  // 204: plan.v1.QuestionServiceAnswerRequest.by:type_name -> plan.v1.Closer
+	266, // 205: plan.v1.QuestionServiceAnswerRequest.files:type_name -> plan.v1.LeadFile
+	109, // 206: plan.v1.QuestionServiceAnswerResponse.question:type_name -> plan.v1.Question
+	400, // 207: plan.v1.QuestionServiceListRequest.since:type_name -> google.protobuf.Timestamp
+	109, // 208: plan.v1.QuestionServiceListResponse.questions:type_name -> plan.v1.Question
+	121, // 209: plan.v1.QuestionServiceGetRequest.question:type_name -> plan.v1.QuestionRef
+	109, // 210: plan.v1.QuestionServiceGetResponse.question:type_name -> plan.v1.Question
+	121, // 211: plan.v1.QuestionServiceMoveRequest.question:type_name -> plan.v1.QuestionRef
+	109, // 212: plan.v1.QuestionServiceMoveResponse.question:type_name -> plan.v1.Question
+	82,  // 213: plan.v1.QuestionServiceMoveResponse.tasks:type_name -> plan.v1.Task
+	121, // 214: plan.v1.QuestionServiceWithdrawRequest.question:type_name -> plan.v1.QuestionRef
+	32,  // 215: plan.v1.QuestionServiceWithdrawRequest.by:type_name -> plan.v1.Closer
+	109, // 216: plan.v1.QuestionServiceWithdrawResponse.question:type_name -> plan.v1.Question
+	121, // 217: plan.v1.QuestionServiceLaterRequest.question:type_name -> plan.v1.QuestionRef
+	121, // 218: plan.v1.QuestionServiceSleepRequest.question:type_name -> plan.v1.QuestionRef
+	109, // 219: plan.v1.QuestionServiceSleepResponse.question:type_name -> plan.v1.Question
+	48,  // 220: plan.v1.ProjectServiceAddResponse.project:type_name -> plan.v1.Project
+	48,  // 221: plan.v1.ProjectServiceListResponse.projects:type_name -> plan.v1.Project
+	48,  // 222: plan.v1.ProjectServiceShowResponse.project:type_name -> plan.v1.Project
+	61,  // 223: plan.v1.ProjectServiceShowResponse.settings:type_name -> plan.v1.ProjectSetting
+	49,  // 224: plan.v1.ProjectServiceShowResponse.notices:type_name -> plan.v1.ProjectNotice
+	50,  // 225: plan.v1.ProjectServiceShowResponse.reference:type_name -> plan.v1.ProjectReference
+	51,  // 226: plan.v1.ProjectServiceShowResponse.watch:type_name -> plan.v1.ConfigWatch
+	52,  // 227: plan.v1.ProjectServiceShowResponse.changes:type_name -> plan.v1.ConfigChange
+	60,  // 228: plan.v1.ProjectServiceShowResponse.checks:type_name -> plan.v1.ProjectCheck
+	402, // 229: plan.v1.ProjectServiceShowResponse.permissions:type_name -> djinn.v1.Permissions
+	403, // 230: plan.v1.ProjectServiceShowResponse.containers:type_name -> djinn.v1.Containers
+	59,  // 231: plan.v1.ProjectServiceShowResponse.instructions:type_name -> plan.v1.WorkerInstruction
+	66,  // 232: plan.v1.ProjectServicePushResponse.push:type_name -> plan.v1.IntegrationPush
+	5,   // 233: plan.v1.ProjectServiceSetPushRequest.push:type_name -> plan.v1.ProjectPush
+	48,  // 234: plan.v1.ProjectServiceSetPushResponse.project:type_name -> plan.v1.Project
+	3,   // 235: plan.v1.ProjectServiceInstructionsRequest.kind:type_name -> plan.v1.InstructionKind
+	59,  // 236: plan.v1.ProjectServiceInstructionsResponse.instructions:type_name -> plan.v1.WorkerInstruction
+	9,   // 237: plan.v1.ProjectServicePushStrategyRequest.strategy:type_name -> plan.v1.PushStrategy
+	9,   // 238: plan.v1.ProjectServicePushStrategyResponse.strategy:type_name -> plan.v1.PushStrategy
+	7,   // 239: plan.v1.ProjectServicePushStrategyResponse.source:type_name -> plan.v1.SettingSource
+	404, // 240: plan.v1.ProjectServiceGatesResponse.gates:type_name -> djinn.v1.ProjectGate
+	404, // 241: plan.v1.ProjectServiceGatesResponse.off_gates:type_name -> djinn.v1.ProjectGate
+	165, // 242: plan.v1.ProjectServicePullResponse.pulls:type_name -> plan.v1.BranchPull
+	52,  // 243: plan.v1.ProjectServiceAcknowledgeResponse.changes:type_name -> plan.v1.ConfigChange
+	50,  // 244: plan.v1.ProjectServiceSetBranchResponse.reference:type_name -> plan.v1.ProjectReference
+	172, // 245: plan.v1.SkillServiceSummonResponse.skill:type_name -> plan.v1.Skill
+	172, // 246: plan.v1.SkillServiceListResponse.skills:type_name -> plan.v1.Skill
+	48,  // 247: plan.v1.SkillServiceUnsummonResponse.project:type_name -> plan.v1.Project
+	40,  // 248: plan.v1.InboxItem.state:type_name -> plan.v1.InboxState
+	400, // 249: plan.v1.InboxItem.create_time:type_name -> google.protobuf.Timestamp
+	115, // 250: plan.v1.InboxItem.route:type_name -> plan.v1.Route
+	400, // 251: plan.v1.InboxItem.settle_time:type_name -> google.protobuf.Timestamp
+	181, // 252: plan.v1.InboxSource.last_run:type_name -> plan.v1.SourceRun
+	400, // 253: plan.v1.SourceRun.end_time:type_name -> google.protobuf.Timestamp
+	400, // 254: plan.v1.SourceRun.failing_since:type_name -> google.protobuf.Timestamp
+	400, // 255: plan.v1.PluggedSource.create_time:type_name -> google.protobuf.Timestamp
+	400, // 256: plan.v1.DeclinedSource.create_time:type_name -> google.protobuf.Timestamp
+	180, // 257: plan.v1.InboxServiceSourcesResponse.sources:type_name -> plan.v1.InboxSource
+	180, // 258: plan.v1.InboxServicePlugResponse.source:type_name -> plan.v1.InboxSource
+	180, // 259: plan.v1.InboxServiceUnplugResponse.source:type_name -> plan.v1.InboxSource
+	179, // 260: plan.v1.InboxServiceListResponse.items:type_name -> plan.v1.InboxItem
+	179, // 261: plan.v1.InboxServiceDismissResponse.item:type_name -> plan.v1.InboxItem
+	34,  // 262: plan.v1.InboxServiceRouteRequest.choice:type_name -> plan.v1.Choice
+	179, // 263: plan.v1.InboxServiceRouteResponse.item:type_name -> plan.v1.InboxItem
+	115, // 264: plan.v1.WishServiceRouteResponse.route:type_name -> plan.v1.Route
+	109, // 265: plan.v1.WishServiceRouteResponse.question:type_name -> plan.v1.Question
+	41,  // 266: plan.v1.WishServiceWatchResponse.changes:type_name -> plan.v1.Change
+	200, // 267: plan.v1.WishServiceWatchResponse.changed:type_name -> plan.v1.WishChanges
+	405, // 268: plan.v1.WishServiceWatchResponse.load:type_name -> djinn.v1.LoadNotch
+	82,  // 269: plan.v1.WishChanges.tasks:type_name -> plan.v1.Task
+	109, // 270: plan.v1.WishChanges.questions:type_name -> plan.v1.Question
+	309, // 271: plan.v1.WishChanges.blocks:type_name -> plan.v1.Block
+	17,  // 272: plan.v1.WishServiceAllowRequest.mode:type_name -> plan.v1.Allowance
+	62,  // 273: plan.v1.WishServiceAllowResponse.wish:type_name -> plan.v1.Wish
+	8,   // 274: plan.v1.WishServiceSetIntegrationRequest.push_mode:type_name -> plan.v1.PushMode
+	9,   // 275: plan.v1.WishServiceSetIntegrationRequest.push_strategy:type_name -> plan.v1.PushStrategy
+	62,  // 276: plan.v1.WishServiceSetIntegrationResponse.wish:type_name -> plan.v1.Wish
+	9,   // 277: plan.v1.WishServicePushStrategyRequest.strategy:type_name -> plan.v1.PushStrategy
+	9,   // 278: plan.v1.WishServicePushStrategyResponse.strategy:type_name -> plan.v1.PushStrategy
+	7,   // 279: plan.v1.WishServicePushStrategyResponse.source:type_name -> plan.v1.SettingSource
+	62,  // 280: plan.v1.WishServiceGrantResponse.wish:type_name -> plan.v1.Wish
+	62,  // 281: plan.v1.WishServicePauseResponse.wish:type_name -> plan.v1.Wish
+	62,  // 282: plan.v1.WishServiceActivateResponse.wish:type_name -> plan.v1.Wish
+	62,  // 283: plan.v1.WishServiceActivateResponse.paused:type_name -> plan.v1.Wish
+	62,  // 284: plan.v1.WishServiceDeleteResponse.wish:type_name -> plan.v1.Wish
+	219, // 285: plan.v1.WishServiceDeleteResponse.kept:type_name -> plan.v1.KeptWorktree
+	62,  // 286: plan.v1.WishServiceMoveResponse.wishes:type_name -> plan.v1.Wish
+	62,  // 287: plan.v1.WishServiceMoveResponse.paused:type_name -> plan.v1.Wish
+	62,  // 288: plan.v1.WishServiceReorderResponse.wishes:type_name -> plan.v1.Wish
+	9,   // 289: plan.v1.WishServiceMakeRequest.push_strategy:type_name -> plan.v1.PushStrategy
+	62,  // 290: plan.v1.WishServiceMakeResponse.wish:type_name -> plan.v1.Wish
+	62,  // 291: plan.v1.WishServiceListResponse.wishes:type_name -> plan.v1.Wish
+	62,  // 292: plan.v1.WishServiceImportResponse.wish:type_name -> plan.v1.Wish
+	249, // 293: plan.v1.WishServiceImportResponse.projects:type_name -> plan.v1.ProjectMatch
+	62,  // 294: plan.v1.WishServiceImportDataResponse.wish:type_name -> plan.v1.Wish
+	249, // 295: plan.v1.WishServiceImportDataResponse.projects:type_name -> plan.v1.ProjectMatch
+	62,  // 296: plan.v1.WishServiceDescribeResponse.wish:type_name -> plan.v1.Wish
+	62,  // 297: plan.v1.WishServiceRenameResponse.wish:type_name -> plan.v1.Wish
+	62,  // 298: plan.v1.WishServiceIconResponse.wish:type_name -> plan.v1.Wish
+	242, // 299: plan.v1.WishServiceIconsResponse.icons:type_name -> plan.v1.WishIcon
+	62,  // 300: plan.v1.WishServiceAddProjectResponse.wish:type_name -> plan.v1.Wish
+	250, // 301: plan.v1.WishServiceSnapshotResponse.export:type_name -> plan.v1.WishExport
+	48,  // 302: plan.v1.WishServiceSnapshotResponse.projects:type_name -> plan.v1.Project
+	48,  // 303: plan.v1.ProjectMatch.project:type_name -> plan.v1.Project
+	42,  // 304: plan.v1.ProjectMatch.match:type_name -> plan.v1.ProjectMatchKind
+	400, // 305: plan.v1.WishExport.create_time:type_name -> google.protobuf.Timestamp
+	62,  // 306: plan.v1.WishExport.wish:type_name -> plan.v1.Wish
+	251, // 307: plan.v1.WishExport.projects:type_name -> plan.v1.ProjectRef
+	82,  // 308: plan.v1.WishExport.tasks:type_name -> plan.v1.Task
+	106, // 309: plan.v1.WishExport.events:type_name -> plan.v1.TaskEvent
+	109, // 310: plan.v1.WishExport.questions:type_name -> plan.v1.Question
+	309, // 311: plan.v1.WishExport.blocks:type_name -> plan.v1.Block
+	252, // 312: plan.v1.WishExport.commands:type_name -> plan.v1.Command
+	406, // 313: plan.v1.WishExport.tilasms:type_name -> plan.v1.TilasmExport
+	73,  // 314: plan.v1.WishExport.lead_batches:type_name -> plan.v1.LeadBatch
+	400, // 315: plan.v1.Command.at:type_name -> google.protobuf.Timestamp
+	407, // 316: plan.v1.Command.request:type_name -> google.protobuf.Any
+	21,  // 317: plan.v1.LeadServiceSetRequest.provider:type_name -> plan.v1.Provider
+	71,  // 318: plan.v1.LeadServiceSetResponse.lead:type_name -> plan.v1.Lead
+	21,  // 319: plan.v1.LeadServiceResumeRequest.provider:type_name -> plan.v1.Provider
+	71,  // 320: plan.v1.LeadServiceResumeResponse.lead:type_name -> plan.v1.Lead
+	71,  // 321: plan.v1.LeadServiceGetResponse.lead:type_name -> plan.v1.Lead
+	253, // 322: plan.v1.LeadServiceGetResponse.prompt:type_name -> plan.v1.LeadPrompt
+	260, // 323: plan.v1.LeadServiceGetResponse.exit:type_name -> plan.v1.LeadExit
+	73,  // 324: plan.v1.LeadServiceGetResponse.batch:type_name -> plan.v1.LeadBatch
+	78,  // 325: plan.v1.LeadServiceGetResponse.seat:type_name -> plan.v1.LeadSeat
+	74,  // 326: plan.v1.LeadServiceGetResponse.accounts:type_name -> plan.v1.Account
+	79,  // 327: plan.v1.LeadServiceGetResponse.limit:type_name -> plan.v1.LeadLimit
+	77,  // 328: plan.v1.LeadServiceGetResponse.circle:type_name -> plan.v1.WorkerSeat
+	73,  // 329: plan.v1.LeadServiceGetResponse.journal:type_name -> plan.v1.LeadBatch
+	75,  // 330: plan.v1.LeadServiceGetResponse.signed_out:type_name -> plan.v1.AccountUsage
+	401, // 331: plan.v1.LeadServiceWatchRequest.timeout:type_name -> google.protobuf.Duration
+	266, // 332: plan.v1.LeadServiceTellRequest.files:type_name -> plan.v1.LeadFile
+	309, // 333: plan.v1.LeadServiceDescribeResponse.block:type_name -> plan.v1.Block
+	309, // 334: plan.v1.LeadServiceSayResponse.block:type_name -> plan.v1.Block
+	73,  // 335: plan.v1.LeadServiceJournalResponse.batches:type_name -> plan.v1.LeadBatch
+	73,  // 336: plan.v1.LeadSession.batch:type_name -> plan.v1.LeadBatch
+	274, // 337: plan.v1.LeadServiceSessionsResponse.sessions:type_name -> plan.v1.LeadSession
+	73,  // 338: plan.v1.LeadServiceShowResponse.batch:type_name -> plan.v1.LeadBatch
+	21,  // 339: plan.v1.LeadServiceMoveRequest.provider:type_name -> plan.v1.Provider
+	78,  // 340: plan.v1.LeadServiceMoveResponse.seat:type_name -> plan.v1.LeadSeat
+	21,  // 341: plan.v1.CircleModel.provider:type_name -> plan.v1.Provider
+	21,  // 342: plan.v1.CircleProvider.provider:type_name -> plan.v1.Provider
+	77,  // 343: plan.v1.LeadServiceGetCircleResponse.rows:type_name -> plan.v1.WorkerSeat
+	281, // 344: plan.v1.LeadServiceGetCircleResponse.models:type_name -> plan.v1.CircleModel
+	282, // 345: plan.v1.LeadServiceGetCircleResponse.providers:type_name -> plan.v1.CircleProvider
+	58,  // 346: plan.v1.LeadServiceGetCircleResponse.instructions:type_name -> plan.v1.WorkerInstructions
+	3,   // 347: plan.v1.LeadServiceInstructionsRequest.kind:type_name -> plan.v1.InstructionKind
+	58,  // 348: plan.v1.LeadServiceInstructionsResponse.instructions:type_name -> plan.v1.WorkerInstructions
+	15,  // 349: plan.v1.LeadServiceSetCircleRequest.kind:type_name -> plan.v1.WorkerKind
+	21,  // 350: plan.v1.LeadServiceSetCircleRequest.provider:type_name -> plan.v1.Provider
+	77,  // 351: plan.v1.LeadServiceSetCircleResponse.rows:type_name -> plan.v1.WorkerSeat
+	281, // 352: plan.v1.LeadServiceSetCircleResponse.models:type_name -> plan.v1.CircleModel
+	282, // 353: plan.v1.LeadServiceSetCircleResponse.providers:type_name -> plan.v1.CircleProvider
+	74,  // 354: plan.v1.LeadServiceAccountsResponse.accounts:type_name -> plan.v1.Account
+	78,  // 355: plan.v1.LeadServiceAccountsResponse.seat:type_name -> plan.v1.LeadSeat
+	75,  // 356: plan.v1.LeadServiceAccountsResponse.usage:type_name -> plan.v1.AccountUsage
+	46,  // 357: plan.v1.LeadServiceAccountsResponse.mode:type_name -> plan.v1.AccountMode
+	78,  // 358: plan.v1.LeadServicePinResponse.seat:type_name -> plan.v1.LeadSeat
+	21,  // 359: plan.v1.LeadServiceAddAccountRequest.provider:type_name -> plan.v1.Provider
+	74,  // 360: plan.v1.LeadServiceAddAccountResponse.account:type_name -> plan.v1.Account
+	21,  // 361: plan.v1.LeadServicePauseAccountRequest.provider:type_name -> plan.v1.Provider
+	21,  // 362: plan.v1.LeadServiceResumeAccountRequest.provider:type_name -> plan.v1.Provider
+	400, // 363: plan.v1.Block.create_time:type_name -> google.protobuf.Timestamp
+	400, // 364: plan.v1.Block.update_time:type_name -> google.protobuf.Timestamp
+	118, // 365: plan.v1.Block.marks:type_name -> plan.v1.Mark
+	309, // 366: plan.v1.BlockServicePutResponse.block:type_name -> plan.v1.Block
+	309, // 367: plan.v1.BlockServiceListResponse.blocks:type_name -> plan.v1.Block
+	118, // 368: plan.v1.Marked.mark:type_name -> plan.v1.Mark
+	316, // 369: plan.v1.MarkServicePutRequest.target:type_name -> plan.v1.MarkTarget
+	39,  // 370: plan.v1.MarkServicePutRequest.kind:type_name -> plan.v1.MarkKind
+	317, // 371: plan.v1.MarkServicePutResponse.marked:type_name -> plan.v1.Marked
+	317, // 372: plan.v1.MarkServiceListResponse.marks:type_name -> plan.v1.Marked
+	21,  // 373: plan.v1.TaskServiceSpawnRequest.provider:type_name -> plan.v1.Provider
+	27,  // 374: plan.v1.TaskServiceSpawnRequest.kind:type_name -> plan.v1.TaskKind
+	82,  // 375: plan.v1.TaskServiceSpawnResponse.task:type_name -> plan.v1.Task
+	18,  // 376: plan.v1.TaskServiceListRequest.status:type_name -> plan.v1.TaskStatus
+	82,  // 377: plan.v1.TaskServiceListResponse.tasks:type_name -> plan.v1.Task
+	328, // 378: plan.v1.TaskServiceOverlapsResponse.tasks:type_name -> plan.v1.TaskFiles
+	329, // 379: plan.v1.TaskServiceOverlapsResponse.overlaps:type_name -> plan.v1.TaskOverlap
+	18,  // 380: plan.v1.TaskFiles.status:type_name -> plan.v1.TaskStatus
+	43,  // 381: plan.v1.TaskFiles.source:type_name -> plan.v1.TaskFilesSource
+	82,  // 382: plan.v1.TaskServiceGetResponse.task:type_name -> plan.v1.Task
+	45,  // 383: plan.v1.DiffLine.kind:type_name -> plan.v1.DiffLineKind
+	332, // 384: plan.v1.DiffLine.tokens:type_name -> plan.v1.DiffToken
+	333, // 385: plan.v1.DiffHunk.lines:type_name -> plan.v1.DiffLine
+	44,  // 386: plan.v1.TaskDiffFile.status:type_name -> plan.v1.DiffStatus
+	44,  // 387: plan.v1.TaskFileDiff.status:type_name -> plan.v1.DiffStatus
+	334, // 388: plan.v1.TaskFileDiff.hunks:type_name -> plan.v1.DiffHunk
+	337, // 389: plan.v1.TaskServiceDiffRequest.task:type_name -> plan.v1.TaskRef
+	335, // 390: plan.v1.TaskServiceDiffResponse.files:type_name -> plan.v1.TaskDiffFile
+	336, // 391: plan.v1.TaskServiceDiffResponse.file:type_name -> plan.v1.TaskFileDiff
+	82,  // 392: plan.v1.TaskServiceStopResponse.task:type_name -> plan.v1.Task
+	106, // 393: plan.v1.TaskServiceSendResponse.event:type_name -> plan.v1.TaskEvent
+	82,  // 394: plan.v1.TaskServicePauseResponse.task:type_name -> plan.v1.Task
+	82,  // 395: plan.v1.TaskServiceResumeResponse.task:type_name -> plan.v1.Task
+	82,  // 396: plan.v1.TaskServiceStartResponse.task:type_name -> plan.v1.Task
+	106, // 397: plan.v1.TaskServiceWatchResponse.event:type_name -> plan.v1.TaskEvent
+	82,  // 398: plan.v1.TaskServiceCleanResponse.task:type_name -> plan.v1.Task
+	355, // 399: plan.v1.TaskServiceDependRequest.also:type_name -> plan.v1.TaskAfter
+	82,  // 400: plan.v1.TaskServiceDependResponse.task:type_name -> plan.v1.Task
+	82,  // 401: plan.v1.TaskServiceDependResponse.also:type_name -> plan.v1.Task
+	82,  // 402: plan.v1.TaskServiceGroupResponse.task:type_name -> plan.v1.Task
+	82,  // 403: plan.v1.TaskServiceDeleteResponse.task:type_name -> plan.v1.Task
+	32,  // 404: plan.v1.TaskServiceDoneRequest.by:type_name -> plan.v1.Closer
+	82,  // 405: plan.v1.TaskServiceDoneResponse.task:type_name -> plan.v1.Task
+	32,  // 406: plan.v1.TaskServiceCancelRequest.by:type_name -> plan.v1.Closer
+	82,  // 407: plan.v1.TaskServiceCancelResponse.task:type_name -> plan.v1.Task
+	32,  // 408: plan.v1.TaskServiceContinueRequest.by:type_name -> plan.v1.Closer
+	82,  // 409: plan.v1.TaskServiceContinueResponse.task:type_name -> plan.v1.Task
+	21,  // 410: plan.v1.TaskServiceUpdateRequest.provider:type_name -> plan.v1.Provider
+	82,  // 411: plan.v1.TaskServiceUpdateResponse.task:type_name -> plan.v1.Task
+	82,  // 412: plan.v1.TaskServiceDescribeResponse.task:type_name -> plan.v1.Task
+	82,  // 413: plan.v1.TaskServiceOpenResponse.task:type_name -> plan.v1.Task
+	82,  // 414: plan.v1.TaskServiceMoveResponse.task:type_name -> plan.v1.Task
+	82,  // 415: plan.v1.TaskServiceRankResponse.azimas:type_name -> plan.v1.Task
+	88,  // 416: plan.v1.TaskServiceCommentResponse.comment:type_name -> plan.v1.TaskComment
+	82,  // 417: plan.v1.TaskServiceCommentResponse.task:type_name -> plan.v1.Task
+	32,  // 418: plan.v1.TaskServiceTurnCommentsRequest.by:type_name -> plan.v1.Closer
+	82,  // 419: plan.v1.TaskServiceTurnCommentsResponse.task:type_name -> plan.v1.Task
+	21,  // 420: plan.v1.TaskServiceUpdateModelsRequest.provider:type_name -> plan.v1.Provider
+	21,  // 421: plan.v1.TaskServiceUpdateModelsResponse.provider:type_name -> plan.v1.Provider
+	82,  // 422: plan.v1.TaskServiceUpdateModelsResponse.tasks:type_name -> plan.v1.Task
+	82,  // 423: plan.v1.TaskServiceUpdateModelsResponse.skipped:type_name -> plan.v1.Task
+	77,  // 424: plan.v1.TaskServiceUpdateModelsResponse.circle:type_name -> plan.v1.WorkerSeat
+	97,  // 425: plan.v1.ServeServiceRunResponse.serve:type_name -> plan.v1.Serve
+	97,  // 426: plan.v1.ServeServiceListResponse.serves:type_name -> plan.v1.Serve
+	97,  // 427: plan.v1.ServeServiceStopResponse.serve:type_name -> plan.v1.Serve
+	82,  // 428: plan.v1.PlanServiceSyncResponse.azimas:type_name -> plan.v1.Task
+	46,  // 429: plan.v1.LeadServiceAccountModeRequest.mode:type_name -> plan.v1.AccountMode
+	46,  // 430: plan.v1.LeadServiceAccountModeResponse.mode:type_name -> plan.v1.AccountMode
+	47,  // 431: plan.v1.LeadServiceUnlimitedRequest.unlimited:type_name -> plan.v1.UnlimitedSetting
+	47,  // 432: plan.v1.LeadServiceUnlimitedResponse.unlimited:type_name -> plan.v1.UnlimitedSetting
+	64,  // 433: plan.v1.WishPush.HoldsEntry.value:type_name -> plan.v1.PushHold
+	400, // 434: plan.v1.GateWait.AskedEntry.value:type_name -> google.protobuf.Timestamp
+	128, // 435: plan.v1.QuestionService.Ask:input_type -> plan.v1.QuestionServiceAskRequest
+	130, // 436: plan.v1.QuestionService.Answer:input_type -> plan.v1.QuestionServiceAnswerRequest
+	132, // 437: plan.v1.QuestionService.List:input_type -> plan.v1.QuestionServiceListRequest
+	134, // 438: plan.v1.QuestionService.Get:input_type -> plan.v1.QuestionServiceGetRequest
+	124, // 439: plan.v1.QuestionService.Enlighten:input_type -> plan.v1.QuestionServiceEnlightenRequest
+	126, // 440: plan.v1.QuestionService.Revise:input_type -> plan.v1.QuestionServiceReviseRequest
+	136, // 441: plan.v1.QuestionService.Move:input_type -> plan.v1.QuestionServiceMoveRequest
+	138, // 442: plan.v1.QuestionService.Withdraw:input_type -> plan.v1.QuestionServiceWithdrawRequest
+	141, // 443: plan.v1.QuestionService.Sleep:input_type -> plan.v1.QuestionServiceSleepRequest
+	122, // 444: plan.v1.QuestionService.Launch:input_type -> plan.v1.QuestionServiceLaunchRequest
+	143, // 445: plan.v1.ProjectService.Add:input_type -> plan.v1.ProjectServiceAddRequest
+	145, // 446: plan.v1.ProjectService.List:input_type -> plan.v1.ProjectServiceListRequest
+	147, // 447: plan.v1.ProjectService.Show:input_type -> plan.v1.ProjectServiceShowRequest
+	149, // 448: plan.v1.ProjectService.Push:input_type -> plan.v1.ProjectServicePushRequest
+	151, // 449: plan.v1.ProjectService.SetPush:input_type -> plan.v1.ProjectServiceSetPushRequest
+	153, // 450: plan.v1.ProjectService.Instructions:input_type -> plan.v1.ProjectServiceInstructionsRequest
+	155, // 451: plan.v1.ProjectService.PushStrategy:input_type -> plan.v1.ProjectServicePushStrategyRequest
+	157, // 452: plan.v1.ProjectService.Allow:input_type -> plan.v1.ProjectServiceAllowRequest
+	159, // 453: plan.v1.ProjectService.Gates:input_type -> plan.v1.ProjectServiceGatesRequest
+	161, // 454: plan.v1.ProjectService.ForgetSync:input_type -> plan.v1.ProjectServiceForgetSyncRequest
+	163, // 455: plan.v1.ProjectService.Pull:input_type -> plan.v1.ProjectServicePullRequest
+	166, // 456: plan.v1.ProjectService.Branches:input_type -> plan.v1.ProjectServiceBranchesRequest
+	168, // 457: plan.v1.ProjectService.SetBranch:input_type -> plan.v1.ProjectServiceSetBranchRequest
+	169, // 458: plan.v1.ProjectService.Acknowledge:input_type -> plan.v1.ProjectServiceAcknowledgeRequest
+	173, // 459: plan.v1.SkillService.Summon:input_type -> plan.v1.SkillServiceSummonRequest
+	175, // 460: plan.v1.SkillService.List:input_type -> plan.v1.SkillServiceListRequest
+	177, // 461: plan.v1.SkillService.Unsummon:input_type -> plan.v1.SkillServiceUnsummonRequest
+	190, // 462: plan.v1.InboxService.List:input_type -> plan.v1.InboxServiceListRequest
+	192, // 463: plan.v1.InboxService.Dismiss:input_type -> plan.v1.InboxServiceDismissRequest
+	194, // 464: plan.v1.InboxService.Route:input_type -> plan.v1.InboxServiceRouteRequest
+	184, // 465: plan.v1.InboxService.Sources:input_type -> plan.v1.InboxServiceSourcesRequest
+	186, // 466: plan.v1.InboxService.Plug:input_type -> plan.v1.InboxServicePlugRequest
+	188, // 467: plan.v1.InboxService.Unplug:input_type -> plan.v1.InboxServiceUnplugRequest
+	224, // 468: plan.v1.WishService.Make:input_type -> plan.v1.WishServiceMakeRequest
+	226, // 469: plan.v1.WishService.List:input_type -> plan.v1.WishServiceListRequest
+	228, // 470: plan.v1.WishService.Export:input_type -> plan.v1.WishServiceExportRequest
+	230, // 471: plan.v1.WishService.Import:input_type -> plan.v1.WishServiceImportRequest
+	232, // 472: plan.v1.WishService.ImportData:input_type -> plan.v1.WishServiceImportDataRequest
+	234, // 473: plan.v1.WishService.Describe:input_type -> plan.v1.WishServiceDescribeRequest
+	236, // 474: plan.v1.WishService.Rename:input_type -> plan.v1.WishServiceRenameRequest
+	238, // 475: plan.v1.WishService.Icon:input_type -> plan.v1.WishServiceIconRequest
+	240, // 476: plan.v1.WishService.Icons:input_type -> plan.v1.WishServiceIconsRequest
+	243, // 477: plan.v1.WishService.AddProject:input_type -> plan.v1.WishServiceAddProjectRequest
+	245, // 478: plan.v1.WishService.Brief:input_type -> plan.v1.WishServiceBriefRequest
+	247, // 479: plan.v1.WishService.Snapshot:input_type -> plan.v1.WishServiceSnapshotRequest
+	205, // 480: plan.v1.WishService.Allow:input_type -> plan.v1.WishServiceAllowRequest
+	207, // 481: plan.v1.WishService.SetIntegration:input_type -> plan.v1.WishServiceSetIntegrationRequest
+	209, // 482: plan.v1.WishService.PushStrategy:input_type -> plan.v1.WishServicePushStrategyRequest
+	211, // 483: plan.v1.WishService.Grant:input_type -> plan.v1.WishServiceGrantRequest
+	213, // 484: plan.v1.WishService.Pause:input_type -> plan.v1.WishServicePauseRequest
+	215, // 485: plan.v1.WishService.Activate:input_type -> plan.v1.WishServiceActivateRequest
+	217, // 486: plan.v1.WishService.Delete:input_type -> plan.v1.WishServiceDeleteRequest
+	220, // 487: plan.v1.WishService.Move:input_type -> plan.v1.WishServiceMoveRequest
+	222, // 488: plan.v1.WishService.Reorder:input_type -> plan.v1.WishServiceReorderRequest
+	201, // 489: plan.v1.WishService.Render:input_type -> plan.v1.WishServiceRenderRequest
+	203, // 490: plan.v1.WishService.Sync:input_type -> plan.v1.WishServiceSyncRequest
+	196, // 491: plan.v1.WishService.Route:input_type -> plan.v1.WishServiceRouteRequest
+	198, // 492: plan.v1.WishService.Watch:input_type -> plan.v1.WishServiceWatchRequest
+	254, // 493: plan.v1.LeadService.Set:input_type -> plan.v1.LeadServiceSetRequest
+	256, // 494: plan.v1.LeadService.Resume:input_type -> plan.v1.LeadServiceResumeRequest
+	258, // 495: plan.v1.LeadService.Get:input_type -> plan.v1.LeadServiceGetRequest
+	305, // 496: plan.v1.LeadService.Brief:input_type -> plan.v1.LeadServiceBriefRequest
+	307, // 497: plan.v1.LeadService.Notes:input_type -> plan.v1.LeadServiceNotesRequest
+	261, // 498: plan.v1.LeadService.Watch:input_type -> plan.v1.LeadServiceWatchRequest
+	263, // 499: plan.v1.LeadService.Event:input_type -> plan.v1.LeadServiceEventRequest
+	265, // 500: plan.v1.LeadService.Tell:input_type -> plan.v1.LeadServiceTellRequest
+	270, // 501: plan.v1.LeadService.Say:input_type -> plan.v1.LeadServiceSayRequest
+	268, // 502: plan.v1.LeadService.Describe:input_type -> plan.v1.LeadServiceDescribeRequest
+	272, // 503: plan.v1.LeadService.Journal:input_type -> plan.v1.LeadServiceJournalRequest
+	275, // 504: plan.v1.LeadService.Sessions:input_type -> plan.v1.LeadServiceSessionsRequest
+	277, // 505: plan.v1.LeadService.Show:input_type -> plan.v1.LeadServiceShowRequest
+	279, // 506: plan.v1.LeadService.Move:input_type -> plan.v1.LeadServiceMoveRequest
+	289, // 507: plan.v1.LeadService.Accounts:input_type -> plan.v1.LeadServiceAccountsRequest
+	295, // 508: plan.v1.LeadService.AddAccount:input_type -> plan.v1.LeadServiceAddAccountRequest
+	297, // 509: plan.v1.LeadService.RemoveAccount:input_type -> plan.v1.LeadServiceRemoveAccountRequest
+	299, // 510: plan.v1.LeadService.PauseAccount:input_type -> plan.v1.LeadServicePauseAccountRequest
+	301, // 511: plan.v1.LeadService.ResumeAccount:input_type -> plan.v1.LeadServiceResumeAccountRequest
+	291, // 512: plan.v1.LeadService.Order:input_type -> plan.v1.LeadServiceOrderRequest
+	293, // 513: plan.v1.LeadService.Pin:input_type -> plan.v1.LeadServicePinRequest
+	303, // 514: plan.v1.LeadService.Choose:input_type -> plan.v1.LeadServiceChooseRequest
+	393, // 515: plan.v1.LeadService.AccountMode:input_type -> plan.v1.LeadServiceAccountModeRequest
+	395, // 516: plan.v1.LeadService.Unlimited:input_type -> plan.v1.LeadServiceUnlimitedRequest
+	283, // 517: plan.v1.LeadService.GetCircle:input_type -> plan.v1.LeadServiceGetCircleRequest
+	287, // 518: plan.v1.LeadService.SetCircle:input_type -> plan.v1.LeadServiceSetCircleRequest
+	285, // 519: plan.v1.LeadService.Instructions:input_type -> plan.v1.LeadServiceInstructionsRequest
+	310, // 520: plan.v1.BlockService.Put:input_type -> plan.v1.BlockServicePutRequest
+	312, // 521: plan.v1.BlockService.List:input_type -> plan.v1.BlockServiceListRequest
+	314, // 522: plan.v1.BlockService.Delete:input_type -> plan.v1.BlockServiceDeleteRequest
+	318, // 523: plan.v1.MarkService.Put:input_type -> plan.v1.MarkServicePutRequest
+	320, // 524: plan.v1.MarkService.List:input_type -> plan.v1.MarkServiceListRequest
+	322, // 525: plan.v1.TaskService.Spawn:input_type -> plan.v1.TaskServiceSpawnRequest
+	324, // 526: plan.v1.TaskService.List:input_type -> plan.v1.TaskServiceListRequest
+	326, // 527: plan.v1.TaskService.Overlaps:input_type -> plan.v1.TaskServiceOverlapsRequest
+	330, // 528: plan.v1.TaskService.Get:input_type -> plan.v1.TaskServiceGetRequest
+	338, // 529: plan.v1.TaskService.Diff:input_type -> plan.v1.TaskServiceDiffRequest
+	340, // 530: plan.v1.TaskService.Stop:input_type -> plan.v1.TaskServiceStopRequest
+	344, // 531: plan.v1.TaskService.Pause:input_type -> plan.v1.TaskServicePauseRequest
+	346, // 532: plan.v1.TaskService.Resume:input_type -> plan.v1.TaskServiceResumeRequest
+	348, // 533: plan.v1.TaskService.Start:input_type -> plan.v1.TaskServiceStartRequest
+	350, // 534: plan.v1.TaskService.Watch:input_type -> plan.v1.TaskServiceWatchRequest
+	352, // 535: plan.v1.TaskService.Clean:input_type -> plan.v1.TaskServiceCleanRequest
+	354, // 536: plan.v1.TaskService.Depend:input_type -> plan.v1.TaskServiceDependRequest
+	357, // 537: plan.v1.TaskService.Group:input_type -> plan.v1.TaskServiceGroupRequest
+	359, // 538: plan.v1.TaskService.Delete:input_type -> plan.v1.TaskServiceDeleteRequest
+	361, // 539: plan.v1.TaskService.Done:input_type -> plan.v1.TaskServiceDoneRequest
+	363, // 540: plan.v1.TaskService.Cancel:input_type -> plan.v1.TaskServiceCancelRequest
+	365, // 541: plan.v1.TaskService.Continue:input_type -> plan.v1.TaskServiceContinueRequest
+	342, // 542: plan.v1.TaskService.Send:input_type -> plan.v1.TaskServiceSendRequest
+	367, // 543: plan.v1.TaskService.Update:input_type -> plan.v1.TaskServiceUpdateRequest
+	369, // 544: plan.v1.TaskService.Describe:input_type -> plan.v1.TaskServiceDescribeRequest
+	371, // 545: plan.v1.TaskService.Open:input_type -> plan.v1.TaskServiceOpenRequest
+	373, // 546: plan.v1.TaskService.Move:input_type -> plan.v1.TaskServiceMoveRequest
+	375, // 547: plan.v1.TaskService.Rank:input_type -> plan.v1.TaskServiceRankRequest
+	377, // 548: plan.v1.TaskService.Comment:input_type -> plan.v1.TaskServiceCommentRequest
+	379, // 549: plan.v1.TaskService.TurnComments:input_type -> plan.v1.TaskServiceTurnCommentsRequest
+	381, // 550: plan.v1.TaskService.UpdateModels:input_type -> plan.v1.TaskServiceUpdateModelsRequest
+	383, // 551: plan.v1.ServeService.Run:input_type -> plan.v1.ServeServiceRunRequest
+	385, // 552: plan.v1.ServeService.List:input_type -> plan.v1.ServeServiceListRequest
+	387, // 553: plan.v1.ServeService.Stop:input_type -> plan.v1.ServeServiceStopRequest
+	389, // 554: plan.v1.ServeService.Logs:input_type -> plan.v1.ServeServiceLogsRequest
+	391, // 555: plan.v1.PlanService.Sync:input_type -> plan.v1.PlanServiceSyncRequest
+	129, // 556: plan.v1.QuestionService.Ask:output_type -> plan.v1.QuestionServiceAskResponse
+	131, // 557: plan.v1.QuestionService.Answer:output_type -> plan.v1.QuestionServiceAnswerResponse
+	133, // 558: plan.v1.QuestionService.List:output_type -> plan.v1.QuestionServiceListResponse
+	135, // 559: plan.v1.QuestionService.Get:output_type -> plan.v1.QuestionServiceGetResponse
+	125, // 560: plan.v1.QuestionService.Enlighten:output_type -> plan.v1.QuestionServiceEnlightenResponse
+	127, // 561: plan.v1.QuestionService.Revise:output_type -> plan.v1.QuestionServiceReviseResponse
+	137, // 562: plan.v1.QuestionService.Move:output_type -> plan.v1.QuestionServiceMoveResponse
+	139, // 563: plan.v1.QuestionService.Withdraw:output_type -> plan.v1.QuestionServiceWithdrawResponse
+	142, // 564: plan.v1.QuestionService.Sleep:output_type -> plan.v1.QuestionServiceSleepResponse
+	123, // 565: plan.v1.QuestionService.Launch:output_type -> plan.v1.QuestionServiceLaunchResponse
+	144, // 566: plan.v1.ProjectService.Add:output_type -> plan.v1.ProjectServiceAddResponse
+	146, // 567: plan.v1.ProjectService.List:output_type -> plan.v1.ProjectServiceListResponse
+	148, // 568: plan.v1.ProjectService.Show:output_type -> plan.v1.ProjectServiceShowResponse
+	150, // 569: plan.v1.ProjectService.Push:output_type -> plan.v1.ProjectServicePushResponse
+	152, // 570: plan.v1.ProjectService.SetPush:output_type -> plan.v1.ProjectServiceSetPushResponse
+	154, // 571: plan.v1.ProjectService.Instructions:output_type -> plan.v1.ProjectServiceInstructionsResponse
+	156, // 572: plan.v1.ProjectService.PushStrategy:output_type -> plan.v1.ProjectServicePushStrategyResponse
+	158, // 573: plan.v1.ProjectService.Allow:output_type -> plan.v1.ProjectServiceAllowResponse
+	160, // 574: plan.v1.ProjectService.Gates:output_type -> plan.v1.ProjectServiceGatesResponse
+	162, // 575: plan.v1.ProjectService.ForgetSync:output_type -> plan.v1.ProjectServiceForgetSyncResponse
+	164, // 576: plan.v1.ProjectService.Pull:output_type -> plan.v1.ProjectServicePullResponse
+	167, // 577: plan.v1.ProjectService.Branches:output_type -> plan.v1.ProjectServiceBranchesResponse
+	171, // 578: plan.v1.ProjectService.SetBranch:output_type -> plan.v1.ProjectServiceSetBranchResponse
+	170, // 579: plan.v1.ProjectService.Acknowledge:output_type -> plan.v1.ProjectServiceAcknowledgeResponse
+	174, // 580: plan.v1.SkillService.Summon:output_type -> plan.v1.SkillServiceSummonResponse
+	176, // 581: plan.v1.SkillService.List:output_type -> plan.v1.SkillServiceListResponse
+	178, // 582: plan.v1.SkillService.Unsummon:output_type -> plan.v1.SkillServiceUnsummonResponse
+	191, // 583: plan.v1.InboxService.List:output_type -> plan.v1.InboxServiceListResponse
+	193, // 584: plan.v1.InboxService.Dismiss:output_type -> plan.v1.InboxServiceDismissResponse
+	195, // 585: plan.v1.InboxService.Route:output_type -> plan.v1.InboxServiceRouteResponse
+	185, // 586: plan.v1.InboxService.Sources:output_type -> plan.v1.InboxServiceSourcesResponse
+	187, // 587: plan.v1.InboxService.Plug:output_type -> plan.v1.InboxServicePlugResponse
+	189, // 588: plan.v1.InboxService.Unplug:output_type -> plan.v1.InboxServiceUnplugResponse
+	225, // 589: plan.v1.WishService.Make:output_type -> plan.v1.WishServiceMakeResponse
+	227, // 590: plan.v1.WishService.List:output_type -> plan.v1.WishServiceListResponse
+	229, // 591: plan.v1.WishService.Export:output_type -> plan.v1.WishServiceExportResponse
+	231, // 592: plan.v1.WishService.Import:output_type -> plan.v1.WishServiceImportResponse
+	233, // 593: plan.v1.WishService.ImportData:output_type -> plan.v1.WishServiceImportDataResponse
+	235, // 594: plan.v1.WishService.Describe:output_type -> plan.v1.WishServiceDescribeResponse
+	237, // 595: plan.v1.WishService.Rename:output_type -> plan.v1.WishServiceRenameResponse
+	239, // 596: plan.v1.WishService.Icon:output_type -> plan.v1.WishServiceIconResponse
+	241, // 597: plan.v1.WishService.Icons:output_type -> plan.v1.WishServiceIconsResponse
+	244, // 598: plan.v1.WishService.AddProject:output_type -> plan.v1.WishServiceAddProjectResponse
+	246, // 599: plan.v1.WishService.Brief:output_type -> plan.v1.WishServiceBriefResponse
+	248, // 600: plan.v1.WishService.Snapshot:output_type -> plan.v1.WishServiceSnapshotResponse
+	206, // 601: plan.v1.WishService.Allow:output_type -> plan.v1.WishServiceAllowResponse
+	208, // 602: plan.v1.WishService.SetIntegration:output_type -> plan.v1.WishServiceSetIntegrationResponse
+	210, // 603: plan.v1.WishService.PushStrategy:output_type -> plan.v1.WishServicePushStrategyResponse
+	212, // 604: plan.v1.WishService.Grant:output_type -> plan.v1.WishServiceGrantResponse
+	214, // 605: plan.v1.WishService.Pause:output_type -> plan.v1.WishServicePauseResponse
+	216, // 606: plan.v1.WishService.Activate:output_type -> plan.v1.WishServiceActivateResponse
+	218, // 607: plan.v1.WishService.Delete:output_type -> plan.v1.WishServiceDeleteResponse
+	221, // 608: plan.v1.WishService.Move:output_type -> plan.v1.WishServiceMoveResponse
+	223, // 609: plan.v1.WishService.Reorder:output_type -> plan.v1.WishServiceReorderResponse
+	202, // 610: plan.v1.WishService.Render:output_type -> plan.v1.WishServiceRenderResponse
+	204, // 611: plan.v1.WishService.Sync:output_type -> plan.v1.WishServiceSyncResponse
+	197, // 612: plan.v1.WishService.Route:output_type -> plan.v1.WishServiceRouteResponse
+	199, // 613: plan.v1.WishService.Watch:output_type -> plan.v1.WishServiceWatchResponse
+	255, // 614: plan.v1.LeadService.Set:output_type -> plan.v1.LeadServiceSetResponse
+	257, // 615: plan.v1.LeadService.Resume:output_type -> plan.v1.LeadServiceResumeResponse
+	259, // 616: plan.v1.LeadService.Get:output_type -> plan.v1.LeadServiceGetResponse
+	306, // 617: plan.v1.LeadService.Brief:output_type -> plan.v1.LeadServiceBriefResponse
+	308, // 618: plan.v1.LeadService.Notes:output_type -> plan.v1.LeadServiceNotesResponse
+	262, // 619: plan.v1.LeadService.Watch:output_type -> plan.v1.LeadServiceWatchResponse
+	264, // 620: plan.v1.LeadService.Event:output_type -> plan.v1.LeadServiceEventResponse
+	267, // 621: plan.v1.LeadService.Tell:output_type -> plan.v1.LeadServiceTellResponse
+	271, // 622: plan.v1.LeadService.Say:output_type -> plan.v1.LeadServiceSayResponse
+	269, // 623: plan.v1.LeadService.Describe:output_type -> plan.v1.LeadServiceDescribeResponse
+	273, // 624: plan.v1.LeadService.Journal:output_type -> plan.v1.LeadServiceJournalResponse
+	276, // 625: plan.v1.LeadService.Sessions:output_type -> plan.v1.LeadServiceSessionsResponse
+	278, // 626: plan.v1.LeadService.Show:output_type -> plan.v1.LeadServiceShowResponse
+	280, // 627: plan.v1.LeadService.Move:output_type -> plan.v1.LeadServiceMoveResponse
+	290, // 628: plan.v1.LeadService.Accounts:output_type -> plan.v1.LeadServiceAccountsResponse
+	296, // 629: plan.v1.LeadService.AddAccount:output_type -> plan.v1.LeadServiceAddAccountResponse
+	298, // 630: plan.v1.LeadService.RemoveAccount:output_type -> plan.v1.LeadServiceRemoveAccountResponse
+	300, // 631: plan.v1.LeadService.PauseAccount:output_type -> plan.v1.LeadServicePauseAccountResponse
+	302, // 632: plan.v1.LeadService.ResumeAccount:output_type -> plan.v1.LeadServiceResumeAccountResponse
+	292, // 633: plan.v1.LeadService.Order:output_type -> plan.v1.LeadServiceOrderResponse
+	294, // 634: plan.v1.LeadService.Pin:output_type -> plan.v1.LeadServicePinResponse
+	304, // 635: plan.v1.LeadService.Choose:output_type -> plan.v1.LeadServiceChooseResponse
+	394, // 636: plan.v1.LeadService.AccountMode:output_type -> plan.v1.LeadServiceAccountModeResponse
+	396, // 637: plan.v1.LeadService.Unlimited:output_type -> plan.v1.LeadServiceUnlimitedResponse
+	284, // 638: plan.v1.LeadService.GetCircle:output_type -> plan.v1.LeadServiceGetCircleResponse
+	288, // 639: plan.v1.LeadService.SetCircle:output_type -> plan.v1.LeadServiceSetCircleResponse
+	286, // 640: plan.v1.LeadService.Instructions:output_type -> plan.v1.LeadServiceInstructionsResponse
+	311, // 641: plan.v1.BlockService.Put:output_type -> plan.v1.BlockServicePutResponse
+	313, // 642: plan.v1.BlockService.List:output_type -> plan.v1.BlockServiceListResponse
+	315, // 643: plan.v1.BlockService.Delete:output_type -> plan.v1.BlockServiceDeleteResponse
+	319, // 644: plan.v1.MarkService.Put:output_type -> plan.v1.MarkServicePutResponse
+	321, // 645: plan.v1.MarkService.List:output_type -> plan.v1.MarkServiceListResponse
+	323, // 646: plan.v1.TaskService.Spawn:output_type -> plan.v1.TaskServiceSpawnResponse
+	325, // 647: plan.v1.TaskService.List:output_type -> plan.v1.TaskServiceListResponse
+	327, // 648: plan.v1.TaskService.Overlaps:output_type -> plan.v1.TaskServiceOverlapsResponse
+	331, // 649: plan.v1.TaskService.Get:output_type -> plan.v1.TaskServiceGetResponse
+	339, // 650: plan.v1.TaskService.Diff:output_type -> plan.v1.TaskServiceDiffResponse
+	341, // 651: plan.v1.TaskService.Stop:output_type -> plan.v1.TaskServiceStopResponse
+	345, // 652: plan.v1.TaskService.Pause:output_type -> plan.v1.TaskServicePauseResponse
+	347, // 653: plan.v1.TaskService.Resume:output_type -> plan.v1.TaskServiceResumeResponse
+	349, // 654: plan.v1.TaskService.Start:output_type -> plan.v1.TaskServiceStartResponse
+	351, // 655: plan.v1.TaskService.Watch:output_type -> plan.v1.TaskServiceWatchResponse
+	353, // 656: plan.v1.TaskService.Clean:output_type -> plan.v1.TaskServiceCleanResponse
+	356, // 657: plan.v1.TaskService.Depend:output_type -> plan.v1.TaskServiceDependResponse
+	358, // 658: plan.v1.TaskService.Group:output_type -> plan.v1.TaskServiceGroupResponse
+	360, // 659: plan.v1.TaskService.Delete:output_type -> plan.v1.TaskServiceDeleteResponse
+	362, // 660: plan.v1.TaskService.Done:output_type -> plan.v1.TaskServiceDoneResponse
+	364, // 661: plan.v1.TaskService.Cancel:output_type -> plan.v1.TaskServiceCancelResponse
+	366, // 662: plan.v1.TaskService.Continue:output_type -> plan.v1.TaskServiceContinueResponse
+	343, // 663: plan.v1.TaskService.Send:output_type -> plan.v1.TaskServiceSendResponse
+	368, // 664: plan.v1.TaskService.Update:output_type -> plan.v1.TaskServiceUpdateResponse
+	370, // 665: plan.v1.TaskService.Describe:output_type -> plan.v1.TaskServiceDescribeResponse
+	372, // 666: plan.v1.TaskService.Open:output_type -> plan.v1.TaskServiceOpenResponse
+	374, // 667: plan.v1.TaskService.Move:output_type -> plan.v1.TaskServiceMoveResponse
+	376, // 668: plan.v1.TaskService.Rank:output_type -> plan.v1.TaskServiceRankResponse
+	378, // 669: plan.v1.TaskService.Comment:output_type -> plan.v1.TaskServiceCommentResponse
+	380, // 670: plan.v1.TaskService.TurnComments:output_type -> plan.v1.TaskServiceTurnCommentsResponse
+	382, // 671: plan.v1.TaskService.UpdateModels:output_type -> plan.v1.TaskServiceUpdateModelsResponse
+	384, // 672: plan.v1.ServeService.Run:output_type -> plan.v1.ServeServiceRunResponse
+	386, // 673: plan.v1.ServeService.List:output_type -> plan.v1.ServeServiceListResponse
+	388, // 674: plan.v1.ServeService.Stop:output_type -> plan.v1.ServeServiceStopResponse
+	390, // 675: plan.v1.ServeService.Logs:output_type -> plan.v1.ServeServiceLogsResponse
+	392, // 676: plan.v1.PlanService.Sync:output_type -> plan.v1.PlanServiceSyncResponse
+	556, // [556:677] is the sub-list for method output_type
+	435, // [435:556] is the sub-list for method input_type
+	435, // [435:435] is the sub-list for extension type_name
+	435, // [435:435] is the sub-list for extension extendee
+	0,   // [0:435] is the sub-list for field type_name
 }
 
 func init() { file_plan_v1_plan_proto_init() }

@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 	"github.com/alecthomas/chroma/v2"
@@ -75,7 +76,7 @@ func (h *Harness) Diff(ctx context.Context, procedure string, req *planv1.TaskSe
 	}
 
 	// Single file diff requested.
-	targetPath := diffPath(req.GetFile(), dir)
+	targetPath := diffPath(rawPath(req.GetFile()), dir)
 	fileDiff, err := diffSingleFile(ctx, targetPath, globs, req.GetOffset(), req.GetLimit(), gitDiffLines(dir, targetPath, base, head))
 	if err != nil {
 		return nil, err
@@ -117,7 +118,7 @@ func diffUncommitted(ctx context.Context, wt, projectDir string, globs []string,
 			}
 			gen, lock := isGenerated(name, globs), isLockFile(name)
 			files = append(files, &planv1.TaskDiffFile{
-				Path:      name,
+				Path:      pathName(name),
 				Added:     lines,
 				Binary:    binary,
 				Generated: gen,
@@ -131,7 +132,7 @@ func diffUncommitted(ctx context.Context, wt, projectDir string, globs []string,
 	}
 
 	// The command line makes a file absolute from the caller's folder: the worktree's, or the project's.
-	name := diffPath(req.GetFile(), wt, projectDir)
+	name := diffPath(rawPath(req.GetFile()), wt, projectDir)
 	untracked, err := untrackedFiles(ctx, wt, name)
 	if err != nil {
 		return nil, err
@@ -513,8 +514,8 @@ func diffFiles(ctx context.Context, dir string, globs []string, revs ...string) 
 		folded := gen || lock || st.binary
 
 		files = append(files, &planv1.TaskDiffFile{
-			Path:      destPath,
-			OldPath:   oldPath,
+			Path:      pathName(destPath),
+			OldPath:   pathName(oldPath),
 			Added:     st.added,
 			Deleted:   st.deleted,
 			Binary:    st.binary,
@@ -555,7 +556,7 @@ func diffSingleFile(ctx context.Context, filePath string, globs []string, offset
 	gen := isGenerated(filePath, globs)
 	lock := isLockFile(filePath)
 	d := &planv1.TaskFileDiff{
-		Path:       filePath,
+		Path:       pathName(filePath),
 		Generated:  gen,
 		Lock:       lock,
 		Binary:     r.binary,
@@ -634,6 +635,7 @@ func newDiffChunk(filePath string, from, to int) *diffChunk {
 }
 
 func (c *diffChunk) line(line string) {
+	line = validUTF8(line)
 	in := c.n >= c.from && c.n < c.to
 	c.n++
 	if in {
@@ -701,6 +703,76 @@ func (c *diffChunk) line(line string) {
 	l.Tokens = highlightLine(c.lexer, text)
 	c.cur.Lines = append(c.cur.Lines, l)
 }
+
+// validUTF8 is s with each byte sequence that is not UTF-8 replaced by U+FFFD. Git prints a file's lines and names as
+// they are, in Latin-1 or any other encoding, and protobuf refuses such a string: the answer could not be sent at all
+// (W1631). A valid s is given back as is.
+func validUTF8(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	return strings.ToValidUTF8(s, string(utf8.RuneError))
+}
+
+// pathEscape opens an escape in a file's name as Djinn hands it out (pathName).
+const pathEscape = string(utf8.RuneError)
+
+// pathName is a file's name as git gives it, its bytes as they are, made a string protobuf takes: a name that is not
+// UTF-8 is not lost but escaped, so that the window, which knows the file by this name only, asks for the very file
+// (rawPath). Each byte that breaks UTF-8 becomes U+FFFD and its two hexadecimal digits, and a U+FFFD the name holds
+// itself becomes two: no two names share an escaped form, and a name in UTF-8 without U+FFFD, nearly any, is its own.
+func pathName(raw string) string {
+	if utf8.ValidString(raw) && !strings.Contains(raw, pathEscape) {
+		return raw
+	}
+	var b strings.Builder
+	for i := 0; i < len(raw); {
+		r, size := utf8.DecodeRuneInString(raw[i:])
+		switch {
+		case r == utf8.RuneError && size == 1:
+			fmt.Fprintf(&b, "%s%02X", pathEscape, raw[i])
+		case r == utf8.RuneError:
+			b.WriteString(pathEscape + pathEscape)
+		default:
+			b.WriteString(raw[i : i+size])
+		}
+		i += size
+	}
+	return b.String()
+}
+
+// rawPath is the name git knows for a file named by pathName. A name with no escape well formed is taken as it is.
+func rawPath(name string) string {
+	if !strings.Contains(name, pathEscape) {
+		return name
+	}
+	var b strings.Builder
+	for i := 0; i < len(name); {
+		rest := name[i:]
+		if !strings.HasPrefix(rest, pathEscape) {
+			b.WriteByte(name[i])
+			i++
+			continue
+		}
+		rest = rest[len(pathEscape):]
+		if strings.HasPrefix(rest, pathEscape) {
+			b.WriteString(pathEscape)
+			i += 2 * len(pathEscape)
+			continue
+		}
+		if len(rest) >= 2 && upperHex(rest[0]) && upperHex(rest[1]) {
+			v, _ := strconv.ParseUint(rest[:2], 16, 8)
+			b.WriteByte(byte(v))
+			i += len(pathEscape) + 2
+			continue
+		}
+		b.WriteString(pathEscape)
+		i += len(pathEscape)
+	}
+	return b.String()
+}
+
+func upperHex(c byte) bool { return '0' <= c && c <= '9' || 'A' <= c && c <= 'F' }
 
 // end closes the hunk being filled.
 func (c *diffChunk) end() {

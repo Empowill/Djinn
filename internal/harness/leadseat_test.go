@@ -492,3 +492,74 @@ func TestLeadSeat(t *testing.T) {
 		}
 	})
 }
+
+// TestLeadSignedOut: a batch whose session fails to sign in, the agent confirming the sign-in signed out, goes on at
+// once on the next sign-in in the order, and the sign-in is set aside for the workers too; pinned there, the lead
+// starts no session, and says why. With no other sign-in free, its events wait for the first a limit holds to free
+// (PR #56), not for the next event.
+func TestLeadSignedOut(t *testing.T) {
+	t.Parallel()
+	failsOnce := func(n int) ([]Event, error) {
+		if n == 0 {
+			return []Event{{Kind: planv1.TaskEventKind_TASK_EVENT_KIND_TEXT, Text: "Failed to authenticate", SignedOut: true}},
+				errors.New("Failed to authenticate: OAuth session expired and could not be refreshed")
+		}
+		return leadTurn("djinn brief", "Took the batch over"), nil
+	}
+	t.Run("moves on, pinned says why", func(t *testing.T) {
+		t.Parallel()
+		var work *planv1.Account
+		h := &Harness{authCheck: func(_ context.Context, _ planv1.Provider, a *planv1.Account) (bool, bool) {
+			return a.GetConfigDirectory() != work.GetConfigDirectory(), true
+		}}
+		s := driveSeats(t, failsOnce, nil, nil, followOrder(h))
+		work = s.addAccount(t, "work", planv1.Provider_PROVIDER_CLAUDE)
+		s.writeOrder(t, "work", "")
+		s.move(t, planv1.Provider_PROVIDER_CLAUDE, "claude-opus-5-5", "")
+
+		s.notify(t, planv1.LeadEventKind_LEAD_EVENT_KIND_ENDED, "W2", "W2 ended")
+		if got := configDir(s.started(t, 0)); got != work.GetConfigDirectory() {
+			t.Errorf("first batch on %q, want work's", got)
+		}
+		if got := configDir(s.started(t, 1)); got != "" {
+			t.Errorf("after work signed out, on %q: want claude's own sign-in", got)
+		}
+		waitFor(t, "the batch done", func() bool { return len(s.waiting(t)) == 0 })
+		if o := h.accountOptions(planv1.Provider_PROVIDER_CLAUDE); o[0].Name != "work" || o[0].SignedOut.IsZero() {
+			t.Errorf("work not set aside for the workers: %+v", o)
+		}
+
+		s.move(t, planv1.Provider_PROVIDER_CLAUDE, "", "work")
+		s.notify(t, planv1.LeadEventKind_LEAD_EVENT_KIND_ENDED, "W3", "W3 ended")
+		waitFor(t, "the lead says why", func() bool { return strings.Contains(s.drive.Failure(), "signed out") })
+		if n := len(s.agent.all()); n != 2 {
+			t.Errorf("%d sessions, want 2: none on work, pinned and signed out", n)
+		}
+	})
+	t.Run("waits for the first reset", func(t *testing.T) {
+		t.Parallel()
+		start := time.Date(2026, 12, 4, 19, 0, 0, 0, time.UTC)
+		reset := start.Add(300 * time.Millisecond) // When the limit on claude's own sign-in resets.
+		clock := &fakeClock{at: start}
+		var work *planv1.Account
+		h := &Harness{clock: clock.now, authCheck: func(_ context.Context, _ planv1.Provider, a *planv1.Account) (bool, bool) {
+			return a.GetConfigDirectory() != work.GetConfigDirectory(), true
+		}}
+		s := driveSeats(t, failsOnce, nil, nil, followOrder(h), func(d *LeadDriver) { d.Now = clock.now })
+		work = s.addAccount(t, "work", planv1.Provider_PROVIDER_CLAUDE)
+		s.writeOrder(t, "work", "")
+		s.move(t, planv1.Provider_PROVIDER_CLAUDE, "claude-opus-5-5", "")
+		h.holdAccount(planv1.Provider_PROVIDER_CLAUDE, "", reset, "the session limit")
+
+		s.notify(t, planv1.LeadEventKind_LEAD_EVENT_KIND_ENDED, "W2", "W2 ended")
+		if got := configDir(s.started(t, 0)); got != work.GetConfigDirectory() {
+			t.Errorf("first batch on %q, want work's", got)
+		}
+		waitFor(t, "the lead says why", func() bool { return strings.Contains(s.drive.Failure(), "signed out") })
+		clock.set(reset)
+		if got := configDir(s.started(t, 1)); got != "" {
+			t.Errorf("after the reset, on %q: want claude's own sign-in", got)
+		}
+		waitFor(t, "the batch done", func() bool { return len(s.waiting(t)) == 0 })
+	})
+}
