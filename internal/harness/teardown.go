@@ -113,8 +113,8 @@ func forgetTeardown(path string) {
 // fails is no error. A worktree git keeps (changes not committed, without force) queues nothing: it goes later, by
 // another door, and the error says why it stays.
 // It returns the path the task keeps as its worktree: none once its teardown is recorded, or when there is none to run;
-// path when the record could not be written (a disk full), so that the next djinn up finds the worktree gone and
-// queues its teardown then (recoverTeardowns); path with the error.
+// path when the record could not be written (a disk full) or the settings do not read, so that the next djinn up finds
+// the worktree gone and queues its teardown then (recoverTeardowns); path with the error.
 func (h *Harness) leaveWorktree(
 	ctx context.Context, project *planv1.Project, t *planv1.Task, path string, force bool, reason string,
 ) (string, error) {
@@ -159,17 +159,15 @@ func configRef(home string, project *planv1.Project) string {
 
 // queueTeardown records the teardown of the worktree path of task t, gone or kept, and starts the project's queue:
 // when the project declares one, and its teardown is not queued, nor has run, already. The error says the record could
-// not be written: the teardown is not queued.
+// not be written, or the settings could not be read and the others name no teardown: the teardown is not queued.
 func (h *Harness) queueTeardown(project *planv1.Project, t *planv1.Task, path, reason string) error {
 	if h.home == "" || path == "" || project.GetId() == "" {
 		return nil
 	}
 	settings, err := plan.LoadSettings(h.home, project)
 	if settings.Teardown == "" {
-		if err != nil {
-			logx.L().Warn("teardown not queued: the settings do not read", "task", t.GetCode(), "err", err)
-		}
-		return nil
+		// A file that does not read may name a teardown: the error keeps the path, for the next djinn up.
+		return err
 	}
 	rec := teardownRecord{
 		Queued: time.Now(), Project: project.GetId(), ProjectDir: project.GetDirectory(), Task: t.GetId(),
