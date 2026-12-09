@@ -346,14 +346,14 @@ func (t *table) backfill(ctx context.Context, tx *sql.Tx, mt protoreflect.Messag
 	return nil
 }
 
-// put inserts or replaces m, its columns taken from its fields; its strings that are not UTF-8 repaired (marshal).
+// put inserts or replaces m, its columns taken from its fields.
 func (t *table) put(ctx context.Context, tx *sql.Tx, m proto.Message) error {
 	r := m.ProtoReflect()
 	id := r.Get(t.id).String()
 	if id == "" {
 		return fmt.Errorf("%s without an id", t.md.Name())
 	}
-	payload, err := marshal(m)
+	payload, err := proto.MarshalOptions{Deterministic: true}.Marshal(m)
 	if err != nil {
 		return err
 	}

@@ -604,13 +604,12 @@ func (tx *Tx) table(md protoreflect.MessageDescriptor) (*table, error) { return 
 
 func (tx *Tx) usable(name string) error { return tx.s.usable(name) }
 
-// Journal writes the command received: who sent it, the full name of its method, and the request as is; its strings
-// that are not UTF-8 repaired (marshal).
+// Journal writes the command received: who sent it, the full name of its method, and the request as is.
 func (tx *Tx) Journal(actor, method string, req proto.Message) error {
 	if err := tx.s.usable(partJournal); err != nil {
 		return err
 	}
-	b, err := marshal(req)
+	b, err := proto.MarshalOptions{Deterministic: true}.Marshal(req)
 	if err != nil {
 		return err
 	}
@@ -632,7 +631,7 @@ func (tx *Tx) Journal(actor, method string, req proto.Message) error {
 func (tx *Tx) JournalID() string { return tx.journal }
 
 // Put inserts or replaces an entity. It returns an error wrapping ErrDuplicate when another entity has the same
-// values in a unique group. A string of m that is not UTF-8 is repaired in m (marshal), and stored.
+// values in a unique group.
 func (tx *Tx) Put(m proto.Message) error {
 	if tx.journal == "" {
 		return errors.New("store: journal the command before changing an entity")

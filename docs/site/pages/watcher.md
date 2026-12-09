@@ -35,8 +35,7 @@ that repeats the last line seen wakes no one either. A command that prints the s
 Djinn nothing until the status changes.
 
 A paragraph whose bytes are not all valid text, such as a line cut in the middle of an accented letter, still arrives:
-each broken character shows as a replacement mark, the rest as printed. Djinn repairs any text it keeps this way,
-whatever program wrote it.
+each broken character shows as a replacement mark, the rest as printed.
 
 **How a watcher ends:**
 
