@@ -174,7 +174,8 @@ func formatCommentInstruction(c *planv1.TaskComment) string {
 	return b.String()
 }
 
-// fileExcerpt extracts lines from file at commit in dir.
+// fileExcerpt extracts lines from file at commit in dir, made UTF-8: a file in Latin-1 or any other encoding gives
+// bytes the store refuses in a comment (PR #67).
 func fileExcerpt(ctx context.Context, dir, commit, file string, startLine, endLine int) string {
 	out, err := gitRaw(ctx, dir, "show", fmt.Sprintf("%s:%s", commit, file))
 	if err != nil || out == "" {
@@ -187,7 +188,7 @@ func fileExcerpt(ctx context.Context, dir, commit, file string, startLine, endLi
 	if endLine > len(lines) {
 		endLine = len(lines)
 	}
-	return strings.Join(lines[startLine-1:endLine], "\n")
+	return validUTF8(strings.Join(lines[startLine-1:endLine], "\n"))
 }
 
 // TurnComments turns the comments of an ended task that went to no worker and are not resolved into work: it

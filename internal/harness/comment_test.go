@@ -701,3 +701,30 @@ func TestCommentFile(t *testing.T) {
 		t.Errorf("commentFile(%q) = %q, want the whole path", outside, got)
 	}
 }
+
+// TestFileExcerpt reads a range of a file at a commit, made UTF-8: a Latin-1 file's lines would be refused by the store.
+func TestFileExcerpt(t *testing.T) {
+	testx.Portable(t)
+	t.Parallel()
+	repo := gitRepoWith(t, map[string]string{"notes.txt": "one\ncaf\xe9 cr\xe8me\nthree\n"})
+	for _, c := range []struct {
+		name       string
+		start, end int
+		want       string
+	}{
+		{"utf8 line", 1, 1, "one"},
+		{"latin1 line", 2, 3, "caf� cr�me\nthree"},
+		{"out of the file", 9, 9, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			got := fileExcerpt(t.Context(), repo, "HEAD", "notes.txt", c.start, c.end)
+			if got != c.want {
+				t.Errorf("fileExcerpt = %q, want %q", got, c.want)
+			}
+			if !utf8.ValidString(got) {
+				t.Errorf("fileExcerpt = %q, not UTF-8", got)
+			}
+		})
+	}
+}
