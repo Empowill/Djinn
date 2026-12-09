@@ -79,6 +79,12 @@ func TestGitHub(t *testing.T) {
 		// PR #66, Greptile: the mark went between the first two quotes of a block string.
 		{"graphql block string", []string{"api", "graphql", "-f", `query=mutation{addComment(input:{subjectId:"P1",body:"""Done "x".` + "\n" + `"""}){clientMutationId}}`},
 			"", []string{"api", "graphql", "-f", `query=mutation{addComment(input:{subjectId:"P1",body:"""Done "x".` + mark + `"""}){clientMutationId}}`}, ""},
+		// PR #66, Greptile (cycle 2): a mark at column zero kept the block's shared indentation in the body.
+		{"graphql block string indented", []string{"api", "graphql", "-f", "query=mutation{addComment(input:{subjectId:\"P1\",body:\"\"\"\n    Done.\n\n        code\n    \"\"\"}){clientMutationId}}"},
+			"", []string{"api", "graphql", "-f", "query=mutation{addComment(input:{subjectId:\"P1\",body:\"\"\"\n    Done.\n\n        code\n\n    " + ReplyMark + "\"\"\"}){clientMutationId}}"}, ""},
+		// PR #66, Greptile (cycle 2): a parenthesis or a quote in a comment left the posting field unread, unmarked.
+		{"graphql comment", []string{"api", "graphql", "-f", "query=mutation{addComment(input:{subjectId:\"P1\", # body:\"no\" (first thread\nbody:\"Done.\"}){clientMutationId}}"},
+			"", []string{"api", "graphql", "-f", "query=mutation{addComment(input:{subjectId:\"P1\", # body:\"no\" (first thread\nbody:\"Done.\\n\\n" + ReplyMark + "\"}){clientMutationId}}"}, ""},
 		// PR #66, Greptile: an edit beside a posting field in the same mutation may be the developer's comment.
 		{"graphql edit beside", []string{"api", "graphql", "-f", `query=mutation{a:updateIssueComment(input:{id:"C1",body:"Typo addComment(x)."}){clientMutationId} b:addComment(input:{subjectId:"P1",body:"Done."}){clientMutationId}}`},
 			"", []string{"api", "graphql", "-f", `query=mutation{a:updateIssueComment(input:{id:"C1",body:"Typo addComment(x)."}){clientMutationId} b:addComment(input:{subjectId:"P1",body:"Done.\n\n` + ReplyMark + `"}){clientMutationId}}`}, ""},
