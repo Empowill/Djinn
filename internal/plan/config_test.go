@@ -31,24 +31,21 @@ func gitIn(t *testing.T, dir string, args ...string) string {
 }
 
 // commitAs commits everything in the repository of dir, and points each of refs at that commit: a remote ref, as a
-// fetch would.
-func commitAs(t *testing.T, dir string, refs ...string) string {
+// fetch would. Each git costs up to 0.8 s on a loaded Windows runner (W1672): no rev-parse, update-ref reads HEAD.
+func commitAs(t *testing.T, dir string, refs ...string) {
 	t.Helper()
 	gitIn(t, dir, "add", "-A")
 	gitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "config")
-	sha := gitIn(t, dir, "rev-parse", "HEAD")
 	for _, ref := range refs {
-		gitIn(t, dir, "update-ref", ref, sha)
+		gitIn(t, dir, "update-ref", ref, "HEAD")
 	}
-	return sha
 }
 
 // configProject is a project in Git, its folder in a repository with an origin, its main fetched holding files; the
 // folder holds them too, as the commit leaves them.
 func configProject(t *testing.T, files map[string]string) *planv1.Project {
 	t.Helper()
-	dir := gitRepo(t, "repo", "https://example.com/repo.git")
-	gitIn(t, dir, "symbolic-ref", "HEAD", "refs/heads/main")
+	dir := gitRepoOn(t, "repo", "https://example.com/repo.git", "main")
 	for name, content := range files {
 		writeFileAt(t, filepath.Join(dir, filepath.FromSlash(name)), content)
 	}
@@ -311,7 +308,7 @@ func TestProjectConfigConfigBranch(t *testing.T) {
 		".agents/skills/older/SKILL.md": "---\nname: older\ndescription: Older.\n---\n",
 	})
 	dir := p.GetDirectory()
-	gitIn(t, dir, "checkout", "-q", "-b", "djinn/gates")
+	// The branch is committed on main, which goes back after: one git less than a checkout there and back (W1672).
 	writeFileAt(t, filepath.Join(dir, ProjectConfigFiles[1]), teamYAML("setup: \"echo gates\"\nmain_branch: \"elsewhere\"\n"))
 	writeFileAt(t, filepath.Join(dir, PermissionsFile), "commands: \"rm\"\n")
 	writeFileAt(t, filepath.Join(dir, ".agents", "skills", "tried", SkillFile), "---\nname: tried\ndescription: Tried.\n---\n")
@@ -319,7 +316,7 @@ func TestProjectConfigConfigBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	commitAs(t, dir, "refs/remotes/origin/djinn/gates")
-	gitIn(t, dir, "checkout", "-q", "main")
+	gitIn(t, dir, "reset", "-q", "--hard", "origin/main")
 	if err := SaveDeveloperConfigBranch(home, p.GetId(), "djinn/gates"); err != nil {
 		t.Fatal(err)
 	}

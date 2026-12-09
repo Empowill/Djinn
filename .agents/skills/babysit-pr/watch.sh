@@ -13,9 +13,11 @@
 #     ([P1]), other HTML tags and bold marks go, so a thread of Greptile is cited by its title. Only the first 1000
 #     characters of a line are read, up to the first line with text: the patterns take a time square in a line's
 #     length, and a comment of 64k without a closing --> held jq 49 s (PR #69). Its first look says only the latest
-#     one there. A comment whose body
-#     holds the mark <!-- djinn:reply --> is Djinn's own answer, posted under the developer's login too: never said
-#     (PR #43, 20/11/2026: W199's answer in a thread woke the lead as a new comment by nyhu, and W200 ran for nothing);
+#     one there. A comment whose last non-empty line is Djinn's signature, 🧞 Posted by a Djinn minion, alone on it,
+#     is Djinn's own answer, posted under the developer's login too: never said (PR #43, 20/11/2026: W199's answer in
+#     a thread woke the lead as a new comment by nyhu, and W200 ran for nothing). The hidden mark <!-- djinn:reply -->
+#     it replaced (Q892) still counts, for the comments posted before; a comment that quotes the signature or names it
+#     in a sentence is said;
 #   - a review decision that turns to CHANGES_REQUESTED;
 #   - the pull request no longer mergeable (CONFLICTING; UNKNOWN is GitHub still computing, and says nothing);
 #   - MERGED, then it exits; CLOSED, without a merge, then it exits.
@@ -51,7 +53,8 @@ query='query($owner: String!, $repo: String!, $pr: Int!) {
 	}
 }'
 notes_jq='def who: .author.login // "ghost";
-	def ours: (.body // "") | contains("<!-- djinn:reply -->");
+	def ours: (.body // "") | [splits("\n")] | map(select(test("\\S"))) | (last // "")
+		| test("^\\s*(🧞 Posted by a Djinn minion|<!-- djinn:reply -->)\\s*$");
 	def text: gsub("<!--.*?-->"; "")
 		| gsub("<img[^>]*?\\balt=\"(?<alt>[^\"]*)\"[^>]*>"; "[\(.alt)]")
 		| gsub("</?(a|b|i|em|strong|p|br|h[1-6]|img|details|summary|sub|sup|span|div)\\b[^>]*>"; "")

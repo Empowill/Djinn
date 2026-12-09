@@ -7,8 +7,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"connectrpc.com/connect"
 
 	planv1 "github.com/empowill/djinn/gen/go/plan/v1"
+	"github.com/empowill/djinn/internal/plan"
 	"github.com/empowill/djinn/internal/testx"
 )
 
@@ -346,4 +350,155 @@ func TestPull(t *testing.T) {
 			t.Errorf("the developer's checkout at %s, want following %s at %s", got, branch, want)
 		}
 	})
+}
+
+// TestFollowMain (W1635, tilasm L152): a fetch of main brings the local main up to the remote's, a fast-forward only,
+// the developer's clean checkout of it following; a checkout with changes not committed, a local commit the remote
+// lacks, or a wish that lands its work in main leaves it as it is.
+func TestFollowMain(t *testing.T) {
+	testx.Portable(t)
+	t.Parallel()
+
+	// follow sets up a wish on its own branch, main pushed to a remote that a teammate then moves on, and the
+	// developer's checkout of main in its own worktree when checkout; prepare changes what it needs before the fetch.
+	// It fetches main and returns the integration, main's name, where it was, and the teammate's commit.
+	follow := func(t *testing.T, checkout bool, prepare func(in *integration, main, dir string)) (in *integration, main, dir, old, theirs string) {
+		t.Helper()
+		in = integrating(t, WithTick(time.Hour))
+		bare := in.remote(t)
+		ctx := t.Context()
+		var err error
+		if main, _, err = plan.DefaultReference(ctx, in.repo); err != nil {
+			t.Fatal(err)
+		}
+		if strings.EqualFold(main, in.branch) {
+			t.Fatalf("the wish integrates into %s: want a branch of its own", main)
+		}
+		old = in.git(t, in.repo, "rev-parse", "refs/heads/"+main)
+		in.git(t, in.repo, "branch", "--quiet", "--set-upstream-to=origin/"+main, main)
+		if checkout {
+			dir = filepath.Join(t.TempDir(), "main")
+			in.git(t, in.repo, "worktree", "add", "--quiet", dir, main)
+		}
+		theirs = in.pushMainFromOther(t, bare, main)
+		if prepare != nil {
+			prepare(in, main, dir)
+		}
+		project := in.project(t)
+		if err := in.h.fetchMain(ctx, "", project.GetDirectory(), "refs/remotes/origin/"+main); err != nil {
+			t.Fatalf("fetchMain: %v", err)
+		}
+		if got := commitOf(ctx, in.repo, "refs/remotes/origin/"+main); got != theirs {
+			t.Fatalf("origin/%s at %s, want the teammate's %s", main, got, theirs)
+		}
+		return in, main, dir, old, theirs
+	}
+
+	t.Run("clean checkout behind", func(t *testing.T) {
+		t.Parallel()
+		in, main, dir, _, theirs := follow(t, true, nil)
+		if got := in.git(t, in.repo, "rev-parse", "refs/heads/"+main); got != theirs {
+			t.Errorf("%s at %s, want brought up to origin's %s", main, got, theirs)
+		}
+		if got := in.git(t, dir, "status", "--porcelain"); got != "" {
+			t.Errorf("the checkout of %s reads %q, want following, clean", main, got)
+		}
+		if got := in.git(t, dir, "show", "HEAD:NEWS"); got != "theirs" {
+			t.Errorf("NEWS reads %q in the checkout's HEAD, want origin's", got)
+		}
+	})
+
+	t.Run("changes not committed", func(t *testing.T) {
+		t.Parallel()
+		in, main, dir, old, _ := follow(t, true, func(in *integration, _, dir string) {
+			writeFile(t, dir, "app/gen/index.txt", "mine\n")
+		})
+		if got := in.git(t, in.repo, "rev-parse", "refs/heads/"+main); got != old {
+			t.Errorf("%s at %s, want left at %s under a checkout with changes", main, got, old)
+		}
+		if got := in.git(t, dir, "status", "--porcelain", "--untracked-files=no"); got != "M app/gen/index.txt" {
+			t.Errorf("the checkout of %s reads %q, want the change kept", main, got)
+		}
+	})
+
+	t.Run("local commit", func(t *testing.T) {
+		t.Parallel()
+		var mine string
+		in, main, _, _, _ := follow(t, true, func(in *integration, _, dir string) {
+			writeFile(t, dir, "app/src/mine.txt", "mine\n")
+			commitAll(t, dir, "Mine")
+			mine = in.git(t, dir, "rev-parse", "HEAD")
+		})
+		if got := in.git(t, in.repo, "rev-parse", "refs/heads/"+main); got != mine {
+			t.Errorf("%s at %s, want left at its own commit %s, diverged from origin's", main, got, mine)
+		}
+	})
+
+	t.Run("main not checked out", func(t *testing.T) {
+		t.Parallel()
+		in, main, _, _, theirs := follow(t, false, nil)
+		if got := in.git(t, in.repo, "rev-parse", "refs/heads/"+main); got != theirs {
+			t.Errorf("%s at %s, want brought up to origin's %s", main, got, theirs)
+		}
+		if got := plan.CheckedOutBranch(t.Context(), in.repo); got != in.branch {
+			t.Errorf("the developer's checkout is on %s, want left on %s", got, in.branch)
+		}
+	})
+
+	// A main with no upstream is the developer's own: origin, pushTarget's fallback, is no remote of it (PR #68).
+	t.Run("no upstream", func(t *testing.T) {
+		t.Parallel()
+		in, main, _, old, _ := follow(t, true, func(in *integration, main, _ string) {
+			in.git(t, in.repo, "branch", "--unset-upstream", main)
+		})
+		if got := in.git(t, in.repo, "rev-parse", "refs/heads/"+main); got != old {
+			t.Errorf("%s at %s, want left at %s without an upstream", main, got, old)
+		}
+	})
+
+	// A wish of a project in another folder of the same repository lands in main: the branch is the same (PR #68).
+	t.Run("a wish in another folder lands in main", func(t *testing.T) {
+		t.Parallel()
+		in, main, _, old, _ := follow(t, true, func(in *integration, main, _ string) {
+			web := filepath.Join(in.repo, "web")
+			writeFile(t, web, ".keep", "")
+			wishID, projectID := in.wish(t, web)
+			if _, err := in.wishes.SetIntegration(t.Context(), connect.NewRequest(&planv1.WishServiceSetIntegrationRequest{
+				WishId: wishID, ProjectId: projectID, Branch: main,
+			})); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if got := in.git(t, in.repo, "rev-parse", "refs/heads/"+main); got != old {
+			t.Errorf("%s at %s, want left at %s for the other folder's wish", main, got, old)
+		}
+	})
+
+	// main is the branch a wish lands in: its integration catches main up before it merges (catchUp), never the fetch.
+	t.Run("a wish lands in main", func(t *testing.T) {
+		t.Parallel()
+		in, main, _, old, _ := follow(t, true, func(in *integration, main, _ string) {
+			if _, err := in.wishes.SetIntegration(t.Context(), connect.NewRequest(&planv1.WishServiceSetIntegrationRequest{
+				WishId: in.wishID, ProjectId: in.projectID, Branch: main,
+			})); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if got := in.git(t, in.repo, "rev-parse", "refs/heads/"+main); got != old {
+			t.Errorf("%s at %s, want left at %s for the wish's integration", main, got, old)
+		}
+	})
+}
+
+// pushMainFromOther commits NEWS on top of bare's main, a teammate's push, directly in bare, and returns the commit.
+func (in *integration) pushMainFromOther(t *testing.T, bare, main string) string {
+	t.Helper()
+	wt := t.TempDir()
+	in.git(t, bare, "read-tree", main)
+	writeFile(t, wt, "NEWS", "theirs\n")
+	in.git(t, bare, "--work-tree="+wt, "add", "NEWS")
+	tree := in.git(t, bare, "write-tree")
+	sha := in.git(t, bare, "-c", "user.name=Other", "-c", "user.email=other@example.com", "commit-tree", tree, "-p", main, "-m", "Theirs")
+	in.git(t, bare, "update-ref", "refs/heads/"+main, sha)
+	return sha
 }

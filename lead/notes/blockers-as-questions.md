@@ -8,7 +8,8 @@ type: feedback
 has goes into a djinn question in the wish concerned (`djinn question ask`), never only into terminal text; a fact or
 a decision for the next leads and workers goes into a block. Whatever is for them is a question, statements included:
 a task done, a finding, a status, "done as you asked" is a question too, often a yes/no acknowledgement with "OK,
-nothing to do" as an option; their answer tells you nothing is left. The terminal reply stays one short line at most,
+nothing to do" as an option; their answer tells you nothing is left. A question without options stays a yes/no; a
+`--move` without options gets Done and Not yet, a plan without an option going under Done. The terminal reply stays one short line at most,
 what you did and what you wait for: no recap, no summary, no question in it. A driven lead (T59) has no terminal: the
 same holds for its last text, which only the next leads read in the journal.
 

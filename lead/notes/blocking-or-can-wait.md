@@ -18,7 +18,8 @@ is only as true as that:
 | none of these | a review, a move outside Djinn that holds no task, a comfort choice | can wait, last |
 
 A question a waiting task needs is blocking anyway: a worker's `--wait` question ([[worker-blocking-questions]]), or
-a task's edit question. A `--move` without `--before` is a move that can wait.
+a task's edit question. A `--move` without `--before` is a move that can wait. A `--move` asked without options gets Done and Not yet as its
+options; any other question without options stays a yes/no.
 
 The answer releases what a question holds, a withdrawal too: the scheduler starts the work, and each worker reads the
 decision, or the withdrawal and its note, after its prompt. So withdraw with a note that says how the work goes on.
