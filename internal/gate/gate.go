@@ -1384,13 +1384,14 @@ func (g *Gates) Share(ctx context.Context, taskID, name string, pid int, unverif
 		lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		g.log.Add(lctx, alone)
 		cancel()
-		text := "shared, keeping its place: those that share it pass, one that waits to hold it alone stays behind"
+		// The task's events show in the window: the note is in the developer's language, as the refusals (PR #57).
+		key := "gate.share_noted"
 		if unverified {
 			// Over TCP the system does not tell the calling process: the one the call named is taken on its word (Q857 A).
 			logx.L().Warn("a gate shared on a pid not verified", "gate", full, "holder", who, "pid", pid)
-			text += "; the calling process (" + strconv.Itoa(pid) + ") is the one its call named, not verified"
+			key = "gate.share_noted_unverified"
 		}
-		g.note(own, text)
+		g.note(own, locales.T(g.lang, key, map[string]string{"pid": strconv.Itoa(pid)}))
 		g.pass(context.WithoutCancel(ctx))
 		if g.freed != nil {
 			g.freed()
