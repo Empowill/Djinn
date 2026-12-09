@@ -92,12 +92,15 @@ func TestBrakeThresholds(t *testing.T) {
 		{"a PSI full of 6", snap(50, 6), false, false},
 		{"no PSI", snap(50, -1), false, true},
 	} {
-		if short := b.short(tc.s) != ""; short != tc.short {
-			t.Errorf("%s: short = %v, want %v (%q)", tc.name, short, tc.short, b.short(tc.s))
-		}
-		if calm := b.calm(tc.s); calm != tc.calm {
-			t.Errorf("%s: calm = %v, want %v", tc.name, calm, tc.calm)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if short := b.short(tc.s) != ""; short != tc.short {
+				t.Errorf("short = %v, want %v (%q)", short, tc.short, b.short(tc.s))
+			}
+			if calm := b.calm(tc.s); calm != tc.calm {
+				t.Errorf("calm = %v, want %v", calm, tc.calm)
+			}
+		})
 	}
 	if got := b.short(snap(8, 0)); got != "8% of memory available (2.6 GiB)" {
 		t.Errorf("short says %q", got)
@@ -174,6 +177,14 @@ func (bt *brakeTest) press(availablePercent int, full float64) {
 	const total = 32 << 30
 	bt.snap.Store(&machine.Snapshot{MemoryTotal: total, MemoryAvailable: total / 100 * uint64(availablePercent),
 		Memory: &machine.Pressure{Some: full, Full: full}})
+}
+
+// pressSwap sets the machine's memory available, in percent of its 32 GiB, with a 16 GiB swap of which swapFreePercent
+// is left, and no PSI.
+func (bt *brakeTest) pressSwap(availablePercent int, swapFreePercent uint64) {
+	const total, swap = 32 << 30, 16 << 30
+	bt.snap.Store(&machine.Snapshot{MemoryTotal: total, MemoryAvailable: total / 100 * uint64(availablePercent),
+		SwapTotal: swap, SwapFree: swap / 100 * swapFreePercent, Memory: &machine.Pressure{}})
 }
 
 // hold sets what the task's worker holds, in MiB.
@@ -283,7 +294,7 @@ func TestBrakeFreezesWhatEscapesTheGates(t *testing.T) {
 	waitFor(t, "W2's interruption event", func() bool { return bt.hasEvent(t, w2.GetId(), interrupted) })
 	bt.hold(w2.GetId(), 200) // What grew went with its worker.
 	// It waits for calm, the memory still short: resumed now, it would grow into it again (W25).
-	held := "waiting: memory brake: interrupted, it resumes after 1 min of calm (15% of memory available or more)"
+	held := "waiting: memory brake: interrupted, it resumes after 1 min of calm (15% of memory available or more, 17% with the swap full)"
 	waitFor(t, "W2 held by the brake", func() bool { return bt.hasEvent(t, w2.GetId(), held) })
 
 	// Only the admitted one grows now: it freezes, the last admitted, once the readings had 10 s to show what W2's
@@ -546,6 +557,106 @@ func TestBrakeDefaultFive(t *testing.T) {
 	if b.calm(at(9)) || !b.calm(at(11)) {
 		t.Errorf("calm at 9 %%: %v, at 11 %%: %v; want only 11 %% calm", b.calm(at(9)), b.calm(at(11)))
 	}
+}
+
+// TestBrakeSwapFull replays the machine of 03/12/2026 (L131, Q756 B): 30.5 GiB, its 15 GiB swap full. At the default
+// 5 %, 7 % available freezes as soon as the swap is full, and so does 11 %, while 13 % does not; the swap free (half of
+// it, or a tenth), or no swap at all, 7 % freezes nothing, as before. Calm needs 17 % with the swap full, 10 % otherwise.
+// A threshold set above 12 % stays as it is.
+func TestBrakeSwapFull(t *testing.T) {
+	t.Parallel()
+	b := DefaultBrake(machine.DefaultBrakeMemory)
+	const total, swap = 30.5 * (1 << 30), 15 << 30
+	at := func(availablePercent float64, swapFree uint64) machine.Snapshot {
+		return machine.Snapshot{MemoryTotal: total, MemoryAvailable: uint64(total * availablePercent / 100),
+			SwapTotal: swap, SwapFree: swapFree}
+	}
+	const full = 176 << 10 // what below read of it at 06:00 that day
+	noSwap := at(7, 0)
+	noSwap.SwapTotal = 0
+	for _, tc := range []struct {
+		name        string
+		s           machine.Snapshot
+		short, calm bool
+	}{
+		{"7 %, the swap full", at(7, full), true, false},
+		{"11 %, the swap full", at(11, full), true, false},
+		{"11 %, 9 % of the swap free", at(11, swap/100*9), true, false},
+		{"13 %, the swap full", at(13, full), false, false},
+		{"16 %, the swap full", at(16, full), false, false},
+		{"18 %, the swap full", at(18, full), false, true},
+		{"7 %, half the swap free", at(7, swap/2), false, false},
+		{"7 %, 11 % of the swap free", at(7, swap/100*11), false, false},
+		{"7 %, no swap", noSwap, false, false},
+		{"11 %, half the swap free", at(11, swap/2), false, true},
+		{"4 %, half the swap free", at(4, swap/2), true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if short := b.short(tc.s) != ""; short != tc.short {
+				t.Errorf("short = %v, want %v (%q)", short, tc.short, b.short(tc.s))
+			}
+			if calm := b.calm(tc.s); calm != tc.calm {
+				t.Errorf("calm = %v, want %v", calm, tc.calm)
+			}
+		})
+	}
+	if got := b.short(at(7, full)); got != "7% of memory available (2.1 GiB), the swap full" {
+		t.Errorf("short says %q", got)
+	}
+	if got := b.short(at(4, swap/2)); got != "4% of memory available (1.2 GiB)" {
+		t.Errorf("short says %q with the swap free", got)
+	}
+	high := DefaultBrake(20)
+	if high.short(at(19, full)) != "19% of memory available (5.8 GiB)" || high.short(at(21, full)) != "" ||
+		high.calm(at(24, full)) || !high.calm(at(26, full)) {
+		t.Errorf("a brake at 20 %% moved with the swap full: short at 19 %% %q, at 21 %% %q; calm at 24 %% %v, at 26 %% %v",
+			high.short(at(19, full)), high.short(at(21, full)), high.calm(at(24, full)), high.calm(at(26, full)))
+	}
+}
+
+// TestBrakeSwapFullFreezesEarlier: at the default 5 %, a worker that grows outside the gates runs on at 7 % available
+// while the swap has room, and freezes at 7 % once the swap is full (03/12/2026, L131), its lead told why; the swap
+// still full, 15 % available is not calm yet, and 20 % thaws it after a minute.
+func TestBrakeSwapFullFreezesEarlier(t *testing.T) {
+	testx.Portable(t)
+	t.Parallel()
+	bt := upBrake(t)
+	bt.h.SetBrake(machine.DefaultBrakeMemory)
+	wishID, _ := bt.wish(t, nativeFolder(t))
+	w := bt.mustSpawn(t, wishID, "Jest", "wait", nil)
+	bt.until(t, w.GetId(), isStatus(planv1.TaskStatus_TASK_STATUS_RUNNING))
+	bt.hold(w.GetId(), 500)
+	bt.step(t, time.Second)
+
+	bt.hold(w.GetId(), 9000)
+	bt.pressSwap(7, 50)
+	for range 3 {
+		bt.step(t, time.Second)
+	}
+	if st := bt.get(t, w.GetId()).GetStatus(); st != planv1.TaskStatus_TASK_STATUS_RUNNING {
+		t.Fatalf("7 %% available, half the swap free: %v, want RUNNING", st)
+	}
+	bt.pressSwap(7, 0)
+	bt.step(t, time.Second)
+	bt.step(t, time.Second)
+	bt.until(t, w.GetId(), isStatus(planv1.TaskStatus_TASK_STATUS_PAUSED))
+	bt.toldLines(t, w.GetCode()+" frozen by the memory brake: 7% of memory available (2.2 GiB), the swap full")
+
+	bt.pressSwap(15, 0)
+	for range 2 {
+		bt.step(t, time.Minute)
+	}
+	if bt.frozen() != 1 {
+		t.Fatalf("15 %% available, the swap full: %d frozen, want 1 (calm from 17 %%)", bt.frozen())
+	}
+	bt.pressSwap(20, 0)
+	bt.step(t, time.Second)
+	bt.step(t, time.Minute)
+	bt.until(t, w.GetId(), isStatus(planv1.TaskStatus_TASK_STATUS_RUNNING))
+	bt.toldLines(t, w.GetCode()+" thawed: the memory is calm again (20% available)")
+	bt.release(t, w.GetId())
+	bt.ended(t, w.GetId())
 }
 
 // TestBrakeSetAtOnce: a threshold the window sets (SetBrake) counts from the next pass: lowered to 5 %, 8 % available
