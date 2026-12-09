@@ -297,7 +297,7 @@ func TestResumeFromTheFirstPromptKeepsTheChecks(t *testing.T) {
 	}
 	for _, tk := range []*planv1.Task{unknown, agyUnknown} {
 		spec := rec.spec(tk.GetId())
-		if !strings.HasPrefix(spec.Prompt, "text first prompt\n\n"+checks) || !strings.HasSuffix(spec.Prompt, "\n\n"+restartedLine) ||
+		if !strings.HasPrefix(spec.Prompt, "text first prompt\n\n"+workerDjinnRule+"\n\n"+checks) || !strings.HasSuffix(spec.Prompt, "\n\n"+restartedLine) ||
 			spec.Resume != "" {
 			t.Errorf("%s resumed on %q with:\n%s", tk.GetCode(), spec.Resume, spec.Prompt)
 		}

@@ -100,7 +100,8 @@ news; handle them all, the conflict first.
    conversation or a review's body, ends with the mark `<!-- djinn:reply -->` on a line of its own. GitHub shows
    nothing of it; the watcher, which reads the comments under the developer's login too, says none that holds it.
    Without it, Djinn's answer wakes you as a new comment by the developer and a task runs for nothing (PR #43,
-   20/11/2026: W199's answer started W200). An answer in a thread, for example:
+   20/11/2026: W199's answer started W200). Every worker reads it in its first prompt, whatever the tool it posts
+   with (`gh`, an API, an MCP server): the mark is its to write, as it is yours. An answer in a thread, for example:
    `gh api repos/{owner}/{repo}/pulls/<pr>/comments/<id>/replies -f body="Done in <commit>: ..."`, the body ending
    with an empty line, then the mark. Never put the mark on a comment the developer wrote: it would never be said.
 5. Nothing to do (`all checks pass` while a review is awaited): wait for the next line. A comment that needs the
