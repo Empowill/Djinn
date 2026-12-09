@@ -66,7 +66,7 @@ func (h *Harness) Comment(ctx context.Context, procedure string, req *planv1.Tas
 	file := commentFile(req.GetFile(), task.GetWorktree(), projectDir)
 	excerpt := req.GetExcerpt()
 	if excerpt == "" && projectDir != "" && commit != "" && file != "" {
-		excerpt = fileExcerpt(ctx, projectDir, commit, file, int(line), int(endLine))
+		excerpt = fileExcerpt(ctx, projectDir, commit, rawPath(file), int(line), int(endLine))
 	}
 
 	comment := &planv1.TaskComment{
@@ -395,9 +395,9 @@ func (h *Harness) checkCommentsResolution(ctx context.Context, task *planv1.Task
 			continue
 		}
 		// Run diff between comment commit and currentHead on comment file.
-		diffOut, err := gitRaw(ctx, dir, "diff", "-U0", commit+".."+currentHead, "--", c.GetFile())
+		diffOut, err := gitRaw(ctx, dir, "diff", "-U0", commit+".."+currentHead, "--", rawPath(c.GetFile()))
 		if err != nil && task.GetWorktree() != "" {
-			diffOut, err = gitRaw(ctx, task.GetWorktree(), "diff", "-U0", commit+".."+currentHead, "--", c.GetFile())
+			diffOut, err = gitRaw(ctx, task.GetWorktree(), "diff", "-U0", commit+".."+currentHead, "--", rawPath(c.GetFile()))
 		}
 		if err != nil {
 			continue
