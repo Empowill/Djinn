@@ -183,8 +183,10 @@ func skipped(d fs.DirEntry) error {
 func excluded(rel string, dir bool) bool {
 	parts := strings.Split(rel, "/")
 	// The log folder (logx), the record of the processes a djinn up runs (harness.runDir), the logs of the ifrits'
-	// serves (harness.servesDir) and the tasks' scratch folders (harness.workScratchDir): this machine's.
-	if parts[0] == logx.Dir || parts[0] == "run" || parts[0] == "serves" || parts[0] == "scratch" {
+	// serves (harness.servesDir) and the tasks' scratch folders (harness.workScratchDir): this machine's. And the core of
+	// the last crash (cmd/djinn CoresDir): process memory, up to 2 GB, never to leave the machine in a backup.
+	if parts[0] == logx.Dir || parts[0] == "run" || parts[0] == "serves" || parts[0] == "scratch" ||
+		parts[0] == "cores" {
 		return true
 	}
 	// A task's worktree: projects/<project>/worktrees/<task> (harness.worktreeDir). Git holds it.

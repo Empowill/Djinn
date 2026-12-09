@@ -971,8 +971,9 @@ Djinn logs what it does in `logs/` of its data folder (`~/.config/djinn/logs` on
 - `run.json`: the process, start, systemd unit and console offset of the running Djinn, which the next start reads
   after a crash to find its standard error.
 - `../cores/`: on Linux, the core of the last Djinn that crashed, or of its web process, copied from where the core
-  pattern sent it (apport's folders on Ubuntu); one is kept. Djinn asks the kernel for cores up to 2 GB, for itself and
-  what it starts, unless the core pattern names a folder relative to the process.
+  pattern sent it (apport's folders on Ubuntu); one is kept, and a backup leaves it out. Djinn asks the kernel for cores
+  up to 2 GB, for itself and what it starts; when the core pattern names a folder relative to the process, it sets the
+  limit to 0 instead.
 - `goroutines-<time>.txt`: where each part of Djinn waits, written on demand; the last 5 are kept.
 
 A panic in a call to the server, or in the window, is logged with its stack and Djinn goes on (the call fails with an

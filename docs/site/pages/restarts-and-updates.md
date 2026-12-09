@@ -76,14 +76,16 @@ the logs folder of the data folder, in the crash file of that stop:
   that line.
 - **Its core**, on Linux: Djinn asks the kernel for a core of itself and of what it starts, the window's web process
   first, up to 2 GB each. The next start copies the latest into the cores folder of the data folder, one kept, and the
-  crash file names it. A core holds the memory of the process: it shows which C call broke the heap, and it may hold
-  what your projects and workers held in memory; never send one outside your team.
+  crash file names it; when the system writes it after the start looked, Djinn looks again for a minute and adds it.
+  Only a core of that Djinn or of a process it started is taken, never another program's. A core holds the memory of
+  the process: it shows which C call broke the heap, and it may hold what your projects and workers held in memory;
+  a backup leaves the cores folder out, and never send one outside your team.
 
 Where the kernel writes a core depends on the machine's core pattern. On Ubuntu, apport takes it: it writes the core of
 Djinn into its own folder under /var/lib/apport, and the report of the web process, which comes from a package, under
 /var/crash; Djinn finds both. With systemd-coredump, the crash file says how to list them with coredumpctl. When the
-pattern names a folder relative to the process, Djinn asks for no core: each worker that crashes would leave one in its
-worktree. Install apport or systemd-coredump to get them.
+pattern names a folder relative to the process, Djinn sets the core limit to 0 for itself and what it starts: each
+worker that crashes would leave one in its worktree. Install apport or systemd-coredump to get them.
 
 ### What does not resume
 
