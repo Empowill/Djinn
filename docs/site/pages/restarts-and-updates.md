@@ -64,6 +64,27 @@ the memory or a crash, to find the cause before it continues a worker; it contin
 task continue). The window says it too, in the banner at its top, with the tasks held, until you dismiss it. The tasks
 waiting already (for a usage limit, a paused wish) and those no worker ever ran start as usual.
 
+### Finding what ended it
+
+A start after a stop that was not clean looks for what ended the last Djinn before it starts anything, and keeps it in
+the logs folder of the data folder, in the crash file of that stop:
+
+- **Go's own report**, when a panic or a fatal error ended it: what it died of and where each part of it was.
+- **The last 40 lines of its standard error**, with their time: from the journal on Linux (a Djinn started from the
+  desktop menu writes there, and so does the window's web process), or from the console log for a Djinn started in the
+  background. On 9 December 2026 a glibc abort, "corrupted double-linked list", ended a Djinn, and only the journal had
+  that line.
+- **Its core**, on Linux: Djinn asks the kernel for a core of itself and of what it starts, the window's web process
+  first, up to 2 GB each. The next start copies the latest into the cores folder of the data folder, one kept, and the
+  crash file names it. A core holds the memory of the process: it shows which C call broke the heap, and it may hold
+  what your projects and workers held in memory; never send one outside your team.
+
+Where the kernel writes a core depends on the machine's core pattern. On Ubuntu, apport takes it: it writes the core of
+Djinn into its own folder under /var/lib/apport, and the report of the web process, which comes from a package, under
+/var/crash; Djinn finds both. With systemd-coredump, the crash file says how to list them with coredumpctl. When the
+pattern names a folder relative to the process, Djinn asks for no core: each worker that crashes would leave one in its
+worktree. Install apport or systemd-coredump to get them.
+
 ### What does not resume
 
 A task is not resumed when it was imported from another machine, when its wish is granted, when its worktree is gone,
