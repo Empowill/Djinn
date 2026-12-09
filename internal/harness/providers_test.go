@@ -490,6 +490,19 @@ func catalog() []catalogCase {
 					t.Errorf("Djinn continued a turn that went on: %q", input)
 				}
 			}},
+		// W1447 (agy 1.5.24, real): an image named by its path is opened with read_file, which shows it to the model:
+		// the answer reads its text and colour (the media driver of L143).
+		{provider: "antigravity", fixture: "image-read",
+			want: []string{"STATUS", "TOOL_CALL", "TOOL_RESULT", "TEXT", "USAGE"},
+			check: func(t *testing.T, events []Event, _, _ string) {
+				if calls := texts(events, "TOOL_CALL"); len(calls) != 1 || !strings.HasPrefix(calls[0], "read_file ") ||
+					!strings.Contains(calls[0], "-shot-agent.png") {
+					t.Errorf("calls = %q", calls)
+				}
+				if got := strings.Join(texts(events, "TEXT"), ""); !strings.Contains(got, "`ZEBRA 4217` on a blue background") {
+					t.Errorf("text = %q", got)
+				}
+			}},
 		// "task-" in a branch name is no background task: the process that then ends mid-turn fails it.
 		{provider: "antigravity", fixture: "task-in-branch", end: "exit:1", want: []string{"STATUS", "TOOL_CALL", "TOOL_RESULT", "ERROR"},
 			exit: 1, err: "agy ended before the end of its turn",

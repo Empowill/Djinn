@@ -92,6 +92,14 @@ export {
 } from "@/src/data/format.ts";
 export { FlightPlan } from "@/src/flight-plan.tsx";
 export { LeadMessage } from "@/src/lead-message.tsx";
+export { AttachButton } from "@/src/attachments.tsx";
+export {
+  addFiles,
+  agentSize,
+  createAttachments,
+  draggedKinds,
+  pngName,
+} from "@/src/attachments.tsx";
 export {
   Glance,
   LeadSideLog,
