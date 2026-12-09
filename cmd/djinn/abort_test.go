@@ -31,11 +31,12 @@ func TestConsoleTail(t *testing.T) {
 			if err := os.WriteFile(path, []byte(c.before+"the run's\n\nlast\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			info, err := os.Stat(path)
+			f, err := os.Open(path)
 			if err != nil {
 				t.Fatal(err)
 			}
-			id := fileID(info)
+			id := fileID(f)
+			f.Close()
 			if c.rotated {
 				if id == 0 && c.before == "" {
 					t.Skip("this system gives no file id: a run from the first byte is not known again")

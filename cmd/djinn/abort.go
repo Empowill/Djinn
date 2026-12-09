@@ -70,7 +70,7 @@ func consoleOffset(home string) (off int64, id uint64) {
 	if err != nil {
 		return -1, 0
 	}
-	return off, fileID(out)
+	return off, fileID(os.Stderr)
 }
 
 // noteRun writes the RunFile of this djinn up, started at start, its output at console in the console log, which
@@ -263,8 +263,12 @@ func lastLines(r io.Reader, n int) []string {
 // sameFile is the first of paths whose fileID is id, or "".
 func sameFile(id uint64, paths ...string) string {
 	for _, p := range paths {
-		if info, err := os.Stat(p); err == nil && fileID(info) == id {
-			return p
+		if f, err := os.Open(p); err == nil {
+			same := fileID(f) == id
+			f.Close()
+			if same {
+				return p
+			}
 		}
 	}
 	return ""
