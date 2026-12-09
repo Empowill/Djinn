@@ -66,7 +66,7 @@ func (h *Harness) Comment(ctx context.Context, procedure string, req *planv1.Tas
 	file := commentFile(req.GetFile(), task.GetWorktree(), projectDir)
 	excerpt := req.GetExcerpt()
 	if excerpt == "" && projectDir != "" && commit != "" && file != "" {
-		excerpt = fileExcerpt(ctx, projectDir, commit, file, int(line), int(endLine))
+		excerpt = fileExcerpt(ctx, projectDir, commit, rawPath(file), int(line), int(endLine))
 	}
 
 	comment := &planv1.TaskComment{
@@ -174,7 +174,8 @@ func formatCommentInstruction(c *planv1.TaskComment) string {
 	return b.String()
 }
 
-// fileExcerpt extracts lines from file at commit in dir.
+// fileExcerpt extracts lines from file at commit in dir, made UTF-8: a file in Latin-1 or any other encoding gives
+// bytes the store refuses in a comment (PR #67).
 func fileExcerpt(ctx context.Context, dir, commit, file string, startLine, endLine int) string {
 	out, err := gitRaw(ctx, dir, "show", fmt.Sprintf("%s:%s", commit, file))
 	if err != nil || out == "" {
@@ -187,7 +188,7 @@ func fileExcerpt(ctx context.Context, dir, commit, file string, startLine, endLi
 	if endLine > len(lines) {
 		endLine = len(lines)
 	}
-	return strings.Join(lines[startLine-1:endLine], "\n")
+	return validUTF8(strings.Join(lines[startLine-1:endLine], "\n"))
 }
 
 // TurnComments turns the comments of an ended task that went to no worker and are not resolved into work: it
@@ -395,9 +396,9 @@ func (h *Harness) checkCommentsResolution(ctx context.Context, task *planv1.Task
 			continue
 		}
 		// Run diff between comment commit and currentHead on comment file.
-		diffOut, err := gitRaw(ctx, dir, "diff", "-U0", commit+".."+currentHead, "--", c.GetFile())
+		diffOut, err := gitRaw(ctx, dir, "diff", "-U0", commit+".."+currentHead, "--", rawPath(c.GetFile()))
 		if err != nil && task.GetWorktree() != "" {
-			diffOut, err = gitRaw(ctx, task.GetWorktree(), "diff", "-U0", commit+".."+currentHead, "--", c.GetFile())
+			diffOut, err = gitRaw(ctx, task.GetWorktree(), "diff", "-U0", commit+".."+currentHead, "--", rawPath(c.GetFile()))
 		}
 		if err != nil {
 			continue

@@ -144,6 +144,17 @@ func (d *LeadDrive) Retried() <-chan struct{} {
 	return d.retry
 }
 
+// WakeLead wakes the lead Djinn drives on s, if it does, on the events that wait: a sign-in it could not start on
+// came back (harness, signin.go).
+func WakeLead(s *store.Store) {
+	if s == nil {
+		return
+	}
+	if d, ok := leadDrives.Load(s); ok {
+		d.(*LeadDrive).askRetry()
+	}
+}
+
 // askRetry wakes the driver on the events that wait, as Lead does after a failure.
 func (d *LeadDrive) askRetry() {
 	d.mu.Lock()

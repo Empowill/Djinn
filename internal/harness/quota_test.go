@@ -333,24 +333,26 @@ func TestClaudeUsageProbe(t *testing.T) {
 		t.Errorf("silent: %v", err)
 	}
 
-	// No window told: on an API key (claude auth status's authMethod), a reading with no window; signed out, or a
-	// subscription's token (auth status exits 0 there too), the probe fails, and the sign-in is not pseudo-unlimited.
+	// No window told: on an API key (claude auth status's authMethod), a reading with no window; a subscription's
+	// token (auth status exits 0 there too) fails the probe, and the sign-in is not pseudo-unlimited; signed out (auth
+	// status exits 1, loggedIn false), the probe says so, and Djinn sets the sign-in aside (signin.go).
 	for _, c := range []struct {
 		auth, end string
 		unlimited bool
+		want      error
 	}{
-		{"usage/auth-status-api-key", "eof", true},
-		{"usage/auth-status-oauth-token", "eof", false},
-		{"usage/auth-status-signed-out", "eof:1", false},
-		{"", "eof", false}, // An older claude that prints nothing it can read.
+		{"usage/auth-status-api-key", "eof", true, nil},
+		{"usage/auth-status-oauth-token", "eof", false, errNoUsage},
+		{"usage/auth-status-signed-out", "eof:1", false, errProbeSignedOut},
+		{"", "eof", false, errNoUsage}, // An older claude that prints nothing it can read.
 	} {
 		env, _, _ = fake{provider: "claude", fixture: "usage/get-usage-no-window", end: c.end, auth: c.auth}.env(t)
 		q, err := Claude{Command: os.Args[0]}.Usage(t.Context(), env)
 		switch {
 		case c.unlimited && (err != nil || q.FiveHour != nil || q.SevenDay != nil):
 			t.Errorf("%s: %+v, %v; want a reading with no window", c.auth, q, err)
-		case !c.unlimited && !errors.Is(err, errNoUsage):
-			t.Errorf("%s: %v, want errNoUsage", c.auth, err)
+		case !c.unlimited && !errors.Is(err, c.want):
+			t.Errorf("%s: %v, want %v", c.auth, err, c.want)
 		}
 	}
 }
@@ -387,6 +389,7 @@ type usageProbe struct {
 	*signInProbe
 	mu     sync.Mutex
 	quotas map[string]Quota // by CLAUDE_CONFIG_DIR, "" for its own
+	errs   map[string]error // the failures, by CLAUDE_CONFIG_DIR; errNoUsage for one in neither map
 	asked  map[string]int
 }
 
@@ -395,6 +398,9 @@ func (p *usageProbe) Usage(_ context.Context, env []string) (Quota, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.asked[dir]++
+	if err := p.errs[dir]; err != nil {
+		return Quota{}, err
+	}
 	q, ok := p.quotas[dir]
 	if !ok {
 		return Quota{}, errNoUsage
