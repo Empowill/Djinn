@@ -152,9 +152,9 @@ func TestWrapperEnv(t *testing.T) {
 			t.Errorf("heads %v: env %q", heads, got)
 		}
 	}
-	for _, head := range append(slices.Clone(wrap.Every), wrap.Heads...) {
+	for _, head := range append([]string{"docker"}, wrap.Heads...) {
 		dir := wrap.HeadsDir(root)
-		if slices.Contains(wrap.Every, head) {
+		if head == "docker" {
 			dir = wrap.DockerDir(root)
 		}
 		b, err := os.ReadFile(filepath.Join(dir, head))

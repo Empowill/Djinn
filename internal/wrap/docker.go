@@ -1,5 +1,5 @@
 // Package wrap is the commands Djinn puts first on a worker's path: docker, which binds the containers the worker
-// starts to its task and bounds them; gh, which marks the comments the worker posts on a pull request; and, for the agents Claude's hook does not cover (Codex, Antigravity), the heavy
+// starts to its task and bounds them, and, for the agents Claude's hook does not cover (Codex, Antigravity), the heavy
 // heads (go, npm, make…), which wait for their admission by the gates. Each finds the real command by leaving the
 // wrappers' folder out of the path.
 package wrap

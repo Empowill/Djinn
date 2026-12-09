@@ -83,21 +83,59 @@ func TestBriefed(t *testing.T) {
 			}
 		}
 
-		// 3. Read-only or no branch: prompt left as is.
+		// 3. Read-only or no branch: the prompt, then only that it works in Djinn and signs its comments (Q862).
 		rReadOnly := &run{
 			task:   &planv1.Task{Branch: "w-branch", Provider: planv1.Provider_PROVIDER_CLAUDE},
 			checks: "some checks",
 		}
-		if got := briefed(rReadOnly, "prompt text", true); got != "prompt text" {
-			t.Errorf("read-only got %q, want %q", got, "prompt text")
+		if got, want := briefed(rReadOnly, "prompt text", true), "prompt text\n\n"+workerDjinnRule; got != want {
+			t.Errorf("read-only got %q, want %q", got, want)
 		}
 
 		rNoBranch := &run{
 			task:   &planv1.Task{Branch: "", Provider: planv1.Provider_PROVIDER_CLAUDE},
 			checks: "some checks",
 		}
-		if got := briefed(rNoBranch, "prompt text", false); got != "prompt text" {
-			t.Errorf("no branch got %q, want %q", got, "prompt text")
+		if got, want := briefed(rNoBranch, "prompt text", false), "prompt text\n\n"+workerDjinnRule; got != want {
+			t.Errorf("no branch got %q, want %q", got, want)
+		}
+	})
+
+	// Q862: every agent learns at launch, in a paragraph of its own before the other rules, that it works in Djinn,
+	// where its commands are, and that every comment it posts on a forge, whatever the tool, ends with Djinn's mark;
+	// a watcher's command and a fake agent given no rules carry none of it.
+	t.Run("every agent signs its comments", func(t *testing.T) {
+		for _, want := range []string{
+			"You work in Djinn", "`djinn --help`", "whatever the tool (gh, glab, an API, an MCP server)",
+			"an empty line, then Djinn's mark `<!-- djinn:reply -->` on a line of its own",
+			"Never put the mark in a comment you did not write.",
+		} {
+			if !strings.Contains(workerDjinnRule, want) {
+				t.Errorf("workerDjinnRule lacks %q: %s", want, workerDjinnRule)
+			}
+		}
+		for name, tc := range map[string]struct {
+			r        *run
+			readOnly bool
+		}{
+			"work":          {r: &run{task: &planv1.Task{Branch: "w1", Provider: planv1.Provider_PROVIDER_CODEX}, checks: "Checks."}},
+			"read-only":     {r: &run{task: &planv1.Task{Branch: "w1", Provider: planv1.Provider_PROVIDER_CLAUDE}}, readOnly: true},
+			"investigation": {r: &run{task: &planv1.Task{Branch: "w1", Provider: planv1.Provider_PROVIDER_ANTIGRAVITY, Kind: planv1.TaskKind_TASK_KIND_INVESTIGATION}}},
+			"ifrit": {r: &run{ifrit: true, task: &planv1.Task{Provider: planv1.Provider_PROVIDER_CLAUDE,
+				Kind: planv1.TaskKind_TASK_KIND_IFRIT}}},
+			"question worker": {r: &run{light: true, task: &planv1.Task{Provider: planv1.Provider_PROVIDER_CLAUDE}}},
+		} {
+			if got := briefed(tc.r, "Do it.", tc.readOnly); !strings.HasPrefix(got, "Do it.\n\n"+workerDjinnRule) {
+				t.Errorf("%s: %q; want the Djinn paragraph right after its prompt", name, got)
+			}
+		}
+		for name, r := range map[string]*run{
+			"watcher":   {watcher: true, task: &planv1.Task{Provider: planv1.Provider_PROVIDER_WATCH}},
+			"fake bare": {task: &planv1.Task{Branch: "w1", Provider: planv1.Provider_PROVIDER_FAKE}},
+		} {
+			if got := briefed(r, "gh pr checks 12", false); got != "gh pr checks 12" {
+				t.Errorf("%s: %q; want its prompt alone", name, got)
+			}
 		}
 	})
 
@@ -109,7 +147,7 @@ func TestBriefed(t *testing.T) {
 		ifrit.setChecks(checks)
 		got := briefed(ifrit, "Make the button primary.", false)
 		for _, want := range []string{
-			"Make the button primary.\n\n" + checks.IfritChecksBrief() + " ",
+			"Make the button primary.\n\n" + workerDjinnRule + "\n\n" + checks.IfritChecksBrief() + " ",
 			"After each request: make the change, say in three lines at most what changed and how to see it",
 			"then end your turn; Djinn keeps you alive",
 			"`djinn serve run <name> \"<command>\"`",
@@ -129,7 +167,7 @@ func TestBriefed(t *testing.T) {
 		}
 
 		outside := &run{ifrit: true, task: &planv1.Task{Provider: planv1.Provider_PROVIDER_CLAUDE, Kind: planv1.TaskKind_TASK_KIND_IFRIT}}
-		if got := briefed(outside, "Try the stack.", false); got != "Try the stack.\n\n"+ifritRules {
+		if got := briefed(outside, "Try the stack.", false); got != "Try the stack.\n\n"+workerDjinnRule+"\n\n"+ifritRules {
 			t.Errorf("ifrit outside Git: %q", got)
 		}
 
