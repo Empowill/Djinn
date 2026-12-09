@@ -174,22 +174,39 @@ func TestDiffNotUTF8(t *testing.T) {
 // TestPathName escapes a name that is not UTF-8 so that it comes back whole, and no two names share an escaped form.
 func TestPathName(t *testing.T) {
 	t.Parallel()
-	names := []string{"", "a/b.go", "caf\xe9", "caf\uFFFD", "caf\uFFFDE9", "\xff\xfe", "\uFFFD\uFFFD", "a\xe2\x82", "x\uFFFDzz"}
-	seen := map[string]string{}
-	for _, raw := range names {
-		name := pathName(raw)
-		if !utf8.ValidString(name) {
-			t.Errorf("pathName(%q) = %q, not UTF-8", raw, name)
-		}
-		if back := rawPath(name); back != raw {
-			t.Errorf("rawPath(pathName(%q)) = %q", raw, back)
-		}
-		if other, ok := seen[name]; ok {
-			t.Errorf("pathName(%q) = pathName(%q) = %q", raw, other, name)
-		}
-		seen[name] = raw
+	cases := []struct{ name, raw string }{
+		{"empty", ""},
+		{"utf8", "a/b.go"},
+		{"latin1", "caf\xe9"},
+		{"replacement char", "caf\uFFFD"},
+		{"replacement and hex", "caf\uFFFDE9"},
+		{"two broken bytes", "\xff\xfe"},
+		{"two replacement chars", "\uFFFD\uFFFD"},
+		{"cut rune", "a\xe2\x82"},
+		{"replacement then letters", "x\uFFFDzz"},
 	}
-	if got := pathName("a/b.go"); got != "a/b.go" {
-		t.Errorf("pathName of a name in UTF-8 = %q", got)
+	// No two names share an escaped form: the window would open one file for the other.
+	seen := map[string]string{}
+	for _, c := range cases {
+		name := pathName(c.raw)
+		if other, ok := seen[name]; ok {
+			t.Errorf("pathName(%q) = pathName(%q) = %q", c.raw, other, name)
+		}
+		seen[name] = c.raw
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			name := pathName(c.raw)
+			if !utf8.ValidString(name) {
+				t.Errorf("pathName(%q) = %q, not UTF-8", c.raw, name)
+			}
+			if back := rawPath(name); back != c.raw {
+				t.Errorf("rawPath(pathName(%q)) = %q", c.raw, back)
+			}
+			if utf8.ValidString(c.raw) && !strings.Contains(c.raw, pathEscape) && name != c.raw {
+				t.Errorf("pathName of a name in UTF-8 = %q, want it as is", name)
+			}
+		})
 	}
 }

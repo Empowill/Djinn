@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -686,4 +687,30 @@ func (h *Harness) setProvider(p planv1.Provider, provider Provider) {
 		return
 	}
 	h.providers[p] = provider
+}
+
+// TestClip cuts a long text on a character's start, so that the store takes the event that holds it.
+func TestClip(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		s    string
+		keep int
+	}{
+		{"short", "café", 5},
+		{"ascii cut", strings.Repeat("a", maxText+10), maxText},
+		{"cut inside a character", strings.Repeat("a", maxText-1) + "éé", maxText - 1},
+		{"cut inside a long character", strings.Repeat("a", maxText-2) + "\U0001F9DE", maxText - 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			got := clip(c.s)
+			if !utf8.ValidString(got) {
+				t.Errorf("clip cut inside a character: %q", got[max(0, len(got)-40):])
+			}
+			if !strings.HasPrefix(got, c.s[:c.keep]) || (c.keep < len(c.s) && !strings.HasSuffix(got, " bytes cut)")) {
+				t.Errorf("clip kept %d bytes, want %d", len(got), c.keep)
+			}
+		})
+	}
 }
