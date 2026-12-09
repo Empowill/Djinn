@@ -97,17 +97,19 @@ in shop, in your own settings, never in the repository: djinn project allow shop
 [`.agents/skills/babysit-pr/`](../.agents/skills/babysit-pr/SKILL.md) babysits a GitHub pull request. Its
 `watch.sh` needs `gh`, logged in. Every minute it reads the checks (`gh pr checks`), the mergeable state, the review
 decision and the comments (`gh pr view --json`), and prints a paragraph only for what needs the lead, once each: a
-check that newly fails (again after a new push), all checks passing after a push or a failure, a new comment or
-review (but Djinn's own answers, which end with the mark `<!-- djinn:reply -->`: they share the developer's login,
+check that newly fails (again after a new push), all checks passing after a push or a failure, with the review
+threads still open counted, a new comment or review, its first line as text (a badge image says its alt text, `[P1]`,
+other HTML tags go) (but Djinn's own answers, which end with the mark `<!-- djinn:reply -->`: they share the developer's login,
 and would wake the lead for nothing), a review decision that turns to `CHANGES_REQUESTED`, the pull request no longer mergeable. Pending checks and
 partial passes say nothing:
 
 ```
 PR #12 · checks failed at 3f2a9c1: lint
 lint: https://github.com/o/r/actions/runs/123/job/456
-PR #12 · all checks pass at 3f2a9c1 (5)
-PR #12 · changes requested · new comment by a-reviewer
-latest comment, by a-reviewer: Could this name say what it holds?
+PR #12 · all checks pass at 3f2a9c1 (5) · 2 review threads open
+PR #12 · changes requested
+PR #12 · new comment by greptile-apps on internal/harness/seat.go:1142: https://github.com/o/r/pull/12#discussion_r5
+> [P1] Lead misses the reset
 ```
 
 It prints `MERGED: PR #12 is merged.` and exits on the merge, `CLOSED: …` on a close without one. What it said is
