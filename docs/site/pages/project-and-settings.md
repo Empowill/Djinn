@@ -208,6 +208,7 @@ worktree is on disk:
   again at the next start, as do those still queued. A worktree runs its teardown once, even when a review worker
   shares it. A worktree kept with its deleted wish keeps its teardown waiting: once you remove it, the next start runs
   it. One removed by hand while Djinn was stopped runs its teardown at the next start too, whatever its task's end.
+  Settings that do not read as a worktree leaves keep its task's path: once you fix them, the next start runs it.
 - **Its rights.** The command comes from the team's djinn.yaml, read on the reference branch: a worker that changes it
   in its branch changes nothing before the merge. It is read again when its turn comes: a teardown queued runs the
   command set then, and none once it is turned off, which the task's events say. It runs with Djinn's own rights, outside any worker's sandbox, and
