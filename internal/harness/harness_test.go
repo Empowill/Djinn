@@ -697,9 +697,9 @@ func TestClip(t *testing.T) {
 		s    string
 		keep int
 	}{
-		{"short", "café", 5},
+		{"short", "caf\u00e9", 5},
 		{"ascii cut", strings.Repeat("a", maxText+10), maxText},
-		{"cut inside a character", strings.Repeat("a", maxText-1) + "éé", maxText - 1},
+		{"cut inside a character", strings.Repeat("a", maxText-1) + "\u00e9\u00e9", maxText - 1},
 		{"cut inside a long character", strings.Repeat("a", maxText-2) + "\U0001F9DE", maxText - 2},
 	} {
 		t.Run(c.name, func(t *testing.T) {
