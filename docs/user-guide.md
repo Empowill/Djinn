@@ -799,7 +799,9 @@ A command measured heavy, past 2 GiB of peak memory or 60 s of CPU time, goes on
 task's heavy command holds its gate or its admission (`heavy commands go one at a time: W12: go test ./... runs one,
 for 40s`), a merge or a push keeping its place before the workers. `heavyCommandMemoryMib` and
 `heavyCommandCpuSeconds` in `settings.json` of Djinn's data folder change both limits; `djinn up` reads them as it
-starts. A heavy command under a gate's name holds that name alone: a light command of the same name waits for it, but it
+starts. A command that holds its gate alone, or the heavy turn, for 30 minutes is made shared: it runs on, the next in line
+passes, its task's events say `held alone … past the limit of 30m0s: now shared` and its lead is told; a lit ifrit is
+not bounded so. `gateAloneLimitMinutes` in `settings.json` changes the limit. A heavy command under a gate's name holds that name alone: a light command of the same name waits for it, but it
 does not wait for the light ones already sharing it. Two light `stack` or `paid` runs may overlap: a gate's name no
 longer keeps two stacks off the same ports, nor two paid runs apart, unless their commands are measured heavy.
 

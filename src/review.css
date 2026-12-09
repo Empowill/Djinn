@@ -569,7 +569,7 @@ html[data-theme="light"] {
 }
 /* Two columns (mockup L04 v2): on the left, what waits for you, the questions first (question-column.tsx), about 5/9
    of the width, so that a table or a code block stays readable; on the right, the glance (glance.tsx), which stays in
-   sight while a long question scrolls by; on a wish's page, its journal and rights below both. Questions are answered
+   sight while a long question scrolls by; on a wish's page, its journal below both. Questions are answered
    one after the other, so that none moves under the pointer when the one above goes. On a narrow view, one column:
    the glance comes first, one line per wish, then the page's order. */
 .main-columns {
@@ -580,15 +580,11 @@ html[data-theme="light"] {
   margin-top: 1.375rem;
 }
 /* What reads as a list of lines or a setting stays at a hand's reach. */
-.main-columns .wish-journal,
-.main-columns .wish-rights {
+.main-columns .wish-journal {
   max-width: 75rem;
 }
 .main-columns > .glance {
   order: -1;
-}
-.main-after > :first-child {
-  margin-top: 0;
 }
 .glance-wide {
   display: none;
@@ -608,10 +604,6 @@ html[data-theme="light"] {
     order: 0;
     position: sticky;
     top: calc(var(--attention-height, 0px) + 1rem);
-  }
-  .main-columns > .main-after {
-    grid-column: 1 / -1;
-    grid-row: 2;
   }
   .glance-wide {
     display: block;

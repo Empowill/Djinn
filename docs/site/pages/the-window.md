@@ -231,7 +231,7 @@ Below the watchers, each wish shows the work on its way into its branch, and the
 | Blue merge arrow | A batch being merged: which tasks, into which branch, the check it runs (lint, test) through the gate of its name, and for how long; or that it waits for its gate |
 | Grey merge arrow | A task's work waiting in line, in the order Djinn merges it, with why when something holds it |
 | Blue cloud | The push checks running, or the push itself, and for how long |
-| Salmon cloud, crossed | A push its checks hold: which check went red, and which tests failed |
+| Salmon cloud, crossed | A push its checks hold: which branch, at which commit, which check went red, and which tests failed; one line per held branch, however often Djinn checks it again or restarts |
 | Wrench | A repair worker: blue at work, grey to come; it settles a conflict, makes red checks or the push checks pass, settles main's merge, or commits work a worker left not committed |
 
 A click on a line opens its task in the Tasks tab. A held push opens what failed: the check, its command, the end of

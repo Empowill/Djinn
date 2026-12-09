@@ -12,17 +12,20 @@ import {
   GitPullRequestArrow,
   ScrollText,
   Settings2,
+  ShieldCheck,
   Terminal,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
   type Account,
+  Allowance,
   type IntegrationBranch,
   type Lead,
   type LeadBatch,
   LeadBatchState,
   type LeadExit,
+  type Project,
   ProjectPush,
   Provider,
   PushStrategy,
@@ -31,6 +34,7 @@ import {
   type WishPush,
 } from "../gen/ts/plan/v1/plan_pb";
 import {
+  allowanceOf,
   defaultModel,
   effectivePushStrategy,
   gitReason,
@@ -873,6 +877,148 @@ export function WishModels({ wishId }: { wishId: string }) {
           aria-label={t("summoning.bulk_title")}
         >
           <UpdateModelsSection wishId={wishId} />
+        </div>
+      )}
+    </span>
+  );
+}
+
+const rightModes = [Allowance.NONE, Allowance.EDIT, Allowance.AUTO] as const;
+// rightLabel names a right as the wish's dialogs do; an unset right is the project's.
+const rightLabel = (mode: Allowance) =>
+  mode === Allowance.EDIT
+    ? t("rights.edit")
+    : mode === Allowance.AUTO
+      ? t("rights.auto")
+      : t("rights.none");
+
+// WishRights is the chip of the wish's rights in its head (L159 v3, variant C): the right every project shares, or
+// "mixed" in the waiting colour when they differ. Its popover sets them (WishService.Allow): a row "All projects" first
+// when the wish has more than one, then a row per project, three choices each. A menu of our own, not a native
+// <select>: WebKitGTK left a ghost of the select's popup on screen while the wish scrolled (T153).
+export function WishRights({
+  wish,
+  projects,
+  onAllow,
+}: {
+  wish: Wish;
+  projects: Project[];
+  onAllow: (projectId: string, mode: Allowance) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLSpanElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: MouseEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    // Escape gives the focus back to the chip: the choice that held it leaves with the menu.
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      trigger.current?.focus();
+    };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
+  // The menu opens under the chip, from its left edge; a chip near the window's right edge shifts it left so its
+  // choices stay in the window, at open and on every resize.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const box = menu.current;
+      if (!box) return;
+      box.style.left = "";
+      const rect = box.getBoundingClientRect();
+      const margin = 8;
+      const shift = Math.min(
+        Math.max(rect.right - (window.innerWidth - margin), 0),
+        Math.max(rect.left - margin, 0),
+      );
+      if (shift > 0) box.style.left = `${-shift}px`;
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [open]);
+  if (projects.length === 0) return null;
+  const rights = projects.map((project) => allowanceOf(wish, project.id));
+  const shared = rights.every((right) => right === rights[0])
+    ? rights[0]
+    : undefined;
+  const choices = (
+    name: string,
+    current: Allowance | undefined,
+    pick: (mode: Allowance) => void,
+  ) => (
+    <span
+      className="segmented-switch"
+      role="group"
+      aria-label={t("rights.for", { project: name })}
+    >
+      {rightModes.map((mode) => (
+        <button
+          key={mode}
+          type="button"
+          className={mode === current ? "active" : undefined}
+          aria-pressed={mode === current}
+          onClick={() => pick(mode)}
+        >
+          {rightLabel(mode)}
+        </button>
+      ))}
+    </span>
+  );
+  return (
+    <span className="wish-lands-chip wish-rights-chip" ref={root}>
+      <button
+        ref={trigger}
+        type="button"
+        className={shared === undefined ? "wish-models mixed" : "wish-models"}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        title={t("rights.detail")}
+        onClick={() => setOpen(!open)}
+      >
+        <ShieldCheck size={13} aria-hidden="true" />
+        <span>{t("rights.title")}:</span>
+        <b>{shared === undefined ? t("rights.mixed") : rightLabel(shared)}</b>
+        <ChevronDown size={12} />
+      </button>
+      {open && (
+        <div
+          ref={menu}
+          className="branch-picker wish-rights-picker"
+          role="dialog"
+          aria-label={t("rights.title")}
+        >
+          <p className="muted-text">{t("rights.detail")}</p>
+          {projects.length > 1 && (
+            <div className="wish-rights-row all">
+              <strong>{t("rights.all_projects")}</strong>
+              {choices(t("rights.all_projects"), shared, (mode) => {
+                projects.forEach((project, i) => {
+                  if (rights[i] !== mode) onAllow(project.id, mode);
+                });
+              })}
+            </div>
+          )}
+          {projects.map((project, i) => (
+            <div className="wish-rights-row" key={project.id}>
+              <strong title={project.directory || t("project.no_folder")}>
+                {project.name}
+              </strong>
+              {choices(project.name, rights[i], (mode) => {
+                if (rights[i] !== mode) onAllow(project.id, mode);
+              })}
+            </div>
+          ))}
         </div>
       )}
     </span>

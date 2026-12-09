@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/types/descriptorpb"
 
 	djinnv1 "github.com/empowill/djinn/gen/go/djinn/v1"
+	"github.com/empowill/djinn/gen/go/machine/v1/machinev1connect"
 	planv1 "github.com/empowill/djinn/gen/go/plan/v1"
 	"github.com/empowill/djinn/gen/go/plan/v1/planv1connect"
 )
@@ -144,6 +145,10 @@ var WorkerGuard = connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) conn
 			if err := ownServes(req.Any(), caller); err != nil {
 				return nil, err
 			}
+			return next(ctx, req)
+
+		case machinev1connect.GateServiceShareProcedure:
+			// A gate its own task holds only, and that the calling process runs under: GateService checks both.
 			return next(ctx, req)
 
 		case planv1connect.TilasmServicePutProcedure:

@@ -527,6 +527,13 @@ service GateService {
   rpc Admit(GateServiceAdmitRequest) returns (stream GateServiceAdmitResponse) {
     option (djinn.v1.writes) = WRITES_CHANGE;
   }
+  // Share a gate held alone without giving it back (djinn gate share): the hold of the gate that the calling process
+  // runs under, by itself or one of its ancestors, becomes shared and keeps its place. The commands that share the
+  // gate pass at once; one that waits to hold it alone stays behind it until it is given back. Refused, failed
+  // precondition, when no hold of the gate alone runs the caller.
+  rpc Share(GateServiceShareRequest) returns (GateServiceShareResponse) {
+    option (djinn.v1.writes) = WRITES_CHANGE;
+  }
 }
 
 // GateState is where a holder stands with its gate.
@@ -559,6 +566,35 @@ message GateServiceAdmitRequest {
   int32 agent_pid = 4 [(buf.validate.field).int32.gt = 0];
   // The letters and digits of the command's first line, up to 120: Djinn finds the shell that runs it by them.
   string match = 5 [(buf.validate.field).string.max_len = 480];
+}
+
+message GateServiceShareRequest {
+  // Name of the gate, as djinn gate run was given it: stack for the gate stack its project declares; case is ignored.
+  string name = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "^[A-Za-z][A-Za-z0-9_-]{0,39}$"
+  ];
+  // Task that holds the gate; a worker's own by default.
+  string task_id = 2 [
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (buf.validate.field).string.uuid = true
+  ];
+  // The calling process: the hold is the one whose process is it or one of its ancestors (djinn gate share gives its
+  // own).
+  int32 pid = 3 [(buf.validate.field).int32.gt = 0];
+}
+
+message GateServiceShareResponse {
+  // The gate shared, by its full name: stack@dolmen.
+  string name = 1;
+  // Who holds it, with what it runs.
+  string holder = 2;
+  // Whether it was held shared already, by an earlier djinn gate share: nothing changed.
+  bool already = 3;
+  // The calling process is the one the request named (pid), which Djinn could not check: it serves over TCP (Windows,
+  // djinn up --browser, a build without the window), where the system does not tell the process at the other end. Over a
+  // Unix socket the system tells it, and the pid the request names is not read.
+  bool unverified = 4;
 }
 
 message GateServiceAdmitResponse {
@@ -612,6 +648,9 @@ message GateSharer {
   // Project of the sharer, by name; empty for a sharer outside any project. A gate named for the machine (lint, e2e)
   // may be shared by workers of several projects.
   string project = 3;
+  // A hold alone that djinn gate share made shared on the pid its request named, which Djinn could not check (a call
+  // over TCP: GateServiceShareResponse.unverified).
+  bool unverified = 4;
 }
 
 // GateWaiter is a command that waits for a gate.

@@ -22,8 +22,8 @@ func FindCommand(root int, match string, skip func(pid int) bool) int {
 }
 
 // Within says whether the process ancestor runs pid: pid itself, or one of the processes it started, at any depth. false
-// when either is unknown (0), or where the processes are not listed (Windows): the gates then refuse rather than pass
-// a request its own task's hold runs (gate.RefusedError).
+// when either is unknown (0), or where the processes are not listed (listParents): the gates then refuse rather than
+// pass a request its own task's hold runs (gate.RefusedError). Windows lists them too, for djinn gate share (PR #57).
 func Within(pid, ancestor int) bool {
 	if pid <= 0 || ancestor <= 0 {
 		return false
@@ -31,7 +31,7 @@ func Within(pid, ancestor int) bool {
 	if pid == ancestor {
 		return true
 	}
-	procs, _, err := listCommands()
+	procs, err := listParents()
 	if err != nil {
 		return false
 	}

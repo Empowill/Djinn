@@ -334,8 +334,8 @@ test("the glance lists watchers on top, then every worker in one order by state:
     view,
     /<div class="glance-line"><span class="name">Ship the lamp<\/span>/,
   );
-  // Its journal and rights below both columns.
-  assert.match(view, /<div class="main-after">/);
+  // Its rights are a chip in its head, no longer a section below both columns.
+  assert.doesNotMatch(view, /main-after|wish-rights"/);
 
   // The side panel counts the paused workers, beside the others, and on the folded rail's corner.
   const side = (collapsed) =>
@@ -656,6 +656,43 @@ test("the glance shows the merges in progress, the queue, a held push and the re
     plan,
     /<span class="name">Djinn QoL<\/span><span class="glance-line-marks"><span class="glance-dot run"[^>]*><\/span>(<span class="glance-mark (run|wait)" role="img" aria-label="repair worker" title="[^"]+"><svg[^>]*lucide-wrench[\s\S]*?<\/svg><\/span>){4}<span class="glance-mark run" role="img" aria-label="merging" title="2 merging · 2 to merge · push held">[\s\S]*?<span class="glance-mark held" role="img" aria-label="push held">/,
   );
+});
+
+// W1791: a project holds a push per red branch (W37), each its line, each with its own key. Keyed by project alone, two
+// held branches shared one key, and React repeated one of their lines at each update of the wish: thirteen times the same
+// held push of T147 in the window.
+test("each held push is one line of its own key, two branches held in a project as two lines", () => {
+  const qol = wish(
+    "01a1440a-0000-7000-8000-000000000021",
+    "Djinn QoL",
+    s.WishState.ACTIVE,
+    1,
+    {
+      integrationBranches: [],
+      pushes: [
+        {
+          projectId: "p1",
+          holds: {
+            "djinn/T153-selector": { held: "at b5344c3e, test red" },
+            "djinn/T147-project": { held: "at 6ca21513, test red" },
+          },
+        },
+      ],
+    },
+  );
+  const glance = s.glanceOf(
+    [],
+    () => undefined,
+    () => undefined,
+    qol,
+  );
+  const held = glance.merges.filter((m) => m.kind === "held");
+  assert.deepEqual(
+    held.map((m) => m.branch),
+    ["djinn/T147-project", "djinn/T153-selector"],
+  );
+  const keys = glance.merges.map(s.mergeKey);
+  assert.equal(new Set(keys).size, keys.length, keys.join(", "));
 });
 
 // W456 (Decision Q112, L44 v3): the lead's side journal in the glance shows one line per command as the batch runs
