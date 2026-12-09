@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -61,28 +60,18 @@ func TestUpAbortLeavesItsStderrAndCore(t *testing.T) {
 		t.Fatal("the djinn up that aborts ended without an error")
 	}
 	status, _ := crashing.ProcessState.Sys().(syscall.WaitStatus)
-	if !status.Signaled() || status.Signal() != syscall.SIGABRT {
+	// abort(3) ends on a fault (hlt on amd64) when the handler of Go returned before the process died of the signal
+	// raised again: rare, a core either way.
+	if !status.Signaled() || (status.Signal() != syscall.SIGABRT && status.Signal() != syscall.SIGSEGV) {
 		b, _ := os.ReadFile(filepath.Join(home, LogFile))
-		t.Fatalf("djinn up ended with %v, want the abort signal; its output:\n%s", crashing.ProcessState, b)
+		t.Fatalf("djinn up ended with %v, want the abort signal (or the fault abort ends on); its output:\n%s", crashing.ProcessState, b)
 	}
 	run, ok := readRun(home)
 	if !ok || run.Pid != crashing.Process.Pid || run.Console <= 0 {
 		t.Fatalf("the run noted: %+v, %v; want pid %d, its output in the console log after the older line", run, ok,
 			crashing.Process.Pid)
 	}
-	// The kernel hands the core to the core pattern's program, which may still write it.
-	core := ""
-	if status.CoreDump() {
-		for deadline := time.Now().Add(30 * time.Second); core == "" && time.Now().Before(deadline); {
-			if core, _ = findCore(run); core == "" {
-				time.Sleep(200 * time.Millisecond)
-			}
-		}
-		if core == "" {
-			_, why := findCore(run)
-			t.Logf("a core was dumped, and this machine keeps it out of reach: %s", why)
-		}
-	} else {
+	if !status.CoreDump() {
 		t.Logf("no core dumped: the core pattern or the hard limit forbids it on this machine")
 	}
 	stale, err := server.ReadAddr(home)
@@ -124,26 +113,65 @@ func TestUpAbortLeavesItsStderrAndCore(t *testing.T) {
 	if strings.Contains(text, "an older djinn up's line") {
 		t.Errorf("the crash file holds an older run's line:\n%s", text)
 	}
-	if core == "" {
+	// The kernel hands the core to the core pattern's program, which may write it after the start looked: then the
+	// start looks again in the background (keepCore, TestLookLate), which this test does not wait for.
+	_, after, found := strings.Cut(text, "\nCore: ")
+	if !found {
 		if !strings.Contains(text, "No core: ") {
 			t.Errorf("the crash file does not say why there is no core:\n%s", text)
 		}
 		return
 	}
-	if !strings.Contains(text, "Core: "+core) {
-		t.Errorf("the crash file does not name the core %s:\n%s", core, text)
+	core, _, _ := strings.Cut(after, ", copied to ")
+	if !status.CoreDump() || !strings.HasPrefix(core, "/") {
+		t.Fatalf("the crash file names a core %q, the process dumped one: %v", core, status.CoreDump())
 	}
-	kept := keptCore(home, core)
-	for deadline := time.Now().Add(time.Minute); ; time.Sleep(200 * time.Millisecond) {
-		if _, err := os.Stat(kept); err == nil {
+	// Its copy ends with a line in the log: the system wrote it whole by then.
+	logFile := filepath.Join(logx.Folder(home), logx.File)
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for deadline := time.Now().Add(time.Minute); ; <-tick.C {
+		b, _ := os.ReadFile(logFile)
+		if strings.Contains(string(b), "kept the last core") {
 			break
-		} else if !errors.Is(err, os.ErrNotExist) || time.Now().After(deadline) {
-			t.Fatalf("the core is not kept in the data folder: %v", err)
+		} else if strings.Contains(string(b), "keep the last core") || time.Now().After(deadline) {
+			t.Fatalf("the core %s is not kept:\n%s", core, b)
 		}
 	}
 	src, _ := os.Stat(core)
-	dst, _ := os.Stat(kept)
+	dst, _ := os.Stat(keptCore(home, core))
 	if src == nil || dst == nil || src.Size() != dst.Size() {
 		t.Errorf("the core kept is not a whole copy: %v, %v", src, dst)
+	}
+}
+
+// TestOfRun: a core or an apport report is of the run when its process is djinn up or a child of it (its web
+// process); another program's, or a file that is not a core, is not.
+func TestOfRun(t *testing.T) {
+	t.Parallel()
+	report := func(pid, ppid int) string {
+		return fmt.Sprintf("ProblemType: Crash\nExecutablePath: /usr/lib/WebKitWebProcess\nProcStatus:\n Name:\t"+
+			"WebKitWebProcess\n Pid:\t%d\n PPid:\t%d\nCoreDump: base64\n PPid:\t4242\n", pid, ppid)
+	}
+	for _, c := range []struct {
+		name, file, text string
+		want             bool
+	}{
+		{name: "the web process of the run", file: "_usr_lib_WebKitWebProcess.1000.crash", text: report(77, 4242),
+			want: true},
+		{name: "another program's web process", file: "_usr_lib_WebKitWebProcess.1000.crash", text: report(77, 99)},
+		{name: "past the core: not read", file: "_usr_lib_WebKitWebProcess.1000.crash", text: report(77, 98)},
+		{name: "not a core", file: "core.djinn.1000.4242", text: "process memory"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), c.file)
+			if err := os.WriteFile(path, []byte(c.text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if got := ofRun(path, 4242); got != c.want {
+				t.Errorf("ofRun = %v, want %v", got, c.want)
+			}
+		})
 	}
 }

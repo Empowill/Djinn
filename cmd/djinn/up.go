@@ -186,7 +186,7 @@ func runUp(args []string) (restart bool, err error) {
 	}
 	// Where this djinn up's output starts in the console log, read before it writes there: the start after a crash
 	// copies what it wrote last (abort.go).
-	console := consoleOffset(home)
+	console, consoleID := consoleOffset(home)
 	if p, ok := machine.ReadBrake(home); ok && !brakeFixed {
 		brakeMemory = p
 	}
@@ -257,19 +257,12 @@ func runUp(args []string) (restart bool, err error) {
 	if crashRead {
 		logx.L().Warn("what the last djinn up left", "pid", crash.run.Pid, "stderr", crash.source,
 			"lines", len(crash.lines), "core", crash.core, "no_core", crash.noCore)
-		if crash.core != "" {
-			go func() {
-				defer logx.Crash("keep the last core")
-				if err := copyCore(home, crash.core); err != nil {
-					logx.L().Warn("keep the last core", "core", crash.core, "err", err)
-					return
-				}
-				logx.L().Info("kept the last core", "core", keptCore(home, crash.core))
-			}()
+		if crash.core != "" || crash.later {
+			go keepCore(home, crash)
 		}
 	}
 	// A crash of this djinn up, or of its web process, leaves a core and how to find its standard error (abort.go).
-	noteRun(home, started, console)
+	noteRun(home, started, console, consoleID)
 	if did, err := armCores(); err != nil {
 		logx.L().Info("no core asked", "why", err)
 	} else {
