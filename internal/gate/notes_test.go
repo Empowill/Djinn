@@ -99,7 +99,7 @@ func TestNotesInFrench(t *testing.T) {
 			return "codegen", back("gate.back_timeout", map[string]string{"timeout": "50ms"})
 		}},
 		{"taken back, its process ended", func(t *testing.T, f *tasks) (string, func(string) string) {
-			ended := exec.Command("true")
+			ended := exec.Command(os.Args[0], "-test.run=^$") // The test binary, which ends at once: Windows has no true.
 			if err := ended.Run(); err != nil {
 				t.Fatal(err)
 			}
@@ -144,12 +144,8 @@ func TestNotesInFrench(t *testing.T) {
 			if want == english || strings.ContainsAny(want, "{}") {
 				t.Fatalf("the note in French %q, in English %q", want, english)
 			}
-			deadline := time.Now().Add(5 * time.Second)
-			for !slices.Contains(timed(f.noted()), want) {
-				if time.Now().After(deadline) {
-					t.Fatalf("W1's events: %q\nwant %q", f.noted(), want)
-				}
-				time.Sleep(10 * time.Millisecond)
+			if notes, ok := f.waitNoted(func(notes []string) bool { return slices.Contains(timed(notes), want) }); !ok {
+				t.Fatalf("W1's events: %q\nwant %q", notes, want)
 			}
 		})
 	}
