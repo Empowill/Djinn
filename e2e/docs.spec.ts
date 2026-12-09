@@ -79,7 +79,7 @@ test("the Grimoire opens on its splash, then its book and its concepts", async (
   await expect(nav.getByRole("link", { name: "Introduction" })).toBeVisible();
   await expect(nav.locator("a .nav-icon svg")).toHaveCount(36);
   await expect(page.locator("#words .card.word .word-icon svg")).toHaveCount(
-    21,
+    22,
   );
   // The keyboard shortcuts' card (W491): every key of the window, the history's and the wishes' among them.
   const keys = page.locator("#word-shortcuts");
