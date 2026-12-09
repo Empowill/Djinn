@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -205,8 +206,9 @@ func TestTeardownFreed(t *testing.T) {
 }
 
 // TestTeardownGone (L154): a worktree removed while Djinn was stopped runs its teardown at the next djinn up, told it
-// was gone, whether its task was cancelled, failed, stopped or interrupted; the next start runs nothing again. Its
-// name stays short: a test's folder with a long one reads as a key in the settings file (secretIn).
+// was gone, whether its task was cancelled, failed, stopped or interrupted, or left running or paused by a crash
+// (Greptile, PR #70: Recover interrupts it first); the next start runs nothing again. Its name stays short: a test's
+// folder with a long one reads as a key in the settings file (secretIn).
 func TestTeardownGone(t *testing.T) {
 	teardownTest(t)
 	in := integrating(t)
@@ -216,12 +218,20 @@ func TestTeardownGone(t *testing.T) {
 	for i, status := range []planv1.TaskStatus{
 		planv1.TaskStatus_TASK_STATUS_CANCELLED, planv1.TaskStatus_TASK_STATUS_FAILED,
 		planv1.TaskStatus_TASK_STATUS_STOPPED, planv1.TaskStatus_TASK_STATUS_INTERRUPTED,
+		planv1.TaskStatus_TASK_STATUS_STOPPED, planv1.TaskStatus_TASK_STATUS_STOPPED, // Running and paused at the crash.
 	} {
 		gone = append(gone, in.finished(t, "W"+strconv.Itoa(i+1), nil, func(task *planv1.Task) {
 			task.Status, task.Integration = status, nil
 		}))
 	}
 	in.down()
+	// Djinn crashed while W5's worker ran and W6's was paused: their tasks say so, and no djinn up saw them since.
+	for task, status := range map[*planv1.Task]planv1.TaskStatus{
+		gone[4]: planv1.TaskStatus_TASK_STATUS_RUNNING, gone[5]: planv1.TaskStatus_TASK_STATUS_PAUSED,
+	} {
+		task.Status, task.EndTime = status, nil
+		putStored(t, in.home, task, "work")
+	}
 	for _, task := range gone {
 		if err := os.RemoveAll(task.GetWorktree()); err != nil {
 			t.Fatal(err)
@@ -231,13 +241,43 @@ func TestTeardownGone(t *testing.T) {
 	teardownsIdle(t, in.h, in.projectID)
 	got := teardownRuns(t, out)
 	slices.Sort(got)
-	if want := []string{"gone_W1", "gone_W2", "gone_W3", "gone_W4"}; !slices.Equal(got, want) {
+	if want := []string{"gone_W1", "gone_W2", "gone_W3", "gone_W4", "gone_W5", "gone_W6"}; !slices.Equal(got, want) {
 		t.Errorf("runs %q; want %q, run at the start", got, want)
 	}
 	in.restart(t)
 	teardownsIdle(t, in.h, in.projectID)
 	if got := teardownRuns(t, out); len(got) != len(gone) {
 		t.Errorf("runs %q after a second start; want %d", got, len(gone))
+	}
+}
+
+// TestTeardownOnce (Greptile, PR #70): doors that queue one worktree's teardown at once, while it runs and after it
+// ended, run it once.
+func TestTeardownOnce(t *testing.T) {
+	teardownTest(t)
+	in := integrating(t)
+	out := t.TempDir()
+	in.withTeardown(t, teardownSays(out))
+	w1 := in.finished(t, "W1", nil, func(task *planv1.Task) {
+		task.Status, task.Integration = planv1.TaskStatus_TASK_STATUS_CANCELLED, nil
+	})
+	if err := os.RemoveAll(w1.GetWorktree()); err != nil {
+		t.Fatal(err)
+	}
+	project, err := store.Get[*planv1.Project](t.Context(), in.db, in.projectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Go(func() { in.h.WorktreeLeft(project, w1, teardownGone) })
+		}
+		wg.Wait()
+		teardownsIdle(t, in.h, in.projectID)
+	}
+	if got := teardownRuns(t, out); !slices.Equal(got, []string{"gone_W1"}) {
+		t.Errorf("runs %q; want one", got)
 	}
 }
 
