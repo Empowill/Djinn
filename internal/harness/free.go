@@ -123,7 +123,10 @@ type freeJob struct {
 type freed struct {
 	bytes                        uint64
 	worktree, scratch, branchCut bool
-	kept                         []kept
+	// unqueued: a worktree went, but its teardown could not be recorded: the task keeps its path, for the next djinn
+	// up to queue it (recoverTeardowns).
+	unqueued bool
+	kept     []kept
 }
 
 // kept is a part of a task the pass kept, and why: the window's band reads the part and the reason, the log the text.
@@ -561,12 +564,14 @@ func (h *Harness) freeTask(ctx context.Context, j freeJob) freed {
 			got.kept, treeKept = append(got.kept, kept{part: machinev1.DiskFreeingPart_DISK_FREEING_PART_WORKTREE, why: why}), true
 			break
 		}
-		if err := h.leaveWorktree(ctx, j.project, t, wt, false, teardownFreed); err != nil {
+		left, err := h.leaveWorktree(ctx, j.project, t, wt, false, teardownFreed)
+		if err != nil {
 			got.kept, treeKept = append(got.kept, kept{part: machinev1.DiskFreeingPart_DISK_FREEING_PART_WORKTREE,
 				why: keepErr("", err)}), true
 			break
 		}
 		got.worktree, got.bytes = true, got.bytes+sizes[wt]
+		got.unqueued = got.unqueued || left != ""
 		saved = append(saved, head)
 	}
 	if treeKept {
@@ -766,7 +771,7 @@ func (h *Harness) recordFreed(ctx context.Context, j freeJob, got freed, azimaLi
 			return err
 		}
 		changed := false
-		if got.worktree && t.GetWorktree() != "" && len(h.freeWorktrees(t)) == 0 {
+		if got.worktree && !got.unqueued && t.GetWorktree() != "" && len(h.freeWorktrees(t)) == 0 {
 			t.Worktree, changed = "", true
 		}
 		if got.scratch && t.GetScratch() != "" && len(h.freeScratch(t)) == 0 {

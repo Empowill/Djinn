@@ -637,7 +637,8 @@ func (h *Harness) dropWorktree(ctx context.Context, project *planv1.Project, t *
 	// git worktree remove refuses a worktree holding changes, its own status read: the status is read again only to say
 	// why it stays.
 	// Removed, or gone already, the worktree's teardown is queued (teardown.go); kept, it waits for another door.
-	if err := h.leaveWorktree(ctx, project, cur, cur.GetWorktree(), false, teardownIntegrated); err != nil {
+	left, err := h.leaveWorktree(ctx, project, cur, cur.GetWorktree(), false, teardownIntegrated)
+	if err != nil {
 		text = "worktree kept: " + err.Error()
 		if changes, err := git(ctx, cur.GetWorktree(), "status", "--porcelain"); err == nil && changes != "" {
 			text = "worktree kept: it holds changes not committed, " + cur.GetWorktree()
@@ -653,7 +654,7 @@ func (h *Harness) dropWorktree(ctx context.Context, project *planv1.Project, t *
 			return err
 		}
 		if !kept {
-			task.Worktree = ""
+			task.Worktree = left // Its path stays only when its teardown could not be recorded: the next djinn up queues it.
 			task.Scratch = ""
 		}
 		if err := tx.Journal(actorHarness, methodIntegrate, task); err != nil {

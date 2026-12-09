@@ -3555,7 +3555,8 @@ func (h *Harness) Clean(ctx context.Context, procedure string, req *planv1.TaskS
 	if err != nil {
 		return nil, plan.Status(err)
 	}
-	if err := h.leaveWorktree(ctx, project, task, task.GetWorktree(), req.GetForce(), teardownCleaned); err != nil {
+	left, err := h.leaveWorktree(ctx, project, task, task.GetWorktree(), req.GetForce(), teardownCleaned)
+	if err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("task %s: %w", task.GetCode(), err))
 	}
 	if task.GetScratch() != "" {
@@ -3566,7 +3567,7 @@ func (h *Harness) Clean(ctx context.Context, procedure string, req *planv1.TaskS
 	if task.GetBranch() != "" {
 		text += ", branch " + task.GetBranch() + " kept"
 	}
-	task.Worktree = ""
+	task.Worktree = left // Its path stays only when its teardown could not be recorded: the next djinn up queues it.
 	err = h.store.Tx(ctx, func(tx *store.Tx) error {
 		if err := tx.Journal(actorLocal, procedure, req); err != nil {
 			return err

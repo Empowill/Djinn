@@ -25,7 +25,8 @@ import (
 // The teardown (L154, decision Q875 A): the command a project declares in settings.teardown, which Djinn runs once a
 // task's worktree is gone, to take down what the worker left outside its processes (a stack's containers, say). It
 // runs after the worktree left, whatever took it (the doors below), never in it, in the background, one at a time per
-// project, from a queue of records on disk that the next djinn up runs again when a stop cuts one short.
+// project, from a queue of records on disk that the next djinn up runs again when a stop cuts one short. A record never
+// runs while its worktree is on disk: one kept with its deleted wish waits there until the developer removes it.
 
 // Why a worktree left, as DJINN_TEARDOWN_REASON tells the command.
 const (
@@ -42,7 +43,8 @@ const teardownLimit = 5 * time.Minute
 
 // teardownRecord is a teardown queued, as projects/<id>/teardown/<worktree>.json records it until it has run: written
 // before it starts, removed once it ended, run again by the next djinn up otherwise. It holds the command as the
-// configuration said it when the worktree left, and what the command is told.
+// configuration said it when the worktree left, and what the command is told; the command and the configuration's
+// commit are read again when it runs (liveTeardown).
 type teardownRecord struct {
 	Queued     time.Time `json:"queued"`
 	Project    string    `json:"project"`
@@ -109,14 +111,17 @@ func forgetTeardown(path string) {
 // leaveWorktree removes the worktree path of task t, in project's repository (removeWorktree), and, once it is gone,
 // queues the project's teardown for it, reason saying why it left; gone already, the reason is gone, and a prune that
 // fails is no error. A worktree git keeps (changes not committed, without force) queues nothing: it goes later, by
-// another door.
+// another door, and the error says why it stays.
+// It returns the path the task keeps as its worktree: none once its teardown is recorded, or when there is none to run;
+// path when the record could not be written (a disk full), so that the next djinn up finds the worktree gone and
+// queues its teardown then (recoverTeardowns); path with the error.
 func (h *Harness) leaveWorktree(
 	ctx context.Context, project *planv1.Project, t *planv1.Task, path string, force bool, reason string,
-) error {
+) (string, error) {
 	_, statErr := os.Stat(path)
 	if err := removeWorktree(ctx, project.GetDirectory(), path, force); err != nil {
 		if !errors.Is(statErr, fs.ErrNotExist) {
-			return err
+			return path, err
 		}
 		// Gone already: git's record of it stays until a prune that works, and nothing is kept.
 		logx.L().Warn("prune the worktree gone", "task", t.GetCode(), "worktree", path, "err", err)
@@ -124,44 +129,59 @@ func (h *Harness) leaveWorktree(
 	if errors.Is(statErr, fs.ErrNotExist) {
 		reason = teardownGone
 	}
-	h.queueTeardown(project, t, path, reason)
-	return nil
+	if err := h.queueTeardown(project, t, path, reason); err != nil {
+		logx.L().Error("teardown not recorded: the task keeps its worktree's path for the next djinn up",
+			"task", t.GetCode(), "worktree", path, "err", err)
+		return path, nil
+	}
+	return "", nil
 }
 
-// WorktreeLeft queues the teardown of the worktree of task, gone with its deleted wish (plan.WishWorkers): reason is
-// wish-deleted when the wish's deletion removed it, gone when it was gone already.
+// WorktreeLeft queues the teardown of the worktree of task, gone with its deleted wish, or kept with it
+// (plan.WishWorkers): reason is wish-deleted when the wish's deletion removed it, gone when it was gone already or is
+// kept. A kept worktree's record waits until the developer removes it; its task is gone with the wish, so the record
+// alone remembers it.
 func (h *Harness) WorktreeLeft(project *planv1.Project, task *planv1.Task, reason string) {
-	h.queueTeardown(project, task, task.GetWorktree(), reason)
+	if err := h.queueTeardown(project, task, task.GetWorktree(), reason); err != nil {
+		logx.L().Error("teardown not recorded", "task", task.GetCode(), "err", err)
+	}
 }
 
-// queueTeardown records the teardown of the worktree path of task t, gone, and starts the project's queue: when the
-// project declares one, and its teardown is not queued, nor has run, already.
-func (h *Harness) queueTeardown(project *planv1.Project, t *planv1.Task, path, reason string) {
+// configRef is the commit Djinn reads project's configuration on, as DJINN_CONFIG_REF tells the teardown: HEAD for a
+// repository without a reference branch, none for a folder without git.
+func configRef(home string, project *planv1.Project) string {
+	ref := plan.ProjectConfig(home, project).Commit
+	if ref == "" && project.GetGit() {
+		ref = "HEAD" // The configuration is read in the project's folder.
+	}
+	return ref
+}
+
+// queueTeardown records the teardown of the worktree path of task t, gone or kept, and starts the project's queue:
+// when the project declares one, and its teardown is not queued, nor has run, already. The error says the record could
+// not be written: the teardown is not queued.
+func (h *Harness) queueTeardown(project *planv1.Project, t *planv1.Task, path, reason string) error {
 	if h.home == "" || path == "" || project.GetId() == "" {
-		return
+		return nil
 	}
 	settings, err := plan.LoadSettings(h.home, project)
 	if settings.Teardown == "" {
 		if err != nil {
 			logx.L().Warn("teardown not queued: the settings do not read", "task", t.GetCode(), "err", err)
 		}
-		return
+		return nil
 	}
 	dir := teardownDir(h.home, project.GetId())
 	key := teardownKey(path)
 	for _, ext := range []string{".json", ".log"} {
 		if _, err := os.Stat(filepath.Join(dir, key+ext)); err == nil {
-			return // Queued, or run, already: by the reviewed task's door, or the review's.
+			return nil // Queued, or run, already: by the reviewed task's door, or the review's.
 		}
-	}
-	ref := plan.ProjectConfig(h.home, project).Commit
-	if ref == "" && project.GetGit() {
-		ref = "HEAD" // The configuration is read in the project's folder.
 	}
 	rec := teardownRecord{
 		Queued: time.Now(), Project: project.GetId(), ProjectDir: project.GetDirectory(), Task: t.GetId(),
-		Code: t.GetCode(), Wish: t.GetWishId(), Branch: t.GetBranch(), Worktree: path, ConfigRef: ref, Reason: reason,
-		Command: settings.Teardown,
+		Code: t.GetCode(), Wish: t.GetWishId(), Branch: t.GetBranch(), Worktree: path,
+		ConfigRef: configRef(h.home, project), Reason: reason, Command: settings.Teardown,
 	}
 	b, err := json.Marshal(rec)
 	if err == nil {
@@ -170,11 +190,11 @@ func (h *Harness) queueTeardown(project *planv1.Project, t *planv1.Task, path, r
 		}
 	}
 	if err != nil {
-		logx.L().Error("teardown not queued", "task", t.GetCode(), "err", err)
-		return
+		return err
 	}
 	logx.L().Info("teardown queued", "task", t.GetCode(), "reason", reason, "worktree", path)
 	h.kickTeardowns(project.GetId())
+	return nil
 }
 
 // kickTeardowns starts going through the project's queue, unless a goroutine does already or Djinn is closing.
@@ -218,8 +238,9 @@ func (h *Harness) teardownQueue(projectID string) {
 	}
 }
 
-// nextTeardown is the oldest teardown queued in dir, and its record's path; false for none. A record that does not
-// read is dropped.
+// nextTeardown is the oldest teardown queued in dir whose worktree is gone, and its record's path; false for none. A
+// record that does not read is dropped; one whose worktree is on disk waits (gone, it runs at the next djinn up, or the
+// next time a teardown of its project is queued).
 func nextTeardown(dir string) (teardownRecord, string, bool) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -245,6 +266,9 @@ func nextTeardown(dir string) (teardownRecord, string, bool) {
 			_ = os.Remove(path)
 			continue
 		}
+		if _, err := os.Lstat(rec.Worktree); !errors.Is(err, fs.ErrNotExist) {
+			continue // Kept, or made again: it waits until it goes.
+		}
 		all = append(all, queued{rec, path})
 	}
 	if len(all) == 0 {
@@ -265,6 +289,11 @@ func (h *Harness) runTeardown(rec teardownRecord, path string) {
 		_ = os.Remove(path)
 		logx.L().Info("teardown ended", "task", rec.Code, "reason", rec.Reason, "result", text)
 		h.teardownLine(rec, "teardown: "+text)
+	}
+	rec, why := h.liveTeardown(rec)
+	if why != "" {
+		done("not run: " + why)
+		return
 	}
 	log, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
@@ -326,6 +355,30 @@ func (h *Harness) runTeardown(rec teardownRecord, path string) {
 	}
 }
 
+// liveTeardown is rec with the command its project declares now, and the commit its configuration is read on now, as
+// setup and the checks are read each time they run: a teardown turned off since the worktree left does not run, and
+// why says so. Settings that do not read now keep the recorded command.
+func (h *Harness) liveTeardown(rec teardownRecord) (teardownRecord, string) {
+	project, err := store.Get[*planv1.Project](context.Background(), h.store, rec.Project)
+	if errors.Is(err, store.ErrNotFound) {
+		return rec, "its project is gone"
+	}
+	if err != nil {
+		logx.L().Warn("teardown runs as recorded: its project does not read", "task", rec.Code, "err", err)
+		return rec, ""
+	}
+	settings, err := plan.LoadSettings(h.home, project)
+	switch {
+	case settings.Teardown != "":
+		rec.Command, rec.ConfigRef = settings.Teardown, configRef(h.home, project)
+	case err != nil:
+		logx.L().Warn("teardown runs as recorded: the settings do not read", "task", rec.Code, "err", err)
+	default:
+		return rec, "settings.teardown is not set any more"
+	}
+	return rec, ""
+}
+
 // shortDuration is d as a line says it: 5 min, 300 ms.
 func shortDuration(d time.Duration) string {
 	switch {
@@ -347,7 +400,10 @@ func (h *Harness) teardownLine(rec teardownRecord, text string) {
 }
 
 // recoverTeardowns, at djinn up, starts the queues the last djinn up left, then queues the teardown of each ended
-// task whose worktree is gone without Djinn removing it: by hand, or while Djinn was stopped.
+// task whose worktree is gone without Djinn removing it: by hand, or while Djinn was stopped; or removed when its
+// record could not be written. Ended is done, cancelled, failed, stopped or interrupted: an interrupted task whose
+// worktree is gone is not resumed by itself (resumable); made again later, its worktree holds the record back
+// (nextTeardown).
 func (h *Harness) recoverTeardowns(ctx context.Context, tasks []*planv1.Task) {
 	if h.home == "" {
 		return
@@ -365,7 +421,9 @@ func (h *Harness) recoverTeardowns(ctx context.Context, tasks []*planv1.Task) {
 	projects := map[string]*planv1.Project{}
 	for _, t := range tasks {
 		switch t.GetStatus() {
-		case planv1.TaskStatus_TASK_STATUS_DONE, planv1.TaskStatus_TASK_STATUS_CANCELLED:
+		case planv1.TaskStatus_TASK_STATUS_DONE, planv1.TaskStatus_TASK_STATUS_CANCELLED,
+			planv1.TaskStatus_TASK_STATUS_FAILED, planv1.TaskStatus_TASK_STATUS_STOPPED,
+			planv1.TaskStatus_TASK_STATUS_INTERRUPTED:
 		default:
 			continue
 		}
@@ -381,7 +439,9 @@ func (h *Harness) recoverTeardowns(ctx context.Context, tasks []*planv1.Task) {
 			projects[t.GetProjectId()] = p
 		}
 		if p != nil {
-			h.queueTeardown(p, t, t.GetWorktree(), teardownGone)
+			if err := h.queueTeardown(p, t, t.GetWorktree(), teardownGone); err != nil {
+				logx.L().Error("teardown not recorded: the next djinn up tries again", "task", t.GetCode(), "err", err)
+			}
 		}
 	}
 }
