@@ -914,6 +914,7 @@ and its log (`~/.gemini/antigravity-cli/log/cli-<second>.log`) show:
 | A background command and its end       | `antigravity/background-task.jsonl`  | **real**, W308 and W16  | a tool step `ACTIVE` until its end, the held steps, a silent system message           |
 | A command that never ends              | `antigravity/command-runs.jsonl`     | **real**, W308, 1.4.1   | the idle timer waits for the tool cap instead of stopping (`TestAgyStreamIdle`)        |
 | agy retries its idle model call        | `antigravity/error-message.jsonl`    | **real**, W308, 1.4.1   | the `error_message` step as `OTHER`; the turn goes on, nothing continued               |
+| An image named by its path             | `antigravity/image-read.jsonl`       | **real**, W1447, 1.5.24 | `read_file` shows the image to the model, which reads its text: a file handed to the lead reaches an agy worker (L143) |
 
 **Model retry prompts (W258, W281, 2026-10-10).** agy sometimes ends its turn on its own internal retry prompts to
 its model (improperly formatted function call, exceeding the output token limit, or transient model retry errors)

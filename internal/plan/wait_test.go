@@ -184,4 +184,10 @@ func TestDecisionPrompt(t *testing.T) {
 	if got, want := DecisionPrompt(yes), "Decision Q52: yes. Go on with your task."; got != want {
 		t.Errorf("DecisionPrompt = %q, want %q", got, want)
 	}
+	// The files handed with the answer follow, for the worker that asked to read (W1584).
+	yes.Answer.Files = []string{"Files: /h/wishes/w/files/a.png (image/png, 2 KB)"}
+	if got, want := DecisionPrompt(yes), "Decision Q52: yes. Go on with your task.\n\nThe answer hands you these files: "+
+		"read them before you go on.\nFiles: /h/wishes/w/files/a.png (image/png, 2 KB)"; got != want {
+		t.Errorf("DecisionPrompt = %q, want %q", got, want)
+	}
 }

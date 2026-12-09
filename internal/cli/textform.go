@@ -48,7 +48,7 @@ var textForms = map[protoreflect.FullName]textForm{
 			return querytext.Group(ctx, s, collectionOf(req), schemaTypes(l))
 		},
 		write: func(m proto.Message) string { return querytext.GroupText(m.(*queryv1.GroupBy)) }},
-	"plan.v1.LeadFile": {help: "a file's path, read on this machine: djinn lead tell hands it to the lead",
+	"plan.v1.LeadFile": {help: "a file's path, read on this machine: djinn lead tell or question answer hands it to the lead",
 		read: func(_ context.Context, s string, _ protoreflect.Message, _ lookup) (proto.Message, error) {
 			return readLeadFile(s)
 		},

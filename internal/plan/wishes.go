@@ -16,6 +16,8 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	planv1 "github.com/empowill/djinn/gen/go/plan/v1"
+	"github.com/empowill/djinn/internal/logx"
+	"github.com/empowill/djinn/internal/media"
 	"github.com/empowill/djinn/internal/store"
 )
 
@@ -308,7 +310,7 @@ func place(ctx context.Context, tx *store.Tx, wish *planv1.Wish, to int) ([]*pla
 // Delete deletes a wish and everything that belongs to it: its tasks and their events, its questions, its blocks.
 // Its workers stop first: an active wish is paused, which the journal records, so that no task of it starts again.
 // Once it is gone, each task's worktree that holds no work is removed (cleanWorktree); the others stay, the response
-// says why. Every branch stays. An inbox item routed to it forgets it.
+// says why. Every branch stays, its files handed to the lead do not. An inbox item routed to it forgets it.
 func (w *Wishes) Delete(
 	ctx context.Context, req *connect.Request[planv1.WishServiceDeleteRequest],
 ) (*connect.Response[planv1.WishServiceDeleteResponse], error) {
@@ -424,6 +426,10 @@ func (w *Wishes) Delete(
 		if w.Home != "" {
 			os.RemoveAll(TilasmDir(w.Home, t.GetId()))
 		}
+	}
+	// The files handed to the lead about it live and die with it.
+	if err := media.Drop(w.Home, id); err != nil {
+		logx.L().Warn("the files handed to the lead about a deleted wish stay", "wish", id, "err", err)
 	}
 	res.Kept, res.WorktreesRemoved = cleanWorktrees(ctx, w.Store, tasks)
 	return connect.NewResponse(res), nil

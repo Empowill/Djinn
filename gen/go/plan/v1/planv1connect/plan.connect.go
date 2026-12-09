@@ -198,6 +198,8 @@ const (
 	LeadServiceTellProcedure = "/plan.v1.LeadService/Tell"
 	// LeadServiceSayProcedure is the fully-qualified name of the LeadService's Say RPC.
 	LeadServiceSayProcedure = "/plan.v1.LeadService/Say"
+	// LeadServiceDescribeProcedure is the fully-qualified name of the LeadService's Describe RPC.
+	LeadServiceDescribeProcedure = "/plan.v1.LeadService/Describe"
 	// LeadServiceJournalProcedure is the fully-qualified name of the LeadService's Journal RPC.
 	LeadServiceJournalProcedure = "/plan.v1.LeadService/Journal"
 	// LeadServiceSessionsProcedure is the fully-qualified name of the LeadService's Sessions RPC.
@@ -2368,6 +2370,12 @@ type LeadServiceClient interface {
 	// characters on one line, never a discussion; what is longer goes in a question or a block. A worker cannot call
 	// it.
 	Say(context.Context, *connect.Request[v1.LeadServiceSayRequest]) (*connect.Response[v1.LeadServiceSayResponse], error)
+	// Describe in one line a file handed to the lead with a message, once opened: an image's description is what an
+	// agent that cannot see it acts on. Djinn writes it in the file's block, or for a file handed about no wish in the
+	// index of the lead's folder, and adds it to the line "Files: <path>" of the prompts that name the file afterwards.
+	// Takes the path of a file kept in a wish's folder or the lead's (the one its line names); a second description
+	// replaces the first.
+	Describe(context.Context, *connect.Request[v1.LeadServiceDescribeRequest]) (*connect.Response[v1.LeadServiceDescribeResponse], error)
 	// The lead's journal while Djinn drives it: a paragraph per batch, the latest last, saying who led it (agent, model,
 	// session), the events it took, the commands it ran, the text that ended its turn and what it cost. Each batch's
 	// prompt carries the latest entries of its wishes; this prints them for the developer.
@@ -2510,6 +2518,12 @@ func NewLeadServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(leadServiceMethods.ByName("Say")),
 			connect.WithClientOptions(opts...),
 		),
+		describe: connect.NewClient[v1.LeadServiceDescribeRequest, v1.LeadServiceDescribeResponse](
+			httpClient,
+			baseURL+LeadServiceDescribeProcedure,
+			connect.WithSchema(leadServiceMethods.ByName("Describe")),
+			connect.WithClientOptions(opts...),
+		),
 		journal: connect.NewClient[v1.LeadServiceJournalRequest, v1.LeadServiceJournalResponse](
 			httpClient,
 			baseURL+LeadServiceJournalProcedure,
@@ -2631,6 +2645,7 @@ type leadServiceClient struct {
 	event         *connect.Client[v1.LeadServiceEventRequest, v1.LeadServiceEventResponse]
 	tell          *connect.Client[v1.LeadServiceTellRequest, v1.LeadServiceTellResponse]
 	say           *connect.Client[v1.LeadServiceSayRequest, v1.LeadServiceSayResponse]
+	describe      *connect.Client[v1.LeadServiceDescribeRequest, v1.LeadServiceDescribeResponse]
 	journal       *connect.Client[v1.LeadServiceJournalRequest, v1.LeadServiceJournalResponse]
 	sessions      *connect.Client[v1.LeadServiceSessionsRequest, v1.LeadServiceSessionsResponse]
 	show          *connect.Client[v1.LeadServiceShowRequest, v1.LeadServiceShowResponse]
@@ -2693,6 +2708,11 @@ func (c *leadServiceClient) Tell(ctx context.Context, req *connect.Request[v1.Le
 // Say calls plan.v1.LeadService.Say.
 func (c *leadServiceClient) Say(ctx context.Context, req *connect.Request[v1.LeadServiceSayRequest]) (*connect.Response[v1.LeadServiceSayResponse], error) {
 	return c.say.CallUnary(ctx, req)
+}
+
+// Describe calls plan.v1.LeadService.Describe.
+func (c *leadServiceClient) Describe(ctx context.Context, req *connect.Request[v1.LeadServiceDescribeRequest]) (*connect.Response[v1.LeadServiceDescribeResponse], error) {
+	return c.describe.CallUnary(ctx, req)
 }
 
 // Journal calls plan.v1.LeadService.Journal.
@@ -2836,6 +2856,12 @@ type LeadServiceHandler interface {
 	// characters on one line, never a discussion; what is longer goes in a question or a block. A worker cannot call
 	// it.
 	Say(context.Context, *connect.Request[v1.LeadServiceSayRequest]) (*connect.Response[v1.LeadServiceSayResponse], error)
+	// Describe in one line a file handed to the lead with a message, once opened: an image's description is what an
+	// agent that cannot see it acts on. Djinn writes it in the file's block, or for a file handed about no wish in the
+	// index of the lead's folder, and adds it to the line "Files: <path>" of the prompts that name the file afterwards.
+	// Takes the path of a file kept in a wish's folder or the lead's (the one its line names); a second description
+	// replaces the first.
+	Describe(context.Context, *connect.Request[v1.LeadServiceDescribeRequest]) (*connect.Response[v1.LeadServiceDescribeResponse], error)
 	// The lead's journal while Djinn drives it: a paragraph per batch, the latest last, saying who led it (agent, model,
 	// session), the events it took, the commands it ran, the text that ended its turn and what it cost. Each batch's
 	// prompt carries the latest entries of its wishes; this prints them for the developer.
@@ -2974,6 +3000,12 @@ func NewLeadServiceHandler(svc LeadServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(leadServiceMethods.ByName("Say")),
 		connect.WithHandlerOptions(opts...),
 	)
+	leadServiceDescribeHandler := connect.NewUnaryHandler(
+		LeadServiceDescribeProcedure,
+		svc.Describe,
+		connect.WithSchema(leadServiceMethods.ByName("Describe")),
+		connect.WithHandlerOptions(opts...),
+	)
 	leadServiceJournalHandler := connect.NewUnaryHandler(
 		LeadServiceJournalProcedure,
 		svc.Journal,
@@ -3101,6 +3133,8 @@ func NewLeadServiceHandler(svc LeadServiceHandler, opts ...connect.HandlerOption
 			leadServiceTellHandler.ServeHTTP(w, r)
 		case LeadServiceSayProcedure:
 			leadServiceSayHandler.ServeHTTP(w, r)
+		case LeadServiceDescribeProcedure:
+			leadServiceDescribeHandler.ServeHTTP(w, r)
 		case LeadServiceJournalProcedure:
 			leadServiceJournalHandler.ServeHTTP(w, r)
 		case LeadServiceSessionsProcedure:
@@ -3178,6 +3212,10 @@ func (UnimplementedLeadServiceHandler) Tell(context.Context, *connect.Request[v1
 
 func (UnimplementedLeadServiceHandler) Say(context.Context, *connect.Request[v1.LeadServiceSayRequest]) (*connect.Response[v1.LeadServiceSayResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("plan.v1.LeadService.Say is not implemented"))
+}
+
+func (UnimplementedLeadServiceHandler) Describe(context.Context, *connect.Request[v1.LeadServiceDescribeRequest]) (*connect.Response[v1.LeadServiceDescribeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("plan.v1.LeadService.Describe is not implemented"))
 }
 
 func (UnimplementedLeadServiceHandler) Journal(context.Context, *connect.Request[v1.LeadServiceJournalRequest]) (*connect.Response[v1.LeadServiceJournalResponse], error) {

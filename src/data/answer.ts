@@ -3,8 +3,15 @@
 // answers, and a refusal brings the question back as it was, in its place, the call's error thrown for the toast.
 // A read or a watch message that left before the answer never brings it back meanwhile (store.answerAhead). An
 // answer djinn stores as a round, not an answer (an Iterate option within its rounds), comes back open: the copy
-// shown ahead is taken back first, or it would hold the question answered against every copy from djinn.
-import { type Choice, Closer } from "../../gen/ts/plan/v1/plan_pb";
+// shown ahead is taken back first, or it would hold the question answered against every copy from djinn. The files
+// joined to the note go with it (QuestionServiceAnswerRequest.files).
+import type { MessageInitShape } from "@bufbuild/protobuf";
+
+import {
+  type Choice,
+  Closer,
+  type LeadFileSchema,
+} from "../../gen/ts/plan/v1/plan_pb";
 import type { Store } from "./store";
 
 export async function sendAnswer(
@@ -13,6 +20,7 @@ export async function sendAnswer(
   id: string,
   choice: Choice,
   note: string,
+  files: MessageInitShape<typeof LeadFileSchema>[] = [],
 ): Promise<void> {
   const takeBack = store.answerAhead(wishId, id, {
     choice,
@@ -26,6 +34,7 @@ export async function sendAnswer(
       note,
       wishId,
       by: Closer.DEVELOPER,
+      files,
     });
     const stored = res.question;
     if (stored && !stored.answer && !stored.withdrawal) takeBack();
