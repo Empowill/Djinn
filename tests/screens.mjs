@@ -192,6 +192,7 @@ export {
   BranchPicker,
   WishDescription,
   WishModels,
+  WishRights,
   WishTitle,
   batchCost,
   leadTrouble,

@@ -322,7 +322,7 @@ What a worker may do is decided in this order, the first that applies:
    starts it again, allowed to edit and to run no command; **No** keeps it reading. The question also comes as a
    notification, **Permission asked**, which you may answer from the notification itself.
 
-The wish's **Rights**, on its Wish tab, say for each project what its workers may do, on top of the project's own
+The wish's **Rights**, a chip in its head, say for each project what its workers may do, on top of the project's own
 configuration; **The project decides** gives no right of its own. See [Rights](#rights).
 
 ### What no worker does

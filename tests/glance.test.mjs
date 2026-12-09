@@ -334,8 +334,8 @@ test("the glance lists watchers on top, then every worker in one order by state:
     view,
     /<div class="glance-line"><span class="name">Ship the lamp<\/span>/,
   );
-  // Its journal and rights below both columns.
-  assert.match(view, /<div class="main-after">/);
+  // Its rights are a chip in its head, no longer a section below both columns.
+  assert.doesNotMatch(view, /main-after|wish-rights"/);
 
   // The side panel counts the paused workers, beside the others, and on the folded rail's corner.
   const side = (collapsed) =>
