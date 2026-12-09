@@ -1467,7 +1467,7 @@ const workerHandRule = "Write any scratch file, temporary data, screenshot, buil
 
 // workerCheckRule (Q246): what an agent can check, it checks; the developer runs no command to verify a worker's work.
 const workerCheckRule = "Never ask the developer for a check, a measure, a log to read, a CI result to look at or a command to run: do it yourself when you can; otherwise say in your final note what remains to verify, and the lead spawns a task for it or lets a watcher report it (a CI result comes from the PR's babysit watcher)."
-const workerMoveRule = "A question to the developer is only for a decision or a move only a person can make (grant a right, push a tag, open or merge a PR, start a release, check on a Mac or Windows Djinn does not have, install): ask it with `djinn question ask` before you end. " + plan.QuestionShape
+const workerMoveRule = "A question to the developer is only for a decision or a move only a person can make (grant a right, push a tag, open or merge a PR, start a release, check on a Mac or Windows Djinn does not have, install): ask it with `djinn question ask` before you end. " + plan.MoveOptionsRule + " " + plan.QuestionShape
 
 // workerCommitRule (W360): a worker that edits a worktree commits its work itself; Djinn commits nothing for it, and
 // starts a review worker on what it leaves (docs/team-settings.md#integration). Review and correction workers are
