@@ -636,12 +636,11 @@ func (h *Harness) dropWorktree(ctx context.Context, project *planv1.Project, t *
 	// A review worker works in the worktree of the task it reviews: the second of them finds it removed already.
 	// git worktree remove refuses a worktree holding changes, its own status read: the status is read again only to say
 	// why it stays.
-	if _, err := os.Stat(cur.GetWorktree()); !errors.Is(err, os.ErrNotExist) {
-		if err := removeWorktree(ctx, project.GetDirectory(), cur.GetWorktree(), false); err != nil {
-			text = "worktree kept: " + err.Error()
-			if changes, err := git(ctx, cur.GetWorktree(), "status", "--porcelain"); err == nil && changes != "" {
-				text = "worktree kept: it holds changes not committed, " + cur.GetWorktree()
-			}
+	// Removed, or gone already, the worktree's teardown is queued (teardown.go); kept, it waits for another door.
+	if err := h.leaveWorktree(ctx, project, cur, cur.GetWorktree(), false, teardownIntegrated); err != nil {
+		text = "worktree kept: " + err.Error()
+		if changes, err := git(ctx, cur.GetWorktree(), "status", "--porcelain"); err == nil && changes != "" {
+			text = "worktree kept: it holds changes not committed, " + cur.GetWorktree()
 		}
 	}
 	kept := strings.HasPrefix(text, "worktree kept")

@@ -208,6 +208,8 @@ type Settings struct {
 	Generated                []string
 	Generate, Setup, Install string
 	TestOne                  string
+	// Teardown is the command Djinn runs once a task's worktree is gone (L154), empty when not set.
+	Teardown string
 	// The checks Djinn runs before it merges a task's work and before it pushes, in the order the file names them.
 	Checks []*planv1.ProjectCheck
 	// How many correction workers Djinn starts for a batch that conflicts in code or tests red, before it asks.
@@ -256,7 +258,7 @@ type Settings struct {
 	QuestionProviderFrom, QuestionModelFrom, QuestionBudgetFrom                                        planv1.SettingSource
 	MainBranchFrom, MergeMainFrom, MergeMainEveryFrom, InstallReleasesFrom, PushFrom, PushStrategyFrom planv1.SettingSource
 	InstallQuestionsFrom, BabysitFrom, WatchCommandsFrom, InstallBuildsFrom                            planv1.SettingSource
-	ServeCommandsFrom, GatesOffFrom, ConfigBranchFrom                                                  planv1.SettingSource
+	ServeCommandsFrom, GatesOffFrom, ConfigBranchFrom, TeardownFrom                                    planv1.SettingSource
 }
 
 // CanReadOnly tells whether a provider can run a question worker (read-only).
@@ -318,7 +320,7 @@ func ResolveSettings(repo, dev *planv1.ProjectSettings) Settings {
 		InstallQuestions: DefaultInstallQuestions,
 		MainBranchFrom:   def, MergeMainFrom: def, MergeMainEveryFrom: def, InstallReleasesFrom: def, PushFrom: def, PushStrategyFrom: def,
 		InstallQuestionsFrom: def, Babysit: true, BabysitFrom: def, WatchCommandsFrom: def, ServeCommandsFrom: def, GatesOffFrom: def, InstallBuilds: true, InstallBuildsFrom: def,
-		ConfigBranchFrom: def,
+		ConfigBranchFrom: def, TeardownFrom: def,
 	}
 	questionModel := false // a file set it
 	for _, f := range []struct {
@@ -350,6 +352,9 @@ func ResolveSettings(repo, dev *planv1.ProjectSettings) Settings {
 		}
 		if f.settings.Setup != nil {
 			s.Setup, s.SetupFrom = f.settings.GetSetup(), f.from
+		}
+		if f.settings.Teardown != nil {
+			s.Teardown, s.TeardownFrom = f.settings.GetTeardown(), f.from
 		}
 		if checks := fileChecks(f.settings); len(checks) > 0 {
 			s.Checks, s.ChecksFrom = checks, f.from
@@ -643,6 +648,7 @@ func (s Settings) Rows() []*planv1.ProjectSetting {
 		{Name: "generated", Value: strings.Join(s.Generated, ","), Source: s.GeneratedFrom},
 		{Name: "generate", Value: s.Generate, Source: s.GenerateFrom},
 		{Name: "setup", Value: s.Setup, Source: s.SetupFrom},
+		{Name: "teardown", Value: s.Teardown, Source: s.TeardownFrom},
 		{Name: "checks", Value: ChecksText(s.Checks), Source: s.ChecksFrom},
 		{Name: "test_one", Value: s.TestOne, Source: s.TestOneFrom},
 		{Name: "correction_attempts", Value: strconv.Itoa(s.CorrectionAttempts), Source: s.AttemptsFrom},

@@ -139,15 +139,19 @@ install, say, so that the window offers again to install the builds Djinn pushes
 Djinn reads both files each time a task is spawned, from the project's folder as your checkout has it, not from any
 worker's worktree. A task keeps what it got: changing a file changes the tasks to come.
 
-### What the settings say
+### Every setting
+
+Every setting a project may have, in one place. Each is read from the team's djinn.yaml and from your own file, yours
+winning, unless the table says otherwise.
 
 | Setting | What it decides | When unset |
 | --- | --- | --- |
 | Agent and model | Which agent runs the workers (Claude Code, Codex, Antigravity), and its model; the corrections and reviews Djinn starts by itself too, whatever agent the repaired task ran on. | Claude Code, its default model |
 | Budget | The most one worker may spend, when its agent can enforce it. | No limit |
 | Branch names | How each worker's branch is named, from the task's code, its title and a unique part. | Code, title, unique part |
-| Checks | What Djinn runs before it merges a task's work, before it pushes, or both. See [Gates](#gates). | None: see below |
+| Checks | What Djinn runs before it merges a task's work, before it pushes, or both, each through a gate of its name. See [Gates](#gates). The former name of a check before each commit still reads. | None: see below |
 | Setup | What makes a fresh worktree ready, such as installing dependencies. | None |
+| Teardown | What Djinn runs once a task's worktree is gone, to take down what its worker left outside its processes, such as the containers of a stack. See below. | Nothing runs |
 | Generated files | Files code generation makes, and the command that makes them: a conflict only there is settled by running it again. | None |
 | Targeted tests | How a worker runs only the tests covering what it changed. | The worker finds them |
 | Correction attempts | How many correction workers Djinn starts on failed work before it asks you. See [Merges and corrections](#merges-and-corrections). | Two |
@@ -156,11 +160,60 @@ worker's worktree. A task keeps what it got: changing a file changes the tasks t
 | Push strategy | One branch per wish, or per azima. See [Push strategy](#push-strategy). | Per wish |
 | Babysitting | Whether a pull request a task opens is watched by itself. See [Pull and merge requests](#pull-requests). | On, when a skill declares how |
 | Install | What installs the build Djinn pushed; the window then proposes it. | Nothing proposed |
+| Asking to install | When Djinn asks you to install and restart a build: always, only when needed, or never. | Always |
+| Releases and builds | For the project a Djinn was built from: whether a newer release, and a build Djinn pushed of its own line, install by themselves, the restart left to your click. | Both on |
 | Investigators | Whether **Enlighten me** sends a worker, and which agent, model and budget it gets. See [Enlighten me](#enlighten). | On; Sonnet under Claude Code; two dollars each |
 | Workers' instructions | What each kind of worker is told at its launch, besides Djinn's own words: see below. | The Summoning Circle's, else nothing |
 
-Two settings are read from **your file only**, never the repository's: the commands you allow a watcher, and those you
-allow an ifrit's serve. A repository that sets them is warned, and ignored: it lists its commands in its permissions.
+Four settings are read from **your file only**, never the repository's, which is warned and ignored when it sets them:
+
+| Setting | What it decides | When unset |
+| --- | --- | --- |
+| Watcher commands | The commands you allow a watcher, besides those the permissions list. | None |
+| Serve commands | The commands you allow an ifrit's serve, by the same rule. | None |
+| Gates turned off | The gates of djinn.yaml you turn off on this machine. See [Gates](#gates). | None |
+| Configuration branch | The branch Djinn reads the configuration on, to try it before it merges: see below. | The reference branch |
+
+### When a worktree leaves
+
+A task's worktree leaves by one of six doors: its work merged into its wish's branch, its task cancelled, a clean of
+the task asked on the command line, the disk freed, its wish deleted, or gone without Djinn, removed by hand or while
+Djinn was stopped, which the next start finds. A worktree holding changes not committed stays, but for a cancellation,
+and leaves later by another door.
+
+Without any setting, Djinn already cleans up behind a worker:
+
+- **Its processes.** Each process a worker starts carries a mark its children inherit. When the worker ends, Djinn stops
+  every process left with that mark, even one that left its group: a dev server, a test Djinn, a browser. Djinn's own
+  stop stops them too, and its next start stops what a crash left.
+- **Its scratch folder** goes with the worktree, by each door.
+- **Its worktree** goes, its branch kept, unless it holds changes not committed.
+
+What a worker starts outside its processes outlives it: containers belong to Docker, their volumes and images stay. The
+**teardown** setting is for those. Djinn runs it once the worktree is gone, whatever the door, never for a worktree
+kept:
+
+- **Where.** Through the system's shell, in a folder of the project in Djinn's data folder, never in the worktree, gone,
+  nor in your copy. In the background, one at a time per project, for five minutes at most, then stopped; it stops with
+  Djinn, as a worker's processes do.
+- **What it is told.** The worktree's path, which no longer exists: the command finds by it what was started there, a
+  container's label say. Also the task, its code, its wish and its branch, kept; the project's folder; the worktree's
+  loopback address, none yet; the commit Djinn read the configuration on; and why the worktree left, among merged,
+  cancelled, cleaned, freed, wish deleted and gone.
+- **What it says.** Its output goes to a log in that folder, and one line to the task's events: done and how long, or
+  its exit code and its log. A failure blocks nothing, neither the merge, the cancellation nor the deletion, and Djinn
+  neither runs it again nor asks.
+- **A stop of Djinn.** Each teardown is recorded before it starts and forgotten once it ended: one a stop cut short runs
+  again at the next start, as do those still queued. A worktree runs its teardown once, even when a review worker
+  shares it.
+- **Its rights.** The command comes from the team's djinn.yaml, read on the reference branch: a worker that changes it
+  in its branch changes nothing before the merge. It runs with Djinn's own rights, outside any worker's sandbox, and
+  runs no file of the worktree.
+
+A teardown longer than a line belongs in a script of the repository, useful without Djinn too. The setting reads the
+script in the commit Djinn read the configuration on, which Djinn hands it, and pipes it to the shell: never the copy in
+your folder, nor a task's branch, which would run unreviewed code with Djinn's rights. The script counts once merged,
+like the setting that calls it. Djinn's team settings document, in its repository, gives the exact line.
 
 ### Workers' instructions
 

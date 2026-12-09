@@ -56,7 +56,7 @@ func teamSettingsIn(dir string) (*planv1.ProjectSettings, string, bool, error) {
 }
 
 // settingsLines say what changed in the team's settings, under settings: in its djinn.yaml, from old to new: the
-// section itself, its checks, its setup, the reference branch it names, then the names of the other settings it
+// section itself, its checks, its setup, its teardown, the reference branch it names, then the names of the other settings it
 // changes.
 func settingsLines(old, next string) []*planv1.ConfigChangeLine {
 	o, _, oHas, oErr := teamSettingsIn(old)
@@ -90,6 +90,13 @@ func settingsLines(old, next string) []*planv1.ConfigChangeLine {
 		out = append(out, settings("The setup is now %s.", n.GetSetup()))
 	}
 	switch {
+	case o.GetTeardown() == n.GetTeardown():
+	case n.GetTeardown() == "":
+		out = append(out, settings("The project has no teardown any more."))
+	default:
+		out = append(out, settings("The teardown is now %s.", n.GetTeardown()))
+	}
+	switch {
 	case o.GetMainBranch() == n.GetMainBranch():
 	case n.GetMainBranch() == "":
 		out = append(out, line(topicBranch, "", false, "The team's file no longer names a reference branch."))
@@ -98,7 +105,7 @@ func settingsLines(old, next string) []*planv1.ConfigChangeLine {
 			"The team's file names the reference branch %s: Djinn follows it, unless your own file names another.",
 			n.GetMainBranch()))
 	}
-	if names := changedFields(o, n, "checks", "setup", "main_branch"); len(names) > 0 {
+	if names := changedFields(o, n, "checks", "setup", "teardown", "main_branch"); len(names) > 0 {
 		out = append(out, settings("The team's settings change %s.", strings.Join(names, ", ")))
 	}
 	return out

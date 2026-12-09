@@ -155,6 +155,7 @@
     "word-skills": ["scroll", "work"],
     "word-summoning-circle": ["compass", "lead"],
     "word-usage": ["coins", "run"],
+    "word-teardown": ["wrench", "work"],
     "word-shortcuts": ["keyboard", "run"],
   };
 

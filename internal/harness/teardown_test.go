@@ -1,0 +1,299 @@
+package harness
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+
+	planv1 "github.com/empowill/djinn/gen/go/plan/v1"
+	"github.com/empowill/djinn/internal/store"
+)
+
+// teardownTest skips on Windows: the teardowns of these tests are sh scripts (cmd /C runs them there).
+func teardownTest(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the teardowns of these tests are sh scripts")
+	}
+	t.Parallel()
+}
+
+// teardownSays is a teardown that writes, in out, a line per run to runs.txt: the reason and the task's code, then
+// "exists" when the worktree is still there; and the DJINN_ variables it gets and the folder it runs in, to
+// env-<code>.txt.
+func teardownSays(out string) string {
+	return `echo "$DJINN_TEARDOWN_REASON $DJINN_TASK_CODE" >> '` + out + `/runs.txt'; ` +
+		`if test -e "$DJINN_WORKTREE"; then echo exists >> '` + out + `/runs.txt'; fi; ` +
+		`{ env | grep '^DJINN_' | sort; echo "PWD=$(pwd)"; } > '` + out + `/env-'"$DJINN_TASK_CODE"'.txt'`
+}
+
+// withTeardown sets the project's teardown to command, in the developer's file of the integration test.
+func (in *integration) withTeardown(t *testing.T, command string) {
+	t.Helper()
+	writeFile(t, in.home, filepath.Join("projects", in.projectID, "settings.txtpb"),
+		"generated: \"gen/**\"\ngenerate: \"gen\"\ntest: \"test\"\nmerge_main: MERGE_MAIN_OFF\nteardown: "+
+			strconv.Quote(command)+"\n")
+}
+
+// teardownsIdle waits until the project has no teardown queued nor running.
+func teardownsIdle(t *testing.T, h *Harness, projectID string) {
+	t.Helper()
+	dir := teardownDir(h.home, projectID)
+	waitFor(t, "the teardowns to end", func() bool {
+		h.teardowns.mu.Lock()
+		busy := h.teardowns.busy[projectID]
+		h.teardowns.mu.Unlock()
+		records, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+		return !busy && len(records) == 0
+	})
+}
+
+// teardownRuns are the lines the teardown wrote to runs.txt in out.
+func teardownRuns(t *testing.T, out string) []string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(out, "runs.txt"))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Fields(strings.ReplaceAll(strings.TrimSpace(string(b)), " ", "_"))
+}
+
+// teardownEvents are the task's events about its teardown.
+func (in *integration) teardownEvents(t *testing.T, task *planv1.Task) []string {
+	t.Helper()
+	var out []string
+	for _, text := range eventTexts(in.events(t, task)) {
+		if strings.HasPrefix(text, "teardown: ") {
+			out = append(out, text)
+		}
+	}
+	return out
+}
+
+// TestTeardownDoors (L154, Q875 A): the project's teardown runs once for each door a worktree leaves by (merged,
+// cleaned, cancelled, wish deleted), after it is gone, outside it, with what it is told; a worktree git keeps
+// runs nothing; a second pass runs nothing again.
+func TestTeardownDoors(t *testing.T) {
+	teardownTest(t)
+	in := integrating(t)
+	out := t.TempDir()
+	in.withTeardown(t, teardownSays(out))
+
+	// Merged: its worktree leaves with the integration.
+	w1 := in.finished(t, "W1", map[string]string{"app/src/a.txt": "a\n"})
+	// Kept: a change not committed keeps the worktree, and the teardown waits for another door.
+	w2 := in.finished(t, "W2", map[string]string{"app/src/b.txt": "b\n"})
+	in.mu.Lock()
+	in.afterTest = func() { writeFile(t, w2.GetWorktree(), "app/late.txt", "late\n") }
+	in.mu.Unlock()
+	in.pass(t, 0)
+	teardownsIdle(t, in.h, in.projectID)
+	if got := in.states(t, w1, w2); got != "W1 COMMITTED, W2 COMMITTED" {
+		t.Fatalf("states %s", got)
+	}
+	if got := teardownRuns(t, out); !slices.Equal(got, []string{"integrated_W1"}) {
+		t.Errorf("after the merge, runs %q; want W1's alone, its worktree gone", got)
+	}
+	if got := in.teardownEvents(t, w1); len(got) != 1 || !strings.HasPrefix(got[0], "teardown: done in ") {
+		t.Errorf("W1's teardown events %q", got)
+	}
+	if exists(filepath.Join(teardownDir(in.home, in.projectID), w2.GetId()+".log")) {
+		t.Error("W2's worktree, kept, ran a teardown")
+	}
+
+	// What the command is told: the worktree's path, gone; and it runs in the project's teardown folder.
+	env, err := os.ReadFile(filepath.Join(out, "env-W1.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, err := store.Get[*planv1.Project](t.Context(), in.db, in.projectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"DJINN_WORKTREE=" + w1.GetWorktree(), "DJINN_TASK_ID=" + w1.GetId(), "DJINN_TASK_CODE=W1",
+		"DJINN_WISH_ID=" + in.wishID, "DJINN_BRANCH=" + w1.GetBranch(), "DJINN_PROJECT_DIR=" + project.GetDirectory(),
+		"DJINN_LOOPBACK=", "DJINN_CONFIG_REF=HEAD", "DJINN_TEARDOWN_REASON=integrated",
+		"PWD=" + teardownDir(in.home, in.projectID),
+	} {
+		if !slices.Contains(strings.Split(string(env), "\n"), want) {
+			t.Errorf("the command is not told %s:\n%s", want, env)
+		}
+	}
+	if !slices.ContainsFunc(strings.Split(string(env), "\n"), func(l string) bool { return strings.HasPrefix(l, markVar+"=") }) {
+		t.Errorf("the command carries no %s: it would not stop with Djinn", markVar)
+	}
+
+	// A second pass removes nothing more: nothing runs again.
+	in.pass(t, 0)
+	teardownsIdle(t, in.h, in.projectID)
+
+	// djinn task clean, then a cancellation.
+	w3 := in.finished(t, "W3", nil, func(task *planv1.Task) {
+		task.Status, task.Integration = planv1.TaskStatus_TASK_STATUS_FAILED, nil
+	})
+	if _, err := in.tasks.Clean(t.Context(), connect.NewRequest(&planv1.TaskServiceCleanRequest{TaskId: w3.GetId()})); err != nil {
+		t.Fatal(err)
+	}
+	w4 := in.finished(t, "W4", nil, func(task *planv1.Task) {
+		task.Status, task.Integration = planv1.TaskStatus_TASK_STATUS_STOPPED, nil
+	})
+	if _, err := in.tasks.Cancel(t.Context(), connect.NewRequest(&planv1.TaskServiceCancelRequest{TaskId: w4.GetId()})); err != nil {
+		t.Fatal(err)
+	}
+	teardownsIdle(t, in.h, in.projectID)
+
+	// The wish deleted: W5's worktree goes with it; W2's, kept with its change, stays and runs nothing.
+	in.finished(t, "W5", nil, func(task *planv1.Task) {
+		task.Status, task.Integration = planv1.TaskStatus_TASK_STATUS_FAILED, nil
+	})
+	if _, err := in.wishes.Delete(t.Context(), connect.NewRequest(&planv1.WishServiceDeleteRequest{WishId: in.wishID})); err != nil {
+		t.Fatal(err)
+	}
+	teardownsIdle(t, in.h, in.projectID)
+	if got := teardownRuns(t, out); !slices.Equal(got, []string{"integrated_W1", "cleaned_W3", "cancelled_W4", "wish-deleted_W5"}) {
+		t.Errorf("runs %q; want one per door, each worktree gone", got)
+	}
+	if !exists(w2.GetWorktree()) {
+		t.Error("W2's worktree, holding a change, was removed")
+	}
+}
+
+// TestTeardownFreed (L154): freeing the disk of an old task's worktree runs the teardown, told it was freed.
+func TestTeardownFreed(t *testing.T) {
+	teardownTest(t)
+	e := newFreeEnv(t, planv1.WishState_WISH_STATE_ACTIVE)
+	out := t.TempDir()
+	writeFile(t, e.home, filepath.Join("projects", e.project.GetId(), "settings.txtpb"),
+		"teardown: "+strconv.Quote(teardownSays(out))+"\n")
+	old := e.task(t, "W2", planv1.TaskStatus_TASK_STATUS_DONE, 31*24*time.Hour, committed)
+	e.h.freePass(t.Context())
+	if exists(old.GetWorktree()) {
+		t.Fatal("W2 keeps its worktree")
+	}
+	teardownsIdle(t, e.h, e.project.GetId())
+	if got := teardownRuns(t, out); !slices.Equal(got, []string{"freed_W2"}) {
+		t.Errorf("runs %q; want W2 freed", got)
+	}
+}
+
+// TestTeardownGone (L154): a worktree removed while Djinn was stopped runs its teardown at the next djinn up, told it
+// was gone; the next start runs nothing again. Its name stays short: a test's folder with a long one reads as a key in
+// the settings file (secretIn).
+func TestTeardownGone(t *testing.T) {
+	teardownTest(t)
+	in := integrating(t)
+	out := t.TempDir()
+	in.withTeardown(t, teardownSays(out))
+	w1 := in.finished(t, "W1", nil, func(task *planv1.Task) {
+		task.Status, task.Integration = planv1.TaskStatus_TASK_STATUS_CANCELLED, nil
+	})
+	in.down()
+	if err := os.RemoveAll(w1.GetWorktree()); err != nil {
+		t.Fatal(err)
+	}
+	in.restart(t)
+	teardownsIdle(t, in.h, in.projectID)
+	if got := teardownRuns(t, out); !slices.Equal(got, []string{"gone_W1"}) {
+		t.Errorf("runs %q; want W1 gone, run at the start", got)
+	}
+	in.restart(t)
+	teardownsIdle(t, in.h, in.projectID)
+	if got := teardownRuns(t, out); len(got) != 1 {
+		t.Errorf("runs %q after a second start; want one", got)
+	}
+}
+
+// TestTeardownReplayed (L154): a teardown that Djinn's stop cuts short runs again at the next djinn up, from its
+// record; it never held the cancellation up.
+func TestTeardownReplayed(t *testing.T) {
+	teardownTest(t)
+	in := integrating(t)
+	out := t.TempDir()
+	first := filepath.Join(out, "first")
+	in.withTeardown(t, `if test -e '`+first+`'; then echo again >> '`+out+`/runs.txt'; else touch '`+first+`'; sleep 60; fi`)
+	w1 := in.finished(t, "W1", nil, func(task *planv1.Task) {
+		task.Status, task.Integration = planv1.TaskStatus_TASK_STATUS_STOPPED, nil
+	})
+	if _, err := in.tasks.Cancel(t.Context(), connect.NewRequest(&planv1.TaskServiceCancelRequest{TaskId: w1.GetId()})); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the teardown to start", func() bool { return exists(first) })
+	record := filepath.Join(teardownDir(in.home, in.projectID), w1.GetId()+".json")
+	stopped := time.Now()
+	in.down()
+	if took := time.Since(stopped); took > 20*time.Second {
+		t.Errorf("the stop waited %s for the teardown", took)
+	}
+	if !exists(record) {
+		t.Fatal("the record of the teardown cut short is gone")
+	}
+	in.restart(t)
+	teardownsIdle(t, in.h, in.projectID)
+	if got := teardownRuns(t, out); !slices.Equal(got, []string{"again"}) {
+		t.Errorf("runs %q; want it run again", got)
+	}
+	if got := in.teardownEvents(t, w1); len(got) != 1 || !strings.HasPrefix(got[0], "teardown: done in ") {
+		t.Errorf("W1's teardown events %q", got)
+	}
+}
+
+// TestTeardownFailsAndTimesOut (L154): a teardown that fails, or runs past its limit, says so in one line of its task's
+// events, with its log; the work was merged all the same, and the next teardown of the queue runs.
+func TestTeardownFailsAndTimesOut(t *testing.T) {
+	teardownTest(t)
+	in := integrating(t, func(h *Harness) { h.teardowns.limit = 300 * time.Millisecond })
+	in.withTeardown(t, `case "$DJINN_TASK_CODE" in W1) sleep 30;; *) echo broken; exit 3;; esac`)
+	w1 := in.finished(t, "W1", map[string]string{"app/src/a.txt": "a\n"})
+	w2 := in.finished(t, "W2", map[string]string{"app/src/b.txt": "b\n"})
+	in.pass(t, 0)
+	if got := in.states(t, w1, w2); got != "W1 COMMITTED, W2 COMMITTED" {
+		t.Fatalf("states %s", got)
+	}
+	teardownsIdle(t, in.h, in.projectID)
+	dir := teardownDir(in.home, in.projectID)
+	if got := in.teardownEvents(t, w1); !slices.Equal(got, []string{"teardown: stopped after 300ms, see " +
+		filepath.Join(dir, w1.GetId()+".log")}) {
+		t.Errorf("W1's teardown events %q", got)
+	}
+	if got := in.teardownEvents(t, w2); !slices.Equal(got, []string{"teardown: exit 3, see " +
+		filepath.Join(dir, w2.GetId()+".log")}) {
+		t.Errorf("W2's teardown events %q", got)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, w2.GetId()+".log")); err != nil || !strings.Contains(string(b), "broken\n") {
+		t.Errorf("W2's log %q, %v; want its output", b, err)
+	}
+}
+
+// TestTeardownScript (Q875): the form the documentation recommends runs a script of the repository as committed where
+// Djinn read the configuration, never the copy in the project's folder.
+func TestTeardownScript(t *testing.T) {
+	teardownTest(t)
+	in := integrating(t)
+	out := t.TempDir()
+	writeFile(t, in.repo, "down.sh", "echo committed \"$1\" >> '"+out+"/runs.txt'\n")
+	in.git(t, in.repo, "add", "down.sh")
+	in.git(t, in.repo, "commit", "--quiet", "-m", "down")
+	writeFile(t, in.repo, "down.sh", "echo copy >> '"+out+"/runs.txt'\n") // changed, not committed: never run
+	in.withTeardown(t, `git -C "$DJINN_PROJECT_DIR" show "$DJINN_CONFIG_REF:down.sh" | sh -s -- "$DJINN_TASK_CODE"`)
+	w1 := in.finished(t, "W1", nil, func(task *planv1.Task) {
+		task.Status, task.Integration = planv1.TaskStatus_TASK_STATUS_STOPPED, nil
+	})
+	if _, err := in.tasks.Cancel(t.Context(), connect.NewRequest(&planv1.TaskServiceCancelRequest{TaskId: w1.GetId()})); err != nil {
+		t.Fatal(err)
+	}
+	teardownsIdle(t, in.h, in.projectID)
+	if got := teardownRuns(t, out); !slices.Equal(got, []string{"committed_W1"}) {
+		t.Errorf("runs %q; want the committed script, told W1", got)
+	}
+}

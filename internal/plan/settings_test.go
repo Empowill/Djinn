@@ -504,10 +504,25 @@ func TestResolveSettings(t *testing.T) {
 			got.GatesOff, got.GatesOffFrom = nil, 0
 			got.ConfigBranch, got.ConfigBranchFrom = "", 0
 			got.InstallBuilds, got.InstallBuildsFrom = false, 0
+			got.Teardown, got.TeardownFrom = "", 0
 			got.Instructions = nil // TestResolveInstructions
 			if !reflect.DeepEqual(got, c.want) {
 				t.Errorf("%s: %+v; want %+v", c.name, got, c.want)
 			}
+		}
+	})
+	// The teardown (L154): the repository's, which your own file replaces, even by an empty one that turns it off.
+	t.Run("teardown", func(t *testing.T) {
+		repoTeardown := &planv1.ProjectSettings{Teardown: proto.String("sh down.sh")}
+		if got := ResolveSettings(nil, nil); got.Teardown != "" || got.TeardownFrom != def {
+			t.Errorf("no file: %q from %v", got.Teardown, got.TeardownFrom)
+		}
+		if got := ResolveSettings(repoTeardown, nil); got.Teardown != "sh down.sh" || got.TeardownFrom != repo {
+			t.Errorf("the repository's: %q from %v", got.Teardown, got.TeardownFrom)
+		}
+		if got := ResolveSettings(repoTeardown, &planv1.ProjectSettings{Teardown: proto.String("")}); got.Teardown != "" ||
+			got.TeardownFrom != dev {
+			t.Errorf("turned off in your own file: %q from %v", got.Teardown, got.TeardownFrom)
 		}
 	})
 
@@ -1047,7 +1062,7 @@ func TestProjectShowFiles(t *testing.T) {
 	}
 
 	writeSettings(t, filepath.Join(dir, ".agents", "djinn.yaml"), teamYAML("max_budget_usd: 10\ninstall: go tool task install\n"+
-		"setup: npm ci\nchecks:\n  - {name: lint, command: go tool task lint, when: commit}\n")+
+		"setup: npm ci\nteardown: sh down.sh\nchecks:\n  - {name: lint, command: go tool task lint, when: commit}\n")+
 		"containers:\n  memory_mib: 2048\n")
 	writeSettings(t, filepath.Join(dir, ".agents", "permissions.txtpb"),
 		"edit: true\ncommands: \"git status\"\ndenied_commands: \"git push\"\n")
@@ -1059,6 +1074,7 @@ func TestProjectShowFiles(t *testing.T) {
 		"max_budget_usd":      "10 | 15 -> 15",
 		"install":             "go tool task install |  -> ",
 		"setup":               "npm ci | - -> npm ci",
+		"teardown":            "sh down.sh | - -> sh down.sh",
 		"branch":              "- | - -> {code}-{slug}-{uuid8}",
 		"watch_commands":      "- | gh pr checks -> gh pr checks",
 		"checks":              "lint: go tool task lint (commit) | - -> lint: go tool task lint (commit)",

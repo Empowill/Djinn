@@ -1393,6 +1393,13 @@ html[data-theme="light"] .theme-toggle .moon {
   order: 20;
 }
 
+/* When a worktree leaves: the whole width, before the shortcuts (same order, earlier in the page), so that no row of the
+   grid above keeps an empty cell. */
+#word-teardown {
+  grid-column: 1 / -1;
+  order: 21;
+}
+
 /* The keyboard shortcuts: every key of the window, the whole width, last; the keys on the left, what they do beside. */
 #word-shortcuts {
   grid-column: 1 / -1;

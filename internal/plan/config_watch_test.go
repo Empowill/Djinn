@@ -245,7 +245,8 @@ func (e *watchEnv) writes() int {
 // seen; a new source asks through its own notice.
 func TestLookAtConfig(t *testing.T) {
 	t.Parallel()
-	e := newWatchEnv(t, map[string]string{".agents/djinn.yaml": teamYAML("setup: \"npm ci\"\n"), "README.md": "# App\n"})
+	e := newWatchEnv(t, map[string]string{".agents/djinn.yaml": teamYAML("setup: \"npm ci\"\nteardown: \"sh down.sh\"\n"),
+		"README.md": "# App\n"})
 	e.look()
 	shown := e.show()
 	if !slices.Equal(e.fetched, []string{"refs/remotes/origin/main"}) {
@@ -257,7 +258,7 @@ func TestLookAtConfig(t *testing.T) {
 	}
 	if len(shown.GetChanges()) != 1 || !shown.GetChanges()[0].GetFirstLook() ||
 		!slices.Equal(lineTexts(shown.GetChanges()[0].GetLines()), []string{"The team's settings appear in .agents/djinn.yaml.",
-			"The setup is now npm ci."}) {
+			"The setup is now npm ci.", "The teardown is now sh down.sh."}) {
 		t.Fatalf("first look: %v", shown.GetChanges())
 	}
 	if shown.GetProject().GetToFix() != 0 {
