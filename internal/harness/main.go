@@ -677,12 +677,13 @@ var reTagClash = regexp.MustCompile(`!\s+\[rejected\]\s+(\S+)\s+->\s+(\S+)\s+\(w
 // into the repository holding repo, with the person's own credentials and without ever prompting for them; a local
 // branch fetches nothing. A branch the remote does not hold gives an error wrapping gitx.ErrRemoteBranchGone. Clashing
 // tags are reported once on the wish wishID, without stopping the merge of main: git then fails, main fetched all the
-// same.
+// same. Fetched, the local main follows the remote's when it can (followMain).
 func (h *Harness) fetchMain(ctx context.Context, wishID, repo, ref string) error {
 	remoteBranch, ok := strings.CutPrefix(ref, "refs/remotes/")
 	if !ok {
 		return nil
 	}
+	outer := ctx
 	remote, target, _ := strings.Cut(remoteBranch, "/")
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
@@ -715,6 +716,7 @@ func (h *Harness) fetchMain(ctx context.Context, wishID, repo, ref string) error
 			}
 		}
 	}
+	h.followMain(outer, repo, ref)
 	return nil
 }
 
