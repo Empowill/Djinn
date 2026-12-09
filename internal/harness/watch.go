@@ -372,7 +372,8 @@ func (w *watchWorker) read(p *process, next func(Result) bool) Result {
 				}
 				continue
 			}
-			lines, raw = append(lines, text), append(raw, l.text)
+			// A line cut in a character (Q846) is stored with U+FFFD: cleanLine maps its broken bytes, raw replaces them.
+			lines, raw = append(lines, text), append(raw, strings.ToValidUTF8(l.text, "\uFFFD"))
 			if len(lines) >= watchLines {
 				flush(true)
 				continue
