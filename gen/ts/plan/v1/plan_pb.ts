@@ -5956,7 +5956,9 @@ export type QuestionServiceAskRequest = Message<"plan.v1.QuestionServiceAskReque
 
   /**
    * A move only the developer can make: push a tag, open or merge a PR, start a release, check on a Mac or Windows,
-   * grant a right, install and restart.
+   * grant a right, install and restart. Asked without options, a move gets two, Done and Not yet: a plan without an
+   * option goes under Done, and yes answers Done, no Not yet. A question that is not a move, asked without options,
+   * stays a yes/no.
    *
    * @generated from field: bool move = 9;
    */
