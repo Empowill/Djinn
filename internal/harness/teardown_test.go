@@ -436,13 +436,13 @@ func TestTeardownReplayed(t *testing.T) {
 	}
 }
 
-// TestTeardownFailsAndTimesOut (L154): a teardown that fails, or runs past its limit, says so in one line of its task's
-// events, with its log; the work was merged all the same, and the next teardown of the queue runs. The limit leaves the
-// failing one time to start and exit on a loaded machine (W1820: 300 ms cut it at load 60).
-func TestTeardownFailsAndTimesOut(t *testing.T) {
+// TestTeardownFails (L154): a teardown that fails says so in one line of its task's events, with its log; the work was
+// merged all the same, and the next teardown of the queue runs. It keeps the real limit: a failing teardown must never
+// be cut short on a loaded machine (W1820: 300 ms cut it at load 60).
+func TestTeardownFails(t *testing.T) {
 	teardownTest(t)
-	in := integrating(t, func(h *Harness) { h.teardowns.limit = 2 * time.Second })
-	in.withTeardown(t, `case "$DJINN_TASK_CODE" in W1) sleep 30;; *) echo broken; exit 3;; esac`)
+	in := integrating(t)
+	in.withTeardown(t, `echo "broken $DJINN_TASK_CODE"; exit 3`)
 	w1 := in.finished(t, "W1", map[string]string{"app/src/a.txt": "a\n"})
 	w2 := in.finished(t, "W2", map[string]string{"app/src/b.txt": "b\n"})
 	in.pass(t, 0)
@@ -451,16 +451,32 @@ func TestTeardownFailsAndTimesOut(t *testing.T) {
 	}
 	teardownsIdle(t, in.h, in.projectID)
 	dir := teardownDir(in.home, in.projectID)
-	if got := in.teardownEvents(t, w1); !slices.Equal(got, []string{"teardown: stopped after 2 s, see " +
-		filepath.Join(dir, w1.GetId()+".log")}) {
+	for _, w := range []*planv1.Task{w1, w2} {
+		log := filepath.Join(dir, w.GetId()+".log")
+		if got := in.teardownEvents(t, w); !slices.Equal(got, []string{"teardown: exit 3, see " + log}) {
+			t.Errorf("%s's teardown events %q", w.GetCode(), got)
+		}
+		if b, err := os.ReadFile(log); err != nil || !strings.Contains(string(b), "broken "+w.GetCode()+"\n") {
+			t.Errorf("%s's log %q, %v; want its output", w.GetCode(), b, err)
+		}
+	}
+}
+
+// TestTeardownTimesOut (L154): a teardown that runs past its limit is stopped, and says so in one line of its task's
+// events, with its log. The limit is short: the teardown sleeps far past it, so a loaded machine cuts it all the same.
+func TestTeardownTimesOut(t *testing.T) {
+	teardownTest(t)
+	in := integrating(t, func(h *Harness) { h.teardowns.limit = 200 * time.Millisecond })
+	in.withTeardown(t, `sleep 30`)
+	w1 := in.finished(t, "W1", map[string]string{"app/src/a.txt": "a\n"})
+	in.pass(t, 0)
+	if got := in.states(t, w1); got != "W1 COMMITTED" {
+		t.Fatalf("states %s", got)
+	}
+	teardownsIdle(t, in.h, in.projectID)
+	if got := in.teardownEvents(t, w1); !slices.Equal(got, []string{"teardown: stopped after 200ms, see " +
+		filepath.Join(teardownDir(in.home, in.projectID), w1.GetId()+".log")}) {
 		t.Errorf("W1's teardown events %q", got)
-	}
-	if got := in.teardownEvents(t, w2); !slices.Equal(got, []string{"teardown: exit 3, see " +
-		filepath.Join(dir, w2.GetId()+".log")}) {
-		t.Errorf("W2's teardown events %q", got)
-	}
-	if b, err := os.ReadFile(filepath.Join(dir, w2.GetId()+".log")); err != nil || !strings.Contains(string(b), "broken\n") {
-		t.Errorf("W2's log %q, %v; want its output", b, err)
 	}
 }
 
