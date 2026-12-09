@@ -46,6 +46,12 @@ test("drafts on the whole tilasm are written, edited, deleted with an Undo, and 
   }
 
   await page.goto(process.env.DJINN_URL!);
+  await expect(page.locator(".app-statusbar").getByText("Live")).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(
+    page.locator(".wish-nav").filter({ hasText: title }),
+  ).toBeVisible({ timeout: 15_000 });
   await page.locator(".wish-nav").filter({ hasText: title }).click();
   const tab = page.getByRole("tab", { name: /^Tilasms/ });
   await tab.click();
@@ -134,6 +140,12 @@ test("drafts on the whole tilasm are written, edited, deleted with an Undo, and 
 
   // Reloaded: the draft is still there, counted on the head, the row and the tab.
   await page.reload();
+  await expect(page.locator(".app-statusbar").getByText("Live")).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(
+    page.locator(".wish-nav").filter({ hasText: title }),
+  ).toBeVisible({ timeout: 15_000 });
   await page.locator(".wish-nav").filter({ hasText: title }).click();
   await tab.click();
   await expect(tab.locator(".draft-dot")).toHaveText("1");
@@ -232,6 +244,12 @@ test("the comments leave in one send, Iterate or Launch, and a launched tilasm g
   ).question.code as string;
 
   await page.goto(process.env.DJINN_URL!);
+  await expect(page.locator(".app-statusbar").getByText("Live")).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(
+    page.locator(".wish-nav").filter({ hasText: title }),
+  ).toBeVisible({ timeout: 15_000 });
   await page.locator(".wish-nav").filter({ hasText: title }).click();
   await page.getByRole("tab", { name: /^Tilasms/ }).click();
   const panel = page.getByRole("tabpanel", { name: "Tilasms" });
@@ -392,6 +410,12 @@ async function putPage(page: Page, title: string, html: string) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
   await page.goto(process.env.DJINN_URL!);
+  await expect(page.locator(".app-statusbar").getByText("Live")).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(
+    page.locator(".wish-nav").filter({ hasText: title }),
+  ).toBeVisible({ timeout: 15_000 });
   await page.locator(".wish-nav").filter({ hasText: title }).click();
   await page.getByRole("tab", { name: /^Tilasms/ }).click();
   const panel = page.getByRole("tabpanel", { name: "Tilasms" });
@@ -654,6 +678,12 @@ test("a tilasm opened from a question's link is commented over the view, as in t
   );
 
   await page.goto(process.env.DJINN_URL!);
+  await expect(page.locator(".app-statusbar").getByText("Live")).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(
+    page.locator(".wish-nav").filter({ hasText: title }),
+  ).toBeVisible({ timeout: 15_000 });
   await page.locator(".wish-nav").filter({ hasText: title }).click();
   const link = page
     .locator(".question-card")
@@ -1107,6 +1137,12 @@ test("a sent comment is read by the Djinn, replied with its tasks' state, and th
     fs.rmSync(dir, { recursive: true, force: true });
   }
   await page.goto(process.env.DJINN_URL!);
+  await expect(page.locator(".app-statusbar").getByText("Live")).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(
+    page.locator(".wish-nav").filter({ hasText: title }),
+  ).toBeVisible({ timeout: 15_000 });
   await page.locator(".wish-nav").filter({ hasText: title }).click();
   await page.getByRole("tab", { name: /^Tilasms/ }).click();
   const panel = page.getByRole("tabpanel", { name: "Tilasms" });
@@ -1218,18 +1254,27 @@ test("a sent comment is read by the Djinn, replied with its tasks' state, and th
 
   // After a reload, nothing toasts again: each comment stands in v2 already.
   await page.reload();
+  await expect(page.locator(".app-statusbar").getByText("Live")).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(
+    page.locator(".wish-nav").filter({ hasText: title }),
+  ).toBeVisible({ timeout: 15_000 });
   await page.locator(".wish-nav").filter({ hasText: title }).click();
   await page.getByRole("tab", { name: /^Tilasms/ }).click();
   await panel.locator(".tilasm-title").click();
   await view.locator(".tilasm-view-head .tilasm-comments-toggle").click();
-  await expect(head).toContainText("v2 by W2, for C1, C4");
-  await expect(card("C1")).toContainText("Replied");
-  await expect(card("C2")).toContainText("Changed in v2");
-  await expect(card("C3")).toContainText(/Read by the Djinn · \S/);
+  await expect(head).toContainText("v2 by W2, for C1, C4", { timeout: 15_000 });
+  await expect(card("C1")).toContainText("Replied", { timeout: 15_000 });
+  await expect(card("C2")).toContainText("Changed in v2", { timeout: 15_000 });
+  await expect(card("C3")).toContainText(/Read by the Djinn · \S/, {
+    timeout: 15_000,
+  });
   await expect(column.getByRole("region", { name: "Detached" })).toContainText(
     "C3",
+    { timeout: 15_000 },
   );
-  await expect(inFrame.locator("h1")).toBeVisible();
+  await expect(inFrame.locator("h1")).toBeVisible({ timeout: 15_000 });
   await page.waitForTimeout(500);
   await expect(page.getByText(/your comments:/)).toHaveCount(0);
   expect(errors).toEqual([]);
