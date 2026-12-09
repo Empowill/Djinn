@@ -325,12 +325,13 @@ func updateCheckOff(t *testing.T) {
 	ctx := t.Context()
 	home := t.TempDir()
 	fake := newFakeRelease(t)
-	vs := withVersions(t, "v1.0.0", "v2.0.0")
 	djinnPath := filepath.Join(t.TempDir(), "djinn")
-	if err := os.WriteFile(djinnPath, vs[0], 0o755); err != nil {
+	if err := os.Link(os.Args[0], djinnPath); err != nil {
+		install(t, djinnPath, "v1.0.0")
+	} else if err := os.WriteFile(djinnPath+".version", []byte("v1.0.0"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	fake.publish(t, "v2.0.0", "djinn_test", vs[1], nil)
+	fake.publish(t, "v2.0.0", "djinn_test", nil, nil)
 	env := environ(home, t.TempDir(), "DJINN_TEST_RELEASE_API="+fake.srv.URL, "DJINN_TEST_RELEASE_ASSET=djinn_test",
 		"DJINN_UPDATE_CHECK=off")
 	_, errs := startInstalled(t, djinnPath, env)
@@ -363,15 +364,25 @@ func updateFromRelease(t *testing.T) {
 	ctx := t.Context()
 	home := t.TempDir()
 	fake := newFakeRelease(t)
-	vs := withVersions(t, "v1.0.0", "v2.0.0")
-	v1, v2 := vs[0], vs[1]
 	dir := t.TempDir()
 	djinnPath := filepath.Join(dir, "djinn")
-	if err := os.WriteFile(djinnPath, v1, 0o755); err != nil {
-		t.Fatal(err)
+	var v1 []byte
+	if err := os.Link(os.Args[0], djinnPath); err == nil {
+		var err error
+		v1, err = os.ReadFile(os.Args[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		v1 = withVersions(t, "v1.0.0")[0]
+		if err := os.WriteFile(djinnPath, v1, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
+	v2 := withVersions(t, "v2.0.0")[0]
 	fake.publish(t, "v1.0.0", "djinn_test", v1, nil)
-	env := environ(home, t.TempDir(), "DJINN_TEST_RELEASE_API="+fake.srv.URL, "DJINN_TEST_RELEASE_ASSET=djinn_test")
+	env := environ(home, t.TempDir(), "DJINN_TEST_RELEASE_API="+fake.srv.URL, "DJINN_TEST_RELEASE_ASSET=djinn_test",
+		"DJINN_TEST_VERSION=v1.0.0")
 
 	exited, oldErrs := startInstalled(t, djinnPath, env)
 	ui, _ := clients(t, answering(t, home, oldErrs.String))
