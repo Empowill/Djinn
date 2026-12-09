@@ -262,14 +262,12 @@ workers in the settings it gives them.`,
 var GateWrap = Command{
 	Name:    "gate wrap",
 	Usage:   "djinn gate wrap <wrappers folder> <command> [arguments...]",
-	Summary: "Run docker, gh or a heavy command of a worker in its place: containers bounded, comments marked, admission awaited.",
-	Help: `Djinn writes, in its data folder, a docker and a gh first on every worker's path, and for the agents without a hook
+	Summary: "Run docker or a heavy command of a worker in its place: its containers bounded, its admission awaited.",
+	Help: `Djinn writes, in its data folder, a docker first on every worker's path, and for the agents without a hook
 (Codex, Antigravity) go, npm, npx, pnpm, task, make and golangci-lint: each runs this command. It finds the real
 command on the path without the wrappers. docker run and docker create get the task's label and slice and the
-project's runaway ceilings (containers in its djinn.yaml); a docker update that would lift them is refused. A comment gh
-posts on a pull request or an issue (pr comment, pr review, issue comment, api to a comment's endpoint or a GraphQL
-mutation that posts one) ends with the hidden mark <!-- djinn:reply -->, which the babysit watcher reads as Djinn's own
-answer; an edit is left as it is. For an agent without a hook, a heavy command that neither reads nor edits waits for its admission by the gates, as Claude's hook has
+project's runaway ceilings (containers in its djinn.yaml); a docker update that would lift them is refused. For an agent
+without a hook, a command that neither reads nor edits waits for its admission by the gates, as Claude's hook has
 it wait. Then the command runs in its place, the same process.`,
 }
 

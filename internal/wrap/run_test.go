@@ -26,7 +26,7 @@ func mainEnv(t *testing.T, head string, args []string, kv ...string) (*ran, int,
 	if err := Write(root, "/opt/djinn/djinn"); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"docker", "go", "gh"} {
+	for _, name := range []string{"docker", "go"} {
 		if err := os.WriteFile(filepath.Join(found, name), []byte("#!/bin/sh\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
