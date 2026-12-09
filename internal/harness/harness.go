@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -2932,11 +2933,17 @@ func putEvents(ctx context.Context, tx *store.Tx, events ...*planv1.TaskEvent) e
 	return nil
 }
 
+// clip cuts s to maxText bytes on a character's start: a cut inside a character would leave bytes that are not UTF-8,
+// and the store refuses the event that holds them (PR #67).
 func clip(s string) string {
 	if len(s) <= maxText {
 		return s
 	}
-	return s[:maxText] + fmt.Sprintf("… (%d bytes cut)", len(s)-maxText)
+	n := maxText
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + fmt.Sprintf("… (%d bytes cut)", len(s)-n)
 }
 
 // sum adds what a run's session spent to the baseline before that session, clamping at zero when a forked session

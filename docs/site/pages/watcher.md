@@ -34,6 +34,9 @@ A paragraph identical to the one before it is kept but wakes no one, and after a
 that repeats the last line seen wakes no one either. A command that prints the same status every minute costs the
 Djinn nothing until the status changes.
 
+A paragraph whose bytes are not all valid text, such as a line cut in the middle of an accented letter, still arrives:
+each broken character shows as a replacement mark, the rest as printed.
+
 **How a watcher ends:**
 
 | What happens | What Djinn does |
