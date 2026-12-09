@@ -75,6 +75,13 @@ asked for the gate, or a lit ifrit going out, takes it back. When a command hold
 the lead of its wish is told once, and its task's events say it: the lead sees whether it hangs. Nothing is taken
 back.
 
+**Alone 30 minutes at most.** A command that holds its gate alone, or the turn of the heavy commands, for 30 minutes is
+made shared: it runs on, its gate still held, but the next in line passes, a light one beside it, a heavy one or one
+that holds the gate alone as if it were not there, even once djinn gate share shared it. Its task's events say for how
+long it held alone, and its lead is told. It bounds a long bench or a dev server that keeps the whole machine waiting; a
+real long run, a test suite or an end-to-end run past 30 minutes, gets a neighbour too. A lit ifrit is not bounded so.
+Set gateAloneLimitMinutes in settings.json of Djinn's data folder to change it; Djinn reads it as it starts.
+
 A lit [ifrit](#ifrit) keeps its gates as long as it is lit: they go back when it goes out, at its out time at the
 latest, which each of your actions in Djinn pushes back, or when it ends. It goes before no one: the first wish first,
 then the first come. Those who wait read *held by ifrit W12: task run-back; released when you leave, at 15:42 at the
