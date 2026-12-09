@@ -1043,12 +1043,17 @@ function WatchItem({
   );
 }
 
-function mergeKey(row: MergeRow): string {
+// mergeKey is a line's key among the merges: its batch's branch, its task, the project of a push running (one at a time
+// per project), or the branch of a held push. A project holds a push per red branch (W37): keyed by project alone, two
+// held lines shared one key and React repeated one of them at each update (W1791).
+export function mergeKey(row: MergeRow): string {
   switch (row.kind) {
     case "merging":
       return `merging-${row.branch}`;
     case "queued":
       return `queued-${row.task.id}`;
+    case "held":
+      return `held-${row.projectId}-${row.branch}`;
     default:
       return `${row.kind}-${row.projectId}`;
   }

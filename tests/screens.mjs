@@ -106,6 +106,7 @@ export {
   glanceOf,
   forgeMark,
   failingTests,
+  mergeKey,
 } from "@/src/glance.tsx";
 export {
   attentionOf,

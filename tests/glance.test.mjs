@@ -658,6 +658,43 @@ test("the glance shows the merges in progress, the queue, a held push and the re
   );
 });
 
+// W1791: a project holds a push per red branch (W37), each its line, each with its own key. Keyed by project alone, two
+// held branches shared one key, and React repeated one of their lines at each update of the wish: thirteen times the same
+// held push of T147 in the window.
+test("each held push is one line of its own key, two branches held in a project as two lines", () => {
+  const qol = wish(
+    "01a1440a-0000-7000-8000-000000000021",
+    "Djinn QoL",
+    s.WishState.ACTIVE,
+    1,
+    {
+      integrationBranches: [],
+      pushes: [
+        {
+          projectId: "p1",
+          holds: {
+            "djinn/T153-selector": { held: "at b5344c3e, test red" },
+            "djinn/T147-project": { held: "at 6ca21513, test red" },
+          },
+        },
+      ],
+    },
+  );
+  const glance = s.glanceOf(
+    [],
+    () => undefined,
+    () => undefined,
+    qol,
+  );
+  const held = glance.merges.filter((m) => m.kind === "held");
+  assert.deepEqual(
+    held.map((m) => m.branch),
+    ["djinn/T147-project", "djinn/T153-selector"],
+  );
+  const keys = glance.merges.map(s.mergeKey);
+  assert.equal(new Set(keys).size, keys.length, keys.join(", "));
+});
+
 // W456 (Decision Q112, L44 v3): the lead's side journal in the glance shows one line per command as the batch runs
 // (whether on this wish or on other wishes, capped to 8), then the end of the batch or the cause of its failure.
 test("the glance shows the driven lead's side journal: running on this wish, on other wishes, done, and failed", () => {
