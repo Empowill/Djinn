@@ -166,7 +166,8 @@ no other name, are those of [Each time the watcher speaks](#each-time-the-watche
    Never one per push, never while a fix is not pushed, never twice for one head. The lead posts it, or the task that
    settles the cycle's last threads when its prompt says so.
 5. Wait for the new note: the description rewritten, its commit the head's; its threads come as new comments. Then
-   the next cycle.
+   the next cycle. The wait is a best effort, never a block: Greptile may not answer (out of credits, down). With no
+   new note an hour after the ask, ask no more: the developer reviews as it stands, told the review did not come.
 
 After the third cycle, still under 4/5, ask no more: the developer reviews as it stands. The review question
 ([`open-pr`](../open-pr/SKILL.md#after)) gives the head's score and its date, the refutations made in the developer's
