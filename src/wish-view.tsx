@@ -1,7 +1,7 @@
 // The screen of one wish, read from the services: on the left, what waits for you first (its open questions in the
 // questions column, question-column.tsx, the blocking ones first; its workers that wait, and "My wish is granted" once
 // Djinn proposes it; the questions you asked to investigate), on the right its workers running now and to come
-// (glance.tsx), then below both the rights its workers have. Its tasks have a tab of their own (task-tabs.tsx), with what they spent, its decisions another
+// (glance.tsx); the rights its workers have are a chip in its head (wish-head.tsx). Its tasks have a tab of their own (task-tabs.tsx), with what they spent, its decisions another
 // (decision-log.tsx), its history (commands and lead batches) another, its tilasms another (tilasms.tsx), and the blocks its agents wrote for one another the last
 // (agent-blocks.tsx): what is for you is a question.
 // Djinn proposes; only the user grants.
@@ -27,7 +27,6 @@ import {
 } from "react";
 
 import {
-  Allowance,
   type Block,
   Change,
   type Choice,
@@ -82,7 +81,6 @@ import {
   workDoneCount,
 } from "./data/flight";
 import {
-  allowanceOf,
   deletedText,
   firstLine,
   fixerOf,
@@ -158,6 +156,7 @@ import {
   WhereWorkLands,
   WishDescription,
   WishModels,
+  WishRights,
   WishTitle,
   leadTrouble,
 } from "./wish-head";
@@ -1347,6 +1346,23 @@ export function WishView({
                   onChange={handleLands}
                 />
                 <WishModels wishId={wish.id} />
+                <WishRights
+                  wish={wish}
+                  projects={projects}
+                  onAllow={(projectId, mode) =>
+                    quiet(
+                      act(
+                        () =>
+                          clients.wishes.allow({
+                            wishId: wish.id,
+                            projectId,
+                            mode,
+                          }),
+                        [Change.WISH],
+                      ),
+                    )
+                  }
+                />
                 <LastPushes
                   pushes={wish.pushes}
                   projects={projects}
@@ -1591,28 +1607,6 @@ export function WishView({
                   onRetryLead={() => lead()}
                   onOpenTask={(task) => to(`task-${task.id}`)}
                 />
-
-                <div className="main-after">
-                  {projects.length > 0 && (
-                    <Rights
-                      wish={wish}
-                      projects={projects}
-                      onAllow={(projectId, mode) =>
-                        quiet(
-                          act(
-                            () =>
-                              clients.wishes.allow({
-                                wishId: wish.id,
-                                projectId,
-                                mode,
-                              }),
-                            [Change.WISH],
-                          ),
-                        )
-                      }
-                    />
-                  )}
-                </div>
               </div>
             </>
           )}
@@ -2291,55 +2285,6 @@ export const JournalEntry = memo(function JournalEntry({
     </tr>
   );
 });
-
-const modes = [Allowance.NONE, Allowance.EDIT, Allowance.AUTO] as const;
-const modeKeys = {
-  [Allowance.NONE]: "rights.none",
-  [Allowance.EDIT]: "rights.edit",
-  [Allowance.AUTO]: "rights.auto",
-} as const;
-
-// Rights shows, per project, what the wish allows its workers, and changes it (WishService.Allow).
-function Rights({
-  wish,
-  projects,
-  onAllow,
-}: {
-  wish: Wish;
-  projects: Project[];
-  onAllow: (projectId: string, mode: Allowance) => void;
-}) {
-  return (
-    <section
-      className="wish-section wish-rights"
-      aria-label={t("rights.title")}
-    >
-      <div className="section-heading">
-        <h3>{t("rights.title")}</h3>
-      </div>
-      <p className="muted-text">{t("rights.detail")}</p>
-      {projects.map((project) => (
-        <div className="setting-row" key={project.id}>
-          <div>
-            <strong>{project.name}</strong>
-            <p>{project.directory || t("project.no_folder")}</p>
-          </div>
-          <select
-            aria-label={t("rights.for", { project: project.name })}
-            value={allowanceOf(wish, project.id)}
-            onChange={(e) => onAllow(project.id, Number(e.target.value))}
-          >
-            {modes.map((mode) => (
-              <option key={mode} value={mode}>
-                {t(modeKeys[mode])}
-              </option>
-            ))}
-          </select>
-        </div>
-      ))}
-    </section>
-  );
-}
 
 // DeleteWish asks before a wish goes for good, with its tasks, their events, its questions and its blocks
 // (WishService.Delete). Its workers stop first; a worktree with no work of its own goes, the others and every branch
