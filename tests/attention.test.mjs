@@ -387,3 +387,50 @@ test("a limit the driven lead hit comes first in the attention bar, a button per
     /No other agent or account is signed in here: its events wait for the reset/,
   );
 });
+
+test("a sign-in set aside as signed out is a blocking line first in the attention bar: its login command to copy, Check again (W1370)", () => {
+  const w = wish("w1", "Ship the lamp", s.WishState.ACTIVE, 1);
+  const at = (h, m) => ({
+    seconds: BigInt(Date.UTC(2026, 11, 4, h, m) / 1000),
+    nanos: 0,
+  });
+  const usage = {
+    provider: s.Provider.CLAUDE,
+    account: "work",
+    signedOutTime: at(14, 2),
+    checkedTime: at(14, 27),
+    loginCommand: "CLAUDE_CONFIG_DIR=/home/you/.claude-work claude auth login",
+  };
+  const items = s.attentionOf(
+    [{ wish: w, item: { id: "q1", code: "Q1", text: "q1" }, blocking: ["W1"] }],
+    [],
+    [],
+    undefined,
+    undefined,
+    [],
+    undefined,
+    [usage],
+  );
+  assert.deepEqual(
+    items.map((i) => [i.key, i.level, i.label]),
+    [
+      ["signed-out-1-work", "blocking", "Signed out"],
+      ["q1", "blocking", undefined],
+    ],
+  );
+  assert.equal(
+    items[0].text,
+    "The Claude Code account work is signed out: Djinn set it aside, and works on the other sign-ins",
+  );
+  const djinn = s.createDjinn(
+    s.createRouterTransport(() => {}),
+    10,
+  );
+  const markup = s.renderToStaticMarkup(
+    h(s.DjinnProvider, { djinn }, h(s.AttentionBar, { items })),
+  );
+  assert.match(
+    markup,
+    /<div id="signed-out-1-work" class="attention-item attention-prompt level-blocking">[^]*?Checked again at [^]*?still signed out[^]*?<pre class="attention-prompt-lines"[^>]*>CLAUDE_CONFIG_DIR=\/home\/you\/.claude-work claude auth login<\/pre>[^]*?<button class="button secondary small">Copy<\/button><button class="button secondary small"[^>]*>Check again<\/button>/,
+  );
+});

@@ -650,6 +650,12 @@ func runUp(args []string) (restart bool, err error) {
 		}),
 	)
 	svc[loadPrefix] = loadHandler
+	// A sign-in set aside as signed out, or back, shows in the window's attention bar (LeadService.Get).
+	workers.WatchSignIns(func() {
+		if changeLead != nil {
+			changeLead()
+		}
+	})
 	if driven {
 		lead := &plan.Wishes{Store: db, Home: home, Language: render.SystemLanguage(), Workers: workers}
 		go workers.LeadDriver(lead, func() {
@@ -856,7 +862,7 @@ func services(
 		plan.WithIterated(h.Iterated), plan.WithLaunch(h.LaunchPlan), plan.WithLeads(leads{terminals, uiSvc}),
 		plan.WithPages(pages), plan.WithLanguage(language), plan.WithWatchers(h.SpawnWatcher), plan.WithHome(home),
 		plan.WithWorkers(h), plan.WithPusher(h), plan.WithFillModels(h.FillModels), plan.WithClock(h.Now),
-		plan.WithUsage(h.Usage)}, more...)...)
+		plan.WithUsage(h.Usage), plan.WithRecheck(h.RecheckSignIns)}, more...)...)
 	// A watcher wakes the lead of its wish, as an answer does; its done line offers to grant a wish made from a
 	// template.
 	wishes := &plan.Wishes{Store: db, Leads: leads{terminals, uiSvc}, Language: language, Workers: h}

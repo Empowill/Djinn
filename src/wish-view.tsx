@@ -214,6 +214,7 @@ export function WishView({
   const leadRecord = useData((s) => s.lead);
   const leadPrompt = useData((s) => s.leadPrompt);
   const leadDrive = useData((s) => s.leadDrive);
+  const signedOut = useData((s) => s.signedOut);
   const leadExit = useData((s) => s.leadExit);
   const leadStartError = useData((s) => s.leadStartError);
   const pausable = usePausable();
@@ -998,6 +999,7 @@ export function WishView({
       limit: leadDrive.limit,
       accounts: leadDrive.accounts,
     },
+    signedOut,
   );
   // What the wish's tabs show of the bar's lines: the open questions, the waiting workers and the grant in the
   // first tab, the answered questions in the decisions.

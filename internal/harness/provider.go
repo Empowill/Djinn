@@ -191,6 +191,9 @@ type Event struct {
 	// Limit is the provider's usage limit, when the event says the worker hit it: the task waits for it to reset,
 	// should the worker then fail.
 	Limit *Limit
+	// SignedOut is set on an event that says the worker's session failed to sign in (an authentication error):
+	// should the worker then fail, Djinn asks its agent whether the sign-in is signed out, and sets it aside if so.
+	SignedOut bool
 	// Watched is set on a paragraph a watcher's command printed: the wish's lead is told its first line.
 	Watched *Watched
 	// Ran is set at the end of each run of a watcher's command, when its Watch asks for it (Watch.Runs).

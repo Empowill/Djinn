@@ -348,6 +348,13 @@ type claudeMessage struct {
 	Message   *claudeBody `json:"message"`
 	// The tool call of a subagent's line; null on the worker's own.
 	ParentToolUseID *string `json:"parent_tool_use_id"`
+	// Error is the kind of error of a synthetic assistant message claude writes when the API refused the turn:
+	// authentication_failed, rate_limit (testdata/claude/auth-failed.jsonl, session-limit.jsonl).
+	Error string `json:"error"`
+	// On a result that failed on the API: its HTTP status (401 for a key refused), and its error
+	// (no_credential with no token, usage_limit_reached); unset or null otherwise.
+	APIErrorStatus *int            `json:"api_error_status"`
+	APIError       json.RawMessage `json:"api_error"`
 	// On a result.
 	Result            *string  `json:"result"`
 	IsError           bool     `json:"is_error"`
@@ -547,7 +554,32 @@ func readClaude(raw string) ([]Event, *turnEnd, string) {
 	if m.Subtype != "" {
 		what += " " + m.Subtype
 	}
-	return events.done(raw, what), res, message
+	out := events.done(raw, what)
+	if claudeSignedOut(m, res) {
+		for i := range out {
+			out[i].SignedOut = true
+		}
+	}
+	return out, res, message
+}
+
+// claudeSignedOut tells whether line m, its result res, says that the session failed to sign in: the synthetic
+// assistant message of an authentication error, or a failed result with HTTP status 401, no credential, or the words
+// of one (authIn), as recorded (testdata/claude/auth-failed.jsonl, auth-no-credential.jsonl).
+func claudeSignedOut(m claudeMessage, res *turnEnd) bool {
+	switch {
+	case m.Type == "assistant" && m.Error == "authentication_failed":
+		return true
+	case m.Type != "result" || res == nil || res.failure == "":
+		return false
+	case m.APIErrorStatus != nil && *m.APIErrorStatus == 401:
+		return true
+	}
+	var apiError string
+	if json.Unmarshal(m.APIError, &apiError) == nil && apiError == "no_credential" {
+		return true
+	}
+	return authIn(res.failure)
 }
 
 // blocks are the content blocks of a message; a plain string is one text block.

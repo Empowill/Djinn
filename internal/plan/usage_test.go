@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -54,5 +55,36 @@ func TestAccountsUsage(t *testing.T) {
 	}
 	if len(res.Msg.GetUsage()) != 2 {
 		t.Errorf("usage = %v", res.Msg.GetUsage())
+	}
+}
+
+// TestAccountsRecheckNotForWorkers: Accounts is open to the workers as a read, but its check again starts the agent's
+// status command for each sign-in signed out and puts back those signed in again: a worker asking for it is refused,
+// and nothing is checked; the developer's is checked (PR #56).
+func TestAccountsRecheckNotForWorkers(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	st, err := store.Open(ctx, "", Entities()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	rechecks := 0
+	svc := &LeadService{Wishes: &Wishes{Store: st, Home: t.TempDir()}, UserHome: t.TempDir(),
+		Recheck: func(context.Context) { rechecks++ }}
+	recheck := connect.NewRequest(&planv1.LeadServiceAccountsRequest{Recheck: true})
+
+	worker := WithCaller(ctx, &WorkerCaller{TaskID: "T1", WishID: "W1"})
+	if _, err := svc.Accounts(worker, recheck); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Errorf("a worker's check again: %v, want permission denied", err)
+	}
+	if _, err := svc.Accounts(worker, connect.NewRequest(&planv1.LeadServiceAccountsRequest{})); err != nil {
+		t.Errorf("a worker reads the accounts: %v", err)
+	}
+	if rechecks != 0 {
+		t.Errorf("%d checks again for a worker, want none", rechecks)
+	}
+	if _, err := svc.Accounts(ctx, recheck); err != nil || rechecks != 1 {
+		t.Errorf("the developer's check again: %v, %d checks, want 1", err, rechecks)
 	}
 }
