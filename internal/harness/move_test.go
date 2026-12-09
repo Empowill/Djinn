@@ -102,13 +102,14 @@ func TestBriefed(t *testing.T) {
 	})
 
 	// Q862: every agent learns at launch, in a paragraph of its own before the other rules, that it works in Djinn,
-	// where its commands are, and that every comment it posts on a forge, whatever the tool, ends with Djinn's mark;
-	// a watcher's command and a fake agent given no rules carry none of it.
+	// where its commands are, and that every comment it posts on a forge, whatever the tool, ends with Djinn's visible
+	// signature (Q892); a watcher's command and a fake agent given no rules carry none of it.
 	t.Run("every agent signs its comments", func(t *testing.T) {
 		for _, want := range []string{
 			"You work in Djinn", "`djinn --help`", "whatever the tool (gh, glab, an API, an MCP server)",
-			"an empty line, then Djinn's mark `<!-- djinn:reply -->` on a line of its own",
-			"Never put the mark in a comment you did not write.",
+			"an empty line, then Djinn's signature `🧞 Posted by a Djinn minion` on a line of its own, the comment's last line",
+			"the forge shows it, so a reviewer knows an agent wrote the comment",
+			"Never put the signature on a comment you did not write.",
 		} {
 			if !strings.Contains(workerDjinnRule, want) {
 				t.Errorf("workerDjinnRule lacks %q: %s", want, workerDjinnRule)

@@ -1449,18 +1449,21 @@ func prepare(
 }
 
 // workerDjinnRule (Q862) opens the rules of every agent a task runs, edits or not: it works in Djinn, whose commands
-// djinn --help lists, and it signs every comment it posts on a forge with Djinn's mark, whatever the tool. The mark is
-// the worker's to write: a babysit watcher, which reads the comments under the developer's login, says none that holds
-// it (.agents/skills/babysit-pr/watch.sh, babysit-mr/watch.sh), so Djinn's answer wakes no task for nothing.
+// djinn --help lists, and it signs every comment it posts on a forge with Djinn's signature, whatever the tool. The
+// signature is the worker's to write: a babysit watcher, which reads the comments under the developer's login, says
+// none whose last line is the signature (.agents/skills/babysit-pr/watch.sh, babysit-mr/watch.sh), so Djinn's answer
+// wakes no task for nothing. Q892: the signature is a line a reviewer reads, so they know an agent wrote it.
 const workerDjinnRule = "You work in Djinn, as one of its workers: `djinn --help` lists its commands and `djinn " +
 	"<command> --help` explains one; a command a worker may not run answers permission_denied. Every comment you post " +
 	"on a forge (a pull or merge request, an issue, a review), whatever the tool (gh, glab, an API, an MCP server), " +
-	"ends with an empty line, then Djinn's mark `" + djinnMark + "` on a line of its own: the forge hides it, and " +
-	"Djinn's watchers, which read the comments under the developer's login, wake no one on it. Never put the mark in " +
-	"a comment you did not write."
+	"ends with an empty line, then Djinn's signature `" + djinnMark + "` on a line of its own, the comment's last " +
+	"line: the forge shows it, so a reviewer knows an agent wrote the comment, and Djinn's watchers, which read the " +
+	"comments under the developer's login, wake no one on it. Never put the signature on a comment you did not write."
 
-// djinnMark ends every comment Djinn posts on a forge (workerDjinnRule): a babysit watcher says none that holds it.
-const djinnMark = "<!-- djinn:reply -->"
+// djinnMark is Djinn's signature, the last line of every comment Djinn posts on a forge (workerDjinnRule, Q892): a
+// babysit watcher says none whose last non-empty line it is. The watchers still know the hidden mark it replaced,
+// <!-- djinn:reply -->, on the comments posted before.
+const djinnMark = "🧞 Posted by a Djinn minion"
 
 const workerHandRule = "Write any scratch file, temporary data, screenshot, build output or test Djinn data folder in your scratch folder (`$DJINN_SCRATCH`), never in the home folder or `/tmp`. To try a command by hand, start a Djinn of your own with its own data folder in `$DJINN_SCRATCH`; never create a wish, a question or a task in the person's Djinn to test."
 

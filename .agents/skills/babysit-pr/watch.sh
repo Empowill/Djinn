@@ -7,9 +7,11 @@
 #     merging;
 #   - each new comment, one paragraph each, with its author, its link and its first line: a comment of the
 #     conversation, a review (approved, changes requested, or commented with a body), a comment on a line of the diff;
-#     never twice the same, known by its link. Its first look says only the latest one there. A comment whose body
-#     holds the mark <!-- djinn:reply --> is Djinn's own answer, posted under the developer's login too: never said
-#     (PR #43, 20/11/2026: W199's answer in a thread woke the lead as a new comment by nyhu, and W200 ran for nothing);
+#     never twice the same, known by its link. Its first look says only the latest one there. A comment whose last
+#     non-empty line is Djinn's signature, 🧞 Posted by a Djinn minion, alone on it, is Djinn's own answer, posted
+#     under the developer's login too: never said (PR #43, 20/11/2026: W199's answer in a thread woke the lead as a
+#     new comment by nyhu, and W200 ran for nothing). The hidden mark <!-- djinn:reply --> it replaced (Q892) still
+#     counts, for the comments posted before; a comment that quotes the signature or names it in a sentence is said;
 #   - a review decision that turns to CHANGES_REQUESTED;
 #   - the pull request no longer mergeable (CONFLICTING; UNKNOWN is GitHub still computing, and says nothing);
 #   - MERGED, then it exits; CLOSED, without a merge, then it exits.
@@ -43,7 +45,8 @@ query='query($owner: String!, $repo: String!, $pr: Int!) {
 	}
 }'
 notes_jq='def who: .author.login // "ghost";
-	def ours: (.body // "") | contains("<!-- djinn:reply -->");
+	def ours: (.body // "") | [splits("\n")] | map(select(test("\\S"))) | (last // "")
+		| test("^\\s*(🧞 Posted by a Djinn minion|<!-- djinn:reply -->)\\s*$");
 	def first_line: .body | gsub("\r"; "") | [splits("\n")]
 		| map(select(test("\\S") and (test("^\\s*```") | not))) | (first // "") | .[0:120];
 	.data.repository.pullRequest as $pr
