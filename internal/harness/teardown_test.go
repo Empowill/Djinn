@@ -317,6 +317,39 @@ func TestTeardownLost(t *testing.T) {
 	}
 }
 
+// TestTeardownUnread (Greptile, PR #70): settings that do not read, as a worktree leaves, queue nothing and
+// keep its path on the task; fixed, the next djinn up runs the teardown.
+func TestTeardownUnread(t *testing.T) {
+	teardownTest(t)
+	in := integrating(t)
+	out := t.TempDir()
+	settings := filepath.Join("projects", in.projectID, "settings.txtpb")
+	writeFile(t, in.home, settings, "teardown: \"unclosed\n")
+	w1 := in.finished(t, "W1", nil, func(task *planv1.Task) {
+		task.Status, task.Integration = planv1.TaskStatus_TASK_STATUS_FAILED, nil
+	})
+	if _, err := in.tasks.Clean(t.Context(), connect.NewRequest(&planv1.TaskServiceCleanRequest{TaskId: w1.GetId()})); err != nil {
+		t.Fatal(err)
+	}
+	if exists(w1.GetWorktree()) {
+		t.Fatal("W1's worktree stays")
+	}
+	task, err := store.Get[*planv1.Task](t.Context(), in.db, w1.GetId())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.GetWorktree() != w1.GetWorktree() {
+		t.Fatalf("W1 keeps the worktree %q; want its path, for the next djinn up", task.GetWorktree())
+	}
+	in.down()
+	in.withTeardown(t, teardownSays(out))
+	in.restart(t)
+	teardownsIdle(t, in.h, in.projectID)
+	if got := teardownRuns(t, out); !slices.Equal(got, []string{"gone_W1"}) {
+		t.Errorf("runs %q; want W1 gone, run at the start", got)
+	}
+}
+
 // TestTeardownLive (Greptile, PR #70): a teardown queued runs the command the settings say when its turn comes, as
 // setup and the checks do: changed, the new one; turned off, none, and its task's events say so.
 func TestTeardownLive(t *testing.T) {
