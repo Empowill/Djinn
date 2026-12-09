@@ -2812,6 +2812,7 @@ html.native-mac .app .page-header {
   .wish-creation-back,
   .operating-load-stop,
   .workspace-action-leading,
+  .workspace-action-attach,
   .workspace-action-send,
   .workspace-action-close,
   .lead-file-remove,
@@ -2866,6 +2867,7 @@ html.native-mac .app .page-header {
   .question-corner-button:not(.question-versions),
   .operating-load-stop,
   .workspace-action-leading,
+  .workspace-action-attach,
   .workspace-action-send,
   .workspace-action-close,
   .lead-file-remove
@@ -2921,6 +2923,7 @@ html.native-mac .app .page-header {
     .operating-load-stop,
     .workspace-action-lead:not(.is-expanded) > .workspace-action-content,
     .workspace-action-leading,
+    .workspace-action-attach:not(:disabled),
     .workspace-action-send:not(:disabled),
     .workspace-action-close,
     .lead-file-remove:not(:disabled),

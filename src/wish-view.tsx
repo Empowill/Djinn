@@ -106,6 +106,7 @@ import {
 import { ifritOut, litIfrits } from "./data/ifrit";
 import { type Entry, journal } from "./data/journal";
 import { type Spaced, spaced } from "./data/spaced";
+import type { LeadFileInit } from "./attachments";
 import { t } from "./i18n";
 import { useShownTheme } from "./theme";
 import { EmptyState } from "./empty-art";
@@ -882,8 +883,8 @@ export function WishView({
   );
 
   const handleQuestionAnswer = useCallback(
-    (choice: Choice, note: string, q?: Question) => {
-      if (q) return answer(q.wishId, q.id, choice, note);
+    (choice: Choice, note: string, q?: Question, files?: LeadFileInit[]) => {
+      if (q) return answer(q.wishId, q.id, choice, note, files);
       return Promise.resolve();
     },
     [answer],
@@ -2085,6 +2086,7 @@ export const InvestigatingSection = memo(function InvestigatingSection({
     choice: Choice,
     note: string,
     question?: Question,
+    files?: LeadFileInit[],
   ) => Promise<void>;
   onMove?: (question: Question) => void;
   onWithdraw?: (question: Question) => void;

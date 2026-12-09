@@ -101,7 +101,18 @@ func (w *Wishes) Answered(ctx context.Context, q *planv1.Question, was *planv1.A
 		}
 		q.WaitingLead = true
 	}
-	w.replaceAnswer(ctx, q, func(*planv1.LeadEvent) string { return line }, w.planDetail(ctx, q))
+	w.replaceAnswer(ctx, q, func(*planv1.LeadEvent) string { return line }, w.answerDetail(ctx, q))
+}
+
+// answerDetail is what the lead reads under the line of q's answer: the lines that name the files handed with it, as
+// under a message, then the plan Djinn left to it (planDetail).
+func (w *Wishes) answerDetail(ctx context.Context, q *planv1.Question) string {
+	plan := w.planDetail(ctx, q)
+	if plan != "" {
+		// Its answer line names them already.
+		return plan
+	}
+	return strings.Join(q.GetAnswer().GetFiles(), "\n")
 }
 
 // planDetail is what the lead reads under the line of q's answer when Djinn left the plan of the chosen option to it
@@ -139,7 +150,7 @@ func (w *Wishes) NoteEdited(ctx context.Context, q *planv1.Question, was string)
 			note = " The note is removed."
 		}
 		return text + note
-	}, w.planDetail(ctx, q))
+	}, w.answerDetail(ctx, q))
 }
 
 // replaceAnswer queues an answer event about q, its text line(the newest answer event of q that waits for the lead,
@@ -196,7 +207,7 @@ func (w *Wishes) queueWaitingAnswers(ctx context.Context) {
 			continue
 		}
 		e := &planv1.LeadEvent{Kind: planv1.LeadEventKind_LEAD_EVENT_KIND_ANSWER, WishId: q.GetWishId(), Code: q.GetCode(),
-			Text: AnswerLine(q, ""), Note: q.GetAnswer().GetNote()}
+			Text: AnswerLine(q, ""), Note: q.GetAnswer().GetNote(), Detail: strings.Join(q.GetAnswer().GetFiles(), "\n")}
 		if err := QueueLeadEvent(ctx, w.Store, e, w.now()); err != nil {
 			logx.L().Error("queue an answer for the lead", "wish", q.GetWishId(), "question", q.GetCode(), "err", err)
 		}
