@@ -108,8 +108,8 @@ func WithShowTilasm(show func(wishID, tilasmID string) bool) Option {
 	return func(o *options) { o.show = show }
 }
 
-// WithTilasmURL gives TilasmService.Get the local http address of a tilasm's files, by its identifier; empty while
-// Djinn serves no http.
+// WithTilasmURL gives TilasmService.Get the local http address of a tilasm's files, by its identifier: the http
+// server's, or the window's tilasm server's on Linux; empty while Djinn serves neither.
 func WithTilasmURL(url func(id string) string) Option { return func(o *options) { o.url = url } }
 
 // WithWorkers gives the wishes their workers: a paused wish stops them (Wishes.Workers).

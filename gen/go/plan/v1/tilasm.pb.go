@@ -3156,9 +3156,11 @@ type TilasmServiceGetResponse struct {
 	// Its link, djinn://tilasm/<id>: it opens the tilasm in the app from a browser, a chat, a terminal or a Markdown
 	// file. Cite it so.
 	Link string `protobuf:"bytes,6,opt,name=link,proto3" json:"link,omitempty"`
-	// The local http address of its latest version, for a browser or an agent that wants the HTML, while this Djinn
-	// runs: given when djinn up serves http (--browser, and on Windows). Empty while it listens on a socket only (the
-	// window on macOS and Linux): read the files in its folder then.
+	// The local http address of its latest version, with its key, while this Djinn runs: the window frames it there, and
+	// a browser or an agent that wants the HTML opens it as it is. Given when djinn up serves http (--browser, and on
+	// Windows), and on Linux, from the window's tilasm server on the loopback, which serves the tilasms' files only: the
+	// window's engine plays no media of a tilasm at wails:// (W1554). Empty on macOS, where Djinn listens on a socket
+	// only: the window frames it at /tilasm/<id>/, and an agent reads the files in its folder.
 	Url           string `protobuf:"bytes,7,opt,name=url,proto3" json:"url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -189,15 +189,7 @@ func Guard(next http.Handler, token, origin string) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if id, key, rest, ok := keyedTilasm(r.URL.Path); ok {
-			if (r.Method != http.MethodGet && r.Method != http.MethodHead) ||
-				subtle.ConstantTimeCompare([]byte(key), []byte(FrameKey(token, id))) != 1 {
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
-				return
-			}
-			r = r.Clone(r.Context())
-			r.URL.Path, r.URL.RawPath = TilasmPrefix+id+"/"+rest, ""
-			next.ServeHTTP(w, r)
+		if serveKeyed(next, token, w, r) {
 			return
 		}
 		if o := r.Header.Get("Origin"); o != "" && o != origin {
@@ -238,6 +230,24 @@ func Guard(next http.Handler, token, origin string) http.Handler {
 		}
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 	})
+}
+
+// serveKeyed serves a request to a tilasm's address with its key (TilasmAddress) by next, at the tilasm's own path,
+// and tells it did; a wrong key, or a method that writes, is refused. Another address it leaves alone.
+func serveKeyed(next http.Handler, token string, w http.ResponseWriter, r *http.Request) bool {
+	id, key, rest, ok := keyedTilasm(r.URL.Path)
+	if !ok {
+		return false
+	}
+	if (r.Method != http.MethodGet && r.Method != http.MethodHead) ||
+		subtle.ConstantTimeCompare([]byte(key), []byte(FrameKey(token, id))) != 1 {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return true
+	}
+	r = r.Clone(r.Context())
+	r.URL.Path, r.URL.RawPath = TilasmPrefix+id+"/"+rest, ""
+	next.ServeHTTP(w, r)
+	return true
 }
 
 // keyMark starts the segment of a tilasm's address that holds its key: /tilasm/<id>/@<key>/<file>.

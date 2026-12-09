@@ -47,6 +47,11 @@ Djinn records them. You choose the percent at the end of the
 **Summoning Circle**, for this machine: it applies at once and holds for the next launches; Off turns the brake off and
 thaws what it froze. On a laptop where the browser leaves Djinn little room, 5 % comes fast: choose 3 %, or Off. A flag
 of djinn up, or its environment variable, fixes the percent for one run instead, and the Circle then says so.
+While the swap is full (less than a tenth of it left), the percent rises to 12 % if you chose less, and the thaw to
+17 %: the memory available then counts the file cache, which a machine without swap room must read again as soon as it
+gives it up, and it slows to a crawl from 10 % available. On a machine whose swap was full most of three days, 12 %
+was crossed five times: three just before such a crawl, twice for 10 seconds. Without swap, or with room in it, the
+percent you chose holds.
 
 **The disk.** The **Disk** tab of the Hourglass says at its top, in grey, when it last measured the disk, or that a
 measure is going, with a button to measure again now. It draws a bar of the whole disk (with the 30 GB and 10 GB guard marks),

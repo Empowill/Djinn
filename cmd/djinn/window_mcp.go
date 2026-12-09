@@ -42,7 +42,7 @@ func windowAssets(h http.Handler) http.Handler {
 			h.ServeHTTP(w, r)
 			return
 		}
-		page := &pageWriter{header: http.Header{}, code: http.StatusOK}
+		page := &heldPage{header: http.Header{}, code: http.StatusOK}
 		h.ServeHTTP(page, r)
 		body := page.body.Bytes()
 		if strings.HasPrefix(page.header.Get("Content-Type"), "text/html") {
@@ -57,14 +57,3 @@ func windowAssets(h http.Handler) http.Handler {
 		_, _ = w.Write(body)
 	})
 }
-
-// pageWriter holds a page until it is complete.
-type pageWriter struct {
-	header http.Header
-	code   int
-	body   bytes.Buffer
-}
-
-func (w *pageWriter) Header() http.Header         { return w.header }
-func (w *pageWriter) WriteHeader(code int)        { w.code = code }
-func (w *pageWriter) Write(b []byte) (int, error) { return w.body.Write(b) }
