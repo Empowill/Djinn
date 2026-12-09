@@ -54,6 +54,9 @@ It prints the pull request's link. To fix the title or body later: `gh pr edit <
 
 ## After
 
+- Read Greptile's note on the head before you end: it reviews a pull request when it opens, a few minutes later.
+  Wait for it in the foreground, then give its score, its commit and its open threads in your final note, as
+  [Greptile](../babysit-pr/SKILL.md#greptile) says; ask it for no review, the loop there is the lead's.
 - Hand the link to the lead. A worker ends its task with the link on its last message's first line; Djinn tells the
   lead the task ended.
 - The lead asks the developer to review it, a move only they can make, with the link in the question:

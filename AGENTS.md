@@ -23,6 +23,9 @@ repeat them.
 - **A change to what Djinn does updates its documentation in the same change**: a feature, a concept, a screen, a
   command, a behaviour. Rewrite its chapter or card in the documentation site (`docs/site/index.html`); a new concept
   gets its card. The Command line tab reads the command tree: keep a proto comment or a `cli.Builtins` entry true.
+- **Ask Greptile for a review once its threads are settled, never at each push**: it is paid. The loop (read its
+  note on the head, fix or refute each thread, answer, resolve, three cycles at most) lives in the
+  [Greptile section of `babysit-pr`](.agents/skills/babysit-pr/SKILL.md#greptile).
 - **Read [`docs/pitfalls.md`](docs/pitfalls.md) before you chase a failure**: the code's known traps, how to spot them.
 - **Any Djinn you start gets its own `DJINN_HOME` in `$DJINN_SCRATCH`**, under wine, in a container or over ssh too,
   set on its command line (`Z:` before the path under wine): it inherits yours otherwise, the person's real data folder
