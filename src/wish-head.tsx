@@ -15,7 +15,7 @@ import {
   ShieldCheck,
   Terminal,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
   type Account,
@@ -907,13 +907,18 @@ export function WishRights({
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     const away = (event: MouseEvent) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
+    // Escape gives the focus back to the chip: the choice that held it leaves with the menu.
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      trigger.current?.focus();
     };
     document.addEventListener("mousedown", away);
     document.addEventListener("keydown", escape);
@@ -921,6 +926,26 @@ export function WishRights({
       document.removeEventListener("mousedown", away);
       document.removeEventListener("keydown", escape);
     };
+  }, [open]);
+  // The menu opens under the chip, from its left edge; a chip near the window's right edge shifts it left so its
+  // choices stay in the window, at open and on every resize.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const box = menu.current;
+      if (!box) return;
+      box.style.left = "";
+      const rect = box.getBoundingClientRect();
+      const margin = 8;
+      const shift = Math.min(
+        Math.max(rect.right - (window.innerWidth - margin), 0),
+        Math.max(rect.left - margin, 0),
+      );
+      if (shift > 0) box.style.left = `${-shift}px`;
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
   }, [open]);
   if (projects.length === 0) return null;
   const rights = projects.map((project) => allowanceOf(wish, project.id));
@@ -953,6 +978,7 @@ export function WishRights({
   return (
     <span className="wish-lands-chip wish-rights-chip" ref={root}>
       <button
+        ref={trigger}
         type="button"
         className={shared === undefined ? "wish-models mixed" : "wish-models"}
         aria-haspopup="dialog"
@@ -967,6 +993,7 @@ export function WishRights({
       </button>
       {open && (
         <div
+          ref={menu}
           className="branch-picker wish-rights-picker"
           role="dialog"
           aria-label={t("rights.title")}

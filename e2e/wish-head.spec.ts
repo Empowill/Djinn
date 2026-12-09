@@ -307,7 +307,7 @@ test("the head says where the wish's work lands, and a click changes the branch"
     await expect(modelsDialog).toHaveCount(0);
 
     // The Rights dropdown beside it also opens above the content below and closes on Escape.
-    const rightsButton = page.locator(".hero-meta .wish-rights-chip button");
+    const rightsButton = page.locator(".hero-meta .wish-rights-chip > button");
     await rightsButton.click();
     const rightsDialog = page.getByRole("dialog", {
       name: "Rights",
@@ -323,8 +323,31 @@ test("the head says where the wish's work lands, and a click changes the branch"
       return m.bottom > c.top && hit !== null && menu.contains(hit);
     });
     expect(rightsAboveContent).toBe(true);
+    // Its choices stay in the window, also once the window narrows under it.
+    const rightsInWindow = () =>
+      page.evaluate(() => {
+        const menu = document.querySelector(".hero-meta .wish-rights-picker");
+        if (!menu) return false;
+        const m = menu.getBoundingClientRect();
+        return m.left >= 0 && m.right <= window.innerWidth;
+      });
+    expect(await rightsInWindow()).toBe(true);
+    const viewport = page.viewportSize();
+    if (viewport) {
+      const chip = await rightsButton.boundingBox();
+      if (chip) {
+        await page.setViewportSize({
+          width: Math.ceil(chip.x + chip.width + 24),
+          height: viewport.height,
+        });
+        await expect.poll(rightsInWindow).toBe(true);
+        await page.setViewportSize(viewport);
+      }
+    }
+    // Escape closes it and gives the focus back to the chip.
     await page.keyboard.press("Escape");
     await expect(rightsDialog).toHaveCount(0);
+    await expect(rightsButton).toBeFocused();
     expect(errors).toEqual([]);
   } finally {
     await page.evaluate(() => localStorage.removeItem("djinn.theme"));
