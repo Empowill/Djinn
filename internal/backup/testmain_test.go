@@ -166,6 +166,7 @@ func fullHome(t *testing.T) (home string, s *store.Store, here string) {
 	writeFile(t, home, "logs/djinn.log.1", "log")
 	writeFile(t, home, "logs/goroutines-20261012T000000.000000000Z.txt", "dump")
 	writeFile(t, home, "run/4242.json", `{"pid":4242}`)
+	writeFile(t, home, "cores/core.djinn.1000.4242", "process memory")
 	writeFile(t, home, server.AddrFile, "http://127.0.0.1:1/?token=secret")
 	writeFile(t, home, server.LockFile, "")
 	return home, s, here

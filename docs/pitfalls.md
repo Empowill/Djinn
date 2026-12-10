@@ -304,6 +304,12 @@ the code does not say by itself; remove one when a change makes it false.
 
 ## Processes
 
+- **A glibc abort under djinn.desktop is not always djinn up's.** The journal names the stream (`djinn.desktop`) and
+  the process that wrote the line: on 27/11, 08/12 and 09/12 the "corrupted double-linked list" came from the window's
+  `WebKitWebProcess`, a child in the same scope, and apport logged it (`/var/log/apport.log`: "called for global pid").
+  *Sign:* the pid in `djinn.desktop[<pid>]` is not the one in `djinn up starts pid=` (`logs/run.json` since W1817).
+  *Do:* read `crash-<time>.txt` of that stop, whose journal lines keep each pid, and the core kept in `cores/`; check
+  `_COMM` with `journalctl -o json`. *Where:* `internal/crashdump`.
 - **A process just started reads 0 memory.** `/proc/<pid>/stat` rss is 0 right after `Start` about half the time
   (kernel 6.8), and always for a child stopped at exec with `SysProcAttr{Ptrace: true}` (a deterministic way to
   reproduce it; needs `runtime.LockOSThread`). `ReadWorker` returns an empty `Group` then (W537). *Do:* loop over

@@ -30,6 +30,7 @@ import (
 	"github.com/empowill/djinn/gen/go/ui/v1/uiv1connect"
 	"github.com/empowill/djinn/internal/backup"
 	"github.com/empowill/djinn/internal/cli"
+	"github.com/empowill/djinn/internal/crashdump"
 	"github.com/empowill/djinn/internal/demo"
 	"github.com/empowill/djinn/internal/fsx"
 	"github.com/empowill/djinn/internal/gate"
@@ -52,6 +53,13 @@ import (
 // readMachine reads the machine for the scheduler and the gates; nil reads this machine, the disk of its data folder
 // and its GPUs. Tests replace it.
 var readMachine func() (machine.Snapshot, error)
+
+// coresWanted is set off by the tests but the one that crashes a djinn up on purpose: a core per panic of a test djinn
+// fills the system's folder of cores.
+var coresWanted = true
+
+// afterServe, set by a test, runs once djinn up serves: the test that crashes it aborts there.
+var afterServe func()
 
 // runUp serves the interface and the API, then opens a native window on them, or with --browser prints the
 // URL to open. On macOS and Linux the window goes through the Wails asset server and the command line through a
@@ -184,6 +192,9 @@ func runUp(args []string) (restart bool, err error) {
 	if err != nil {
 		return false, err
 	}
+	// Where this djinn up's output starts in the console log, read before it writes there: the start after a crash
+	// copies what it wrote last (crashdump).
+	console, consoleID := crashdump.ConsoleOffset(filepath.Join(home, LogFile))
 	if p, ok := machine.ReadBrake(home); ok && !brakeFixed {
 		brakeMemory = p
 	}
@@ -219,11 +230,15 @@ func runUp(args []string) (restart bool, err error) {
 	}
 	defer lock.Release() //nolint:errcheck // Closing the file lets the lock go; the process ends it anyway.
 	unclean := false
+	var crash crashdump.Found
+	crashRead := false
 	if addr, err := server.ReadAddr(home); err == nil {
 		// A djinn up older than the lock may run on the folder still.
 		if cli.Alive(addr) {
 			return false, showRunning(addr, flags)
 		}
+		// The last lines of its standard error and its core go to the crash file before the log keeps it (W1817).
+		crash, crashRead = crashdump.Read(home, filepath.Join(home, LogFile))
 		fmt.Fprintln(os.Stderr, "djinn: the last djinn up did not stop cleanly; starting again")
 		unclean = true
 	}
@@ -246,6 +261,22 @@ func runUp(args []string) (restart bool, err error) {
 		"flags", flagNames(flags))
 	if unclean {
 		logx.L().Warn("the last djinn up did not stop cleanly", "addr", filepath.Join(home, server.AddrFile))
+	}
+	if crashRead {
+		logx.L().Warn("what the last djinn up left", "pid", crash.Run.Pid, "stderr", crash.Source,
+			"lines", len(crash.Lines), "core", crash.Core, "no_core", crash.NoCore)
+		if crash.Core != "" || crash.Later {
+			go crashdump.KeepCore(home, crash)
+		}
+	}
+	// A crash of this djinn up, or of its web process, leaves a core and how to find its standard error (crashdump).
+	crashdump.NoteRun(home, started, console, consoleID)
+	if !coresWanted {
+		logx.L().Info("no core asked", "why", "off in this test")
+	} else if did, err := crashdump.ArmCores(); err != nil {
+		logx.L().Info("no core asked", "why", err)
+	} else {
+		logx.L().Info("core asked", "did", did)
 	}
 	for _, line := range restored {
 		logx.L().Warn("a cut restore", "did", line)
@@ -752,6 +783,9 @@ func runUp(args []string) (restart bool, err error) {
 		defer logx.Crash("serve")
 		served <- server.Serve(ctx, ln, h)
 	}()
+	if afterServe != nil {
+		go afterServe()
+	}
 	// Once asked to stop, the window and the server are waited for; a restart that hangs starts the newer djinn all
 	// the same before it exits.
 	down.BeforeExit = func() {
