@@ -385,8 +385,8 @@ test("the disk tab: whole-machine bar with guard marks, Machine items grouped by
   assert.match(html, /Free 394 GB/);
 
   // Sub-tabs with their totals (Djinn 17 GB folders + 33 GB isolated Go caches = 50 GB; Machine = 165 GB).
-  assert.match(html, /Djinn and its workers\s*<b>50 GB<\/b>/);
-  assert.match(html, /Machine\s*<b>165 GB<\/b>/);
+  assert.match(html, /Djinn and its workers<\/span><b>50 GB<\/b>/);
+  assert.match(html, /Machine<\/span><b>165 GB<\/b>/);
 
   // Machine tab: three risk groups (Safe, Rebuilds, Data loss) with totals and cleanup commands, plus all-safe row.
   assert.match(
@@ -423,7 +423,7 @@ test("the disk tab: whole-machine bar with guard marks, Machine items grouped by
   assert.doesNotMatch(html, /\/home\/dev\/\.npm/);
   assert.match(
     html,
-    /Djinn frees the worktree and scratch of a task done with its work integrated 30 days after its end/,
+    /Djinn frees the worktree and scratch of a task done as it ends/,
   );
 });
 
@@ -479,7 +479,7 @@ test("the disk tab names what fills the disk: worktrees split by what Djinn free
   assert.match(html, /System 23 GB/);
   assert.match(html, /Unmeasured 42 GB/);
   assert.match(html, /title="What no pass reads: folders only root reads/);
-  assert.match(html, /Rest of the disk\s*<b>373 GB<\/b>/);
+  assert.match(html, /Rest of the disk<\/span><b>373 GB<\/b>/);
 
   // Djinn's tab: the worktrees named by their project, with what the freeing pass frees by age, and on top by cascade.
   sec.all("resource-disk-subtab")[0].props.onClick();
@@ -487,7 +487,7 @@ test("the disk tab names what fills the disk: worktrees split by what Djinn free
   assert.match(html, /Worktrees · dolmen/);
   assert.match(
     html,
-    /100 GB freed 30 days after the end \(2 of 3 folders\) · 15 GB more once validated \(1\)/,
+    /100 GB still held by tasks done \(2 of 3 folders\) · 15 GB more once validated \(1\)/,
   );
 
   // The rest: each entry of the home, the small ones summed, the system folders, a partial walk a floor.
@@ -564,7 +564,7 @@ test("the disk tab says when it measured, measures again on its button, and sums
   // its azima or wish frees.
   assert.match(
     html,
-    /Freed by Djinn 30 days after their end, tasks done with their work integrated: 7 folders, ≥ 126 GB \(6 worktrees, 1 scratch\)\./,
+    /Still held by tasks done, kept for changes not committed or commits saved nowhere else: 7 folders, ≥ 126 GB \(6 worktrees, 1 scratch\)\./,
   );
   assert.match(
     html,
@@ -585,5 +585,151 @@ test("the disk tab says when it measured, measures again on its button, and sums
   html = bare.html();
   assert.match(html, /No measure yet/);
   assert.equal(bare.all("icon-button").length, 0);
-  assert.doesNotMatch(html, /Freed by Djinn|On top, once/);
+  assert.doesNotMatch(html, /Still held by tasks done|On top, once/);
+});
+
+test("the disk tab cleans the finished workers of every wish: a dry run counts, a one-line confirm removes, the result says what came back", async () => {
+  const gib = 1024n ** 3n;
+  const calls = [];
+  const answers = {
+    false: {
+      dryRun: true,
+      found: 5,
+      cleaned: 4,
+      freedBytes: 12n * gib,
+      kept: [{ taskCode: "W9", changed: true }],
+    },
+    true: {
+      dryRun: false,
+      found: 5,
+      cleaned: 4,
+      freedBytes: 11n * gib,
+      kept: [{ taskCode: "W9", changed: true }],
+    },
+  };
+  const onClean = async (yes) => {
+    calls.push(yes);
+    return answers[yes];
+  };
+  const sec = live(s.CleanFinished, { onClean });
+
+  // At rest: the button alone, nothing removed before a click.
+  let html = sec.html();
+  assert.match(html, />Clean finished workers</);
+  assert.equal(sec.all("resource-clean-confirm").length, 0);
+
+  // The click counts first, a dry run: never forced, never yes.
+  sec.one("resource-clean-start").onClick();
+  assert.match(sec.html(), /Counting the worktrees of finished workers…/);
+  await sec.settle();
+  assert.deepEqual(calls, [false]);
+  html = sec.html();
+  assert.match(
+    html,
+    /Remove the worktrees of 4 finished or cancelled workers, 12 GB\? Their branches stay\./,
+  );
+  assert.match(html, /1 stays: it holds work not committed or not pushed\./);
+  assert.equal(sec.all("resource-clean-start").length, 0);
+
+  // Cancel goes back to the button, nothing removed.
+  sec.one("resource-clean-cancel").onClick();
+  assert.equal(sec.all("resource-clean-start").length, 1);
+  assert.deepEqual(calls, [false]);
+
+  // Confirmed, it removes, then says how many went and the space freed.
+  sec.one("resource-clean-start").onClick();
+  await sec.settle();
+  sec.one("resource-clean-confirm").onClick();
+  assert.match(sec.html(), /Removing the worktrees of 4 finished workers…/);
+  await sec.settle();
+  assert.deepEqual(calls, [false, false, true]);
+  html = sec.html();
+  assert.match(html, /4 worktrees removed, 11 GB freed\./);
+  assert.match(html, /1 stays/);
+  assert.equal(sec.all("resource-clean-start").length, 1);
+
+  // Nothing to clean: it says so, no confirm.
+  const none = live(s.CleanFinished, {
+    onClean: async () => ({ found: 0, cleaned: 0, freedBytes: 0n, kept: [] }),
+  });
+  none.one("resource-clean-start").onClick();
+  await none.settle();
+  assert.match(none.html(), /No finished worker holds a worktree to clean\./);
+  assert.equal(none.all("resource-clean-confirm").length, 0);
+
+  // A failure is said.
+  const broken = live(s.CleanFinished, {
+    onClean: async () => {
+      throw new Error("permission_denied");
+    },
+  });
+  broken.one("resource-clean-start").onClick();
+  await broken.settle();
+  assert.match(broken.html(), /The clean failed: permission_denied/);
+
+  // In the disk tab, Djinn's view carries the button only when the panel can call the server.
+  const disk = {
+    availableBytes: 100n * gib,
+    totalBytes: 500n * gib,
+    folders: [
+      {
+        path: "/home/dev/.config/djinn/projects/p1/worktrees",
+        kind: "worktrees",
+        project: "dolmen",
+        sizeBytes: 20n * gib,
+      },
+    ],
+    items: [],
+  };
+  const withClean = live(s.DiskSection, { disk, onCleanFinished: onClean });
+  assert.equal(withClean.all(s.CleanFinished).length, 1);
+  assert.equal(live(s.DiskSection, { disk }).all(s.CleanFinished).length, 0);
+});
+
+test("the disk tab shows the clean of the finished workers above its sub-tabs, whichever is picked", () => {
+  const gib = 1024n ** 3n;
+  const disk = {
+    availableBytes: 100n * gib,
+    totalBytes: 500n * gib,
+    folders: [
+      {
+        path: "/home/dev/.config/djinn/projects/p1/worktrees",
+        kind: "worktrees",
+        project: "dolmen",
+        sizeBytes: 20n * gib,
+      },
+      { path: "/home/dev", kind: "home", sizeBytes: 90n * gib },
+    ],
+    items: [
+      {
+        kind: "go-build",
+        path: "~/.cache/go-build",
+        sizeBytes: 60n * gib,
+        reclaimableBytes: 40n * gib,
+        risk: s.DiskRisk.REBUILD,
+        command: "go clean -cache",
+      },
+    ],
+  };
+  const sec = live(s.DiskSection, {
+    disk,
+    onCleanFinished: async () => ({ cleaned: 0, freedBytes: 0n, kept: [] }),
+  });
+  const tabs = sec.all("resource-disk-subtab");
+  assert.equal(tabs.length, 3);
+  // The button sits above the sub-tabs on each of them, the machine's first.
+  for (const i of [1, 0, 2]) {
+    if (i !== 1) sec.all("resource-disk-subtab")[i].props.onClick();
+    assert.equal(
+      sec.all("resource-disk-subtab")[i].props["aria-selected"],
+      true,
+    );
+    assert.equal(sec.all(s.CleanFinished).length, 1);
+    const html = sec.html();
+    assert.ok(
+      html.indexOf("resource-clean-start") <
+        html.indexOf("resource-disk-subtabs"),
+      "the button comes before the sub-tabs",
+    );
+  }
 });

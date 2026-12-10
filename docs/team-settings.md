@@ -95,6 +95,7 @@ Djinn, wait for your look (see the `change` topic below).
 | `generated`      | The files code generation makes, as globs (`gen/**`), repeated: see [integration](#integration). | none |
 | `generate`       | The command that makes them, in the project's folder.                   | none                       |
 | `setup`          | The command that makes a fresh worktree ready (`npm ci`), in the project's folder: see [checks](#checks). | none |
+| `teardown`       | The command Djinn runs once a task's worktree is gone, to take down what its worker left outside its processes (a stack's containers): see [when a worktree leaves](#when-a-worktree-leaves). | none: nothing runs |
 | `checks`         | The commands Djinn runs before it merges a task's work, before it pushes, or both, each through a gate of its name: see [checks](#checks). Set, Djinn integrates finished work. A file that sets some sets them all. | none: integration into a wish's own branch only, untested |
 | `test_one`       | The command template a worker runs for targeted tests (`go tool task test-pkg -- {pkg}`): see [checks](#checks). | none: worker runs tests covering what it changed |
 | `test`           | The former name of a check run before each commit: `test: "make test"` is the check `test` at `commit`. | none |
@@ -673,6 +674,87 @@ named without `--create-branch` and absent from the repository is made all the s
 before it merges work into it, said on the tasks merged (W184). A change is refused while a merge into the
 branch runs (a batch merged and tested, a correction or review worker, main's merge settled), Djinn naming it. Per wish,
 a wish's work lands in that branch; per azima, an azima's work lands in main through its own branch and pull request.
+
+## When a worktree leaves
+
+A task's worktree leaves by one of six doors: its work merged into its wish's branch (or found there already), its task
+cancelled, `djinn task clean`, the disk freed (Q75: its task done, its azima validated or its wish granted, or
+`djinn task clean-finished`), its wish deleted, or gone without Djinn (removed by hand, or while
+Djinn was stopped: the next `djinn up` finds it, whether its task ended done, cancelled, failed, stopped or
+interrupted). A worktree that holds changes not committed stays, whatever the door (but a cancellation's, a wish
+granted's for a task done or cancelled, and `djinn task clean-finished --force`, which force it), and leaves later by
+another. A wish granted and `--force` never force out a worktree whose head holds commits saved nowhere else, off its
+task's branch (a detached head): its commits would be lost.
+
+Without any setting, Djinn already cleans up behind a worker:
+
+- **Its processes.** Each process a worker starts carries `DJINN_MARK`, a random value its children inherit: when the
+  worker ends, Djinn stops every process left with its mark, even one that left its group with `setsid` (a dev server,
+  a test Djinn, Playwright). Djinn's own stop stops them too, and the next `djinn up` stops what a crash left.
+- **Its scratch folder** (`DJINN_SCRATCH`) goes with the worktree, by each door.
+- **Its worktree** goes, its branch kept, unless it holds changes not committed.
+
+What a worker starts outside its processes outlives it: the containers `docker compose` starts belong to `dockerd`, their
+volumes and images stay. `teardown` is for those. Djinn runs it after the worktree left, whatever the door, never while
+the worktree is on disk:
+
+```yaml
+settings:
+  # The compose stacks a task's worktree started go with it, found by the folder compose labels them with.
+  teardown: >-
+    docker ps -a --format '{{.Label "com.docker.compose.project"}} {{.Label "com.docker.compose.project.working_dir"}}'
+    | awk -v wt="$DJINN_WORKTREE" '$1 != "" && ($2 == wt || index($2, wt "/") == 1) {print $1}'
+    | sort -u | xargs -r -I{} docker compose -p {} down -v --rmi local --remove-orphans
+```
+
+- **Where and how.** Through the system's shell (`/bin/sh -c`, `cmd /C` on Windows), in the project's folder of
+  Djinn's data folder (`projects/<id>/teardown`): never in the worktree, which is gone, nor in your copy. It runs in the
+  background, one at a time per project, in the order the worktrees left, for 5 minutes at most (then stopped), marked
+  like a worker's processes: it stops with Djinn.
+- **What it is told**, besides Djinn's own environment:
+
+  | Variable | Value |
+  | -------- | ----- |
+  | `DJINN_WORKTREE` | The worktree's path. It no longer exists: the command finds what was started there by it (a label, a folder name). |
+  | `DJINN_TASK_ID`, `DJINN_TASK_CODE` | The task whose worktree it was. |
+  | `DJINN_WISH_ID` | Its wish. |
+  | `DJINN_BRANCH` | Its branch, which stays. |
+  | `DJINN_PROJECT_DIR` | The project's folder, your copy. |
+  | `DJINN_LOOPBACK` | The loopback address (`127.0.0.N`) Djinn gave the worktree, empty for none: Djinn gives none yet (T134 will). |
+  | `DJINN_CONFIG_REF` | The commit Djinn read the configuration on (the reference branch at the last fetch, or your `config_branch`); `HEAD` in a Git project without a remote, whose configuration is read in your copy. |
+  | `DJINN_TEARDOWN_REASON` | Why the worktree left: `integrated`, `cancelled`, `cleaned`, `freed`, `wish-deleted`, `gone`. |
+
+- **What it says.** Its output goes to `projects/<id>/teardown/<task>.log`, and one line to the task's events:
+  `teardown: done in 9 s`, `teardown: exit 1, see <log>`, `teardown: stopped after 5 min, see <log>`. A failure blocks
+  nothing: neither the merge, the cancellation nor the wish's deletion waits for it, and Djinn neither runs it again
+  nor asks.
+- **A stop of Djinn.** Each teardown is recorded (`projects/<id>/teardown/<task>.json`) before it starts and forgotten
+  once it ended: one a stop cut short runs again at the next `djinn up`, as do those still queued. A worktree runs its
+  teardown once; a review worker shares the worktree of the task it reviews, and they run one. A record that cannot be
+  written (a disk full) leaves the worktree's path in its task, and the next `djinn up` queues it, told `gone`.
+- **A worktree kept with its deleted wish.** Its task goes with the wish, its record stays and waits: once you remove
+  the worktree, the next `djinn up` runs it, told `gone`.
+- **Rights.** The command comes from the team's `djinn.yaml`, read on the reference branch like the rest (your own file
+  may replace it, or turn it off with `teardown: ""`): a worker that changes it in its branch changes nothing before
+  the merge. It is read again when its turn comes, as `setup` is: a teardown queued runs the command set then, and
+  none once it is turned off (`teardown: not run: settings.teardown is not set any more`). It runs with `djinn up`'s rights, outside any worker's sandbox, and runs no file of the worktree.
+
+### A script of the repository
+
+A teardown longer than a line belongs in a script of the repository, which works without Djinn too. Never run it from
+your copy or a task's branch (`sh scripts/down.sh` in `DJINN_PROJECT_DIR` runs whatever is checked out there, with
+Djinn's rights): read it in the commit the configuration comes from.
+
+```yaml
+settings:
+  # scripts/worktree-down.sh, as committed where Djinn read this file; outside Djinn: DJINN_WORKTREE=<path> sh scripts/worktree-down.sh
+  teardown: git -C "$DJINN_PROJECT_DIR" show "$DJINN_CONFIG_REF:scripts/worktree-down.sh" | sh -s
+```
+
+The script is reviewed and merged with the configuration that calls it, and a change of it counts once merged, as a
+change of `djinn.yaml` does. The path is from the repository's root; arguments follow `sh -s --`
+(`TestTeardownScript`); with a remote, `DJINN_CONFIG_REF` follows your `config_branch` once you name one, set by
+`djinn project set-branch --config` (`TestTeardownConfigRef`).
 
 ## Keeping up with main
 

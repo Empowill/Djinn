@@ -176,6 +176,7 @@ func addWorktreeFrom(ctx context.Context, dir, path, branch, from string) (strin
 	if _, err := worktreeGit(keep, common, dir, "add", "--quiet", "-b", branch, path, from); err != nil {
 		return "", err
 	}
+	forgetTeardown(path)
 	return filepath.Join(path, filepath.FromSlash(prefix)), nil
 }
 
@@ -209,6 +210,7 @@ func correctionWorktree(ctx context.Context, dir, path, branch string, f *planv1
 	if _, err := worktreeGit(keep, common, dir, "add", "--quiet", "-b", branch, path, f.GetBase()); err != nil {
 		return "", err
 	}
+	forgetTeardown(path)
 	if b := f.GetMergeBranch(); b != "" {
 		if _, err := git(keep, path, "merge", "--no-ff", "--no-edit", "--quiet", b); err != nil && len(conflicted(keep, path)) == 0 {
 			return "", fmt.Errorf("merge %s again: %w", b, err)

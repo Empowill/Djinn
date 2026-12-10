@@ -251,6 +251,7 @@ export {
   TilasmService,
 } from "@/gen/ts/plan/v1/tilasm_pb.ts";
 export {
+  CleanFinished,
   ConsumptionPanel,
   DiskSection,
   WorkerRow,

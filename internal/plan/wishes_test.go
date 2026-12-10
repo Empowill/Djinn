@@ -101,6 +101,8 @@ func (w *workers) HasRun(_ string) bool {
 
 func (w *workers) CloseOutrun(_, _ string) {}
 
+func (w *workers) WorktreeLeft(_ *planv1.Project, _ *planv1.Task, _ string) {}
+
 func (w *workers) Free() {}
 
 // TestThreeWishes: there may be as many wishes as you like, and the three first are active. A fourth is made paused;

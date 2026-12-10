@@ -40,7 +40,17 @@ type WishWorkers interface {
 	CloseOutrun(wishID, code string)
 	// Free frees at once the worktrees, scratch and local branches of the tasks of the wishes granted (Q75).
 	Free()
+	// WorktreeLeft queues the project's teardown for the worktree of task, gone with its deleted wish, or kept with it:
+	// reason is TeardownWishDeleted when the deletion removed it, TeardownGone when it was gone already, or is kept, its
+	// teardown waiting until the developer removes it (L154).
+	WorktreeLeft(project *planv1.Project, task *planv1.Task, reason string)
 }
+
+// Why a deleted wish's worktree left, as the teardown is told (WishWorkers.WorktreeLeft).
+const (
+	TeardownWishDeleted = "wish-deleted"
+	TeardownGone        = "gone"
+)
 
 // free asks the workers to free the folders of a granted wish's tasks at once; without workers, nothing.
 func (w *Wishes) free(context.Context) {
@@ -431,13 +441,17 @@ func (w *Wishes) Delete(
 	if err := media.Drop(w.Home, id); err != nil {
 		logx.L().Warn("the files handed to the lead about a deleted wish stay", "wish", id, "err", err)
 	}
-	res.Kept, res.WorktreesRemoved = cleanWorktrees(ctx, w.Store, tasks)
+	res.Kept, res.WorktreesRemoved = cleanWorktrees(ctx, w.Store, tasks, w.Workers)
 	return connect.NewResponse(res), nil
 }
 
 // cleanWorktrees removes the worktrees of tasks that hold no work, each from its project's repository, and returns
 // those it keeps and how many it removed. The wish is gone already: what fails here keeps a worktree, and says so.
-func cleanWorktrees(ctx context.Context, r store.Reader, tasks []*planv1.Task) ([]*planv1.KeptWorktree, int32) {
+// workers, when set, are told of each worktree gone, removed now or before, or kept, for its project's teardown: the
+// task goes with the wish, and the teardown's record alone remembers a worktree kept.
+func cleanWorktrees(
+	ctx context.Context, r store.Reader, tasks []*planv1.Task, workers WishWorkers,
+) ([]*planv1.KeptWorktree, int32) {
 	var kept []*planv1.KeptWorktree
 	var removed int32
 	for _, t := range tasks {
@@ -456,6 +470,13 @@ func cleanWorktrees(ctx context.Context, r store.Reader, tasks []*planv1.Task) (
 		gone, k := cleanWorktree(ctx, project.GetDirectory(), t)
 		if gone {
 			removed++
+		}
+		if project != nil && workers != nil {
+			reason := TeardownWishDeleted
+			if !gone {
+				reason = TeardownGone // cleanWorktree found it gone already, or keeps it: it waits until it goes
+			}
+			workers.WorktreeLeft(project, t, reason)
 		}
 		if k != nil {
 			kept = append(kept, k)

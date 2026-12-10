@@ -504,10 +504,25 @@ func TestResolveSettings(t *testing.T) {
 			got.GatesOff, got.GatesOffFrom = nil, 0
 			got.ConfigBranch, got.ConfigBranchFrom = "", 0
 			got.InstallBuilds, got.InstallBuildsFrom = false, 0
+			got.Teardown, got.TeardownFrom = "", 0
 			got.Instructions = nil // TestResolveInstructions
 			if !reflect.DeepEqual(got, c.want) {
 				t.Errorf("%s: %+v; want %+v", c.name, got, c.want)
 			}
+		}
+	})
+	// The teardown (L154): the repository's, which your own file replaces, even by an empty one that turns it off.
+	t.Run("teardown", func(t *testing.T) {
+		repoTeardown := &planv1.ProjectSettings{Teardown: proto.String("sh down.sh")}
+		if got := ResolveSettings(nil, nil); got.Teardown != "" || got.TeardownFrom != def {
+			t.Errorf("no file: %q from %v", got.Teardown, got.TeardownFrom)
+		}
+		if got := ResolveSettings(repoTeardown, nil); got.Teardown != "sh down.sh" || got.TeardownFrom != repo {
+			t.Errorf("the repository's: %q from %v", got.Teardown, got.TeardownFrom)
+		}
+		if got := ResolveSettings(repoTeardown, &planv1.ProjectSettings{Teardown: proto.String("")}); got.Teardown != "" ||
+			got.TeardownFrom != dev {
+			t.Errorf("turned off in your own file: %q from %v", got.Teardown, got.TeardownFrom)
 		}
 	})
 
@@ -941,7 +956,7 @@ func TestProjectShow(t *testing.T) {
 		t.Errorf("files = %s, %s, %v; want %s, %s", res.GetRepositoryFile(), res.GetDeveloperFile(), res.GetNotices(), repoFile, devFile)
 	}
 	if got, want := rows(res), "provider=claude DEFAULT, model= DEFAULT, max_budget_usd= DEFAULT, branch={code}-{slug}-{uuid8} DEFAULT, "+
-		"generated= DEFAULT, generate= DEFAULT, setup= DEFAULT, checks= DEFAULT, test_one= DEFAULT, correction_attempts=2 DEFAULT, install= DEFAULT, install_questions=always DEFAULT, install_builds=true DEFAULT, push=standard DEFAULT, push_strategy=wish DEFAULT, babysit=true DEFAULT, watch_commands= DEFAULT, serve_commands= DEFAULT, gates_off= DEFAULT, config_branch= DEFAULT"; got != want {
+		"generated= DEFAULT, generate= DEFAULT, setup= DEFAULT, teardown= DEFAULT, checks= DEFAULT, test_one= DEFAULT, correction_attempts=2 DEFAULT, install= DEFAULT, install_questions=always DEFAULT, install_builds=true DEFAULT, push=standard DEFAULT, push_strategy=wish DEFAULT, babysit=true DEFAULT, watch_commands= DEFAULT, serve_commands= DEFAULT, gates_off= DEFAULT, config_branch= DEFAULT"; got != want {
 		t.Errorf("no file: %s; want %s", got, want)
 	}
 	var question []string
@@ -961,7 +976,7 @@ func TestProjectShow(t *testing.T) {
 	Migrate(home) // djinn up moves the developer's legacy model to the circle.
 	if got, want := rows(show()), "provider=claude REPOSITORY, model=opus REPOSITORY, max_budget_usd=3 REPOSITORY, "+
 		"branch=me/{slug}-{uuid8} DEVELOPER, generated=gen/**,docs/schema.json REPOSITORY, generate=go tool task gen REPOSITORY, "+
-		"setup= DEFAULT, checks=test: go tool task test-go (commit) DEVELOPER, test_one= DEFAULT, correction_attempts=3 REPOSITORY, "+
+		"setup= DEFAULT, teardown= DEFAULT, checks=test: go tool task test-go (commit) DEVELOPER, test_one= DEFAULT, correction_attempts=3 REPOSITORY, "+
 		"install=go tool task install REPOSITORY, install_questions=always DEFAULT, install_builds=true DEFAULT, push=standard DEFAULT, push_strategy=wish DEFAULT, babysit=true DEFAULT, watch_commands= DEFAULT, serve_commands= DEFAULT, gates_off= DEFAULT, config_branch= DEFAULT"; got != want {
 		t.Errorf("both files: %s; want %s", got, want)
 	}
@@ -974,7 +989,7 @@ func TestProjectShow(t *testing.T) {
 	res = show()
 	if got, want := rows(res), "provider=claude REPOSITORY, model=opus REPOSITORY, max_budget_usd=3 REPOSITORY, "+
 		"branch=djinn/{code}-{uuid8} REPOSITORY, generated=gen/**,docs/schema.json REPOSITORY, "+
-		"generate=go tool task gen REPOSITORY, setup= DEFAULT, checks=test: go tool task test (commit) REPOSITORY, test_one= DEFAULT, correction_attempts=3 REPOSITORY, "+
+		"generate=go tool task gen REPOSITORY, setup= DEFAULT, teardown= DEFAULT, checks=test: go tool task test (commit) REPOSITORY, test_one= DEFAULT, correction_attempts=3 REPOSITORY, "+
 		"install=go tool task install REPOSITORY, install_questions=always DEFAULT, install_builds=true DEFAULT, push=standard DEFAULT, push_strategy=wish DEFAULT, babysit=true DEFAULT, watch_commands= DEFAULT, serve_commands= DEFAULT, gates_off= DEFAULT, config_branch= DEFAULT"; got != want {
 		t.Errorf("a malformed developer file: %s; want %s", got, want)
 	}
@@ -1047,7 +1062,7 @@ func TestProjectShowFiles(t *testing.T) {
 	}
 
 	writeSettings(t, filepath.Join(dir, ".agents", "djinn.yaml"), teamYAML("max_budget_usd: 10\ninstall: go tool task install\n"+
-		"setup: npm ci\nchecks:\n  - {name: lint, command: go tool task lint, when: commit}\n")+
+		"setup: npm ci\nteardown: sh down.sh\nchecks:\n  - {name: lint, command: go tool task lint, when: commit}\n")+
 		"containers:\n  memory_mib: 2048\n")
 	writeSettings(t, filepath.Join(dir, ".agents", "permissions.txtpb"),
 		"edit: true\ncommands: \"git status\"\ndenied_commands: \"git push\"\n")
@@ -1059,6 +1074,7 @@ func TestProjectShowFiles(t *testing.T) {
 		"max_budget_usd":      "10 | 15 -> 15",
 		"install":             "go tool task install |  -> ",
 		"setup":               "npm ci | - -> npm ci",
+		"teardown":            "sh down.sh | - -> sh down.sh",
 		"branch":              "- | - -> {code}-{slug}-{uuid8}",
 		"watch_commands":      "- | gh pr checks -> gh pr checks",
 		"checks":              "lint: go tool task lint (commit) | - -> lint: go tool task lint (commit)",

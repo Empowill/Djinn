@@ -85,19 +85,27 @@ cancelled.
 
 | When | What goes | What stays |
 |---|---|---|
-| A task done 30 days ago, its work merged into the integration branch, or with nothing to merge | Its worktree and scratch | Its branch |
+| A task done, its work merged, with nothing to merge, or dropped | At once, its worktree and scratch | Its branch |
+| A task cancelled | At once, its worktree and scratch, even with changes not committed | Its branch |
 | Its azima validated: its pull request merged, or marked done by you or the Djinn | At once, its worktree, scratch and local branch | The remote's branch |
-| Its wish granted, which validates all its azimas | The same, at once, for every task of the wish | The remote's branch |
+| Its wish granted, which validates all its azimas | The same, at once, for every task of the wish; a task done or cancelled loses its worktree even with changes not committed | The remote's branch |
 
-Djinn never loses work: a worktree with changes not committed stays, with its scratch and branch, and so does a local
-branch with commits found neither in the integration branch nor on the remote. Djinn writes why on the task, and on
+Otherwise Djinn never loses work: a worktree with changes not committed stays, with its scratch and branch, and so does
+a local branch with commits found neither in the integration branch nor on the remote. Djinn writes why on the task, and on
 its azima a line per task of the cascade: how far it is, what it freed, what it kept and why; a wish just granted shows
 its cascade in a band under its header (see the wish page). A remote branch is never touched.
 
-Only a task done waits out the 30 days: its work merged, or with nothing to merge, such as an investigation, a mockup,
-or a worker that ended done with no commit of its own. A task cancelled, failed or stopped, or done with its work
-dropped or marked done by hand, keeps its worktree and scratch until its azima is validated or its wish granted: what
-it left may still be looked at.
+A task done is settled: its work merged, with nothing to merge (an investigation, a mockup, a worker that ended done
+with no commit of its own), or dropped when it was marked done by hand. Its worktree goes as soon as it ends: a
+long wish that is never granted no longer piles up hundreds of them. To go on from it, fork it: it starts from its
+session. A task failed or stopped keeps its worktree and scratch until its azima is validated or its wish granted: it
+may still be continued, and what it left looked at.
+
+**Clean the finished tasks of every wish at once.** The clean-finished command of the tasks, with every wish at once,
+says how many finished tasks, done or cancelled, still hold a worktree or a scratch folder, and how much they take; asked
+to apply, it removes them, their branches kept, and says the space freed. A worktree with changes not committed stays,
+named, unless you force it. A task running, planned, paused, failed or stopped is never touched. The window does the same from
+the Hourglass, Disk tab: **Clean finished workers**, never forced.
 
 A task of a wish without a project runs outside any project: read only, in an empty folder of its own. That suits
 research.
