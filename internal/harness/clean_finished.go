@@ -105,11 +105,9 @@ func (h *Harness) cleanDryRun(ctx context.Context, jobs []freeJob, resp *planv1.
 	floor := false
 	for _, j := range jobs {
 		trees := h.freeWorktrees(j.task)
-		if !j.force {
-			if k := h.cleanKeeps(ctx, j, trees); k != nil {
-				resp.Kept = append(resp.Kept, k)
-				continue
-			}
+		if k := h.cleanKeeps(ctx, j, trees); k != nil {
+			resp.Kept = append(resp.Kept, k)
+			continue
 		}
 		resp.Cleaned++
 		for _, p := range slices.Concat(trees, h.freeScratch(j.task)) {
@@ -126,8 +124,8 @@ func (h *Harness) cleanDryRun(ctx context.Context, jobs []freeJob, resp *planv1.
 	return floor
 }
 
-// cleanKeeps is why freeTask would keep j's worktree, nil when it would remove it: changes not committed, or commits
-// saved nowhere else, or a project folder not on this machine.
+// cleanKeeps is why freeTask would keep j's worktree, nil when it would remove it: changes not committed (unless
+// forced), or commits saved nowhere else, or a project folder not on this machine.
 func (h *Harness) cleanKeeps(ctx context.Context, j freeJob, trees []string) *planv1.KeptWorktree {
 	dir := j.project.GetDirectory()
 	for _, wt := range trees {
@@ -136,8 +134,8 @@ func (h *Harness) cleanKeeps(ctx context.Context, j freeJob, trees []string) *pl
 			k.Error = keepWhy{reason: machinev1.DiskFreeingReason_DISK_FREEING_REASON_NO_PROJECT, detail: dir}.String()
 			return k
 		}
-		why, _ := holdsWork(ctx, dir, wt, h.safeTips(ctx, j.task, true))
-		if why.none() {
+		why, head := holdsWork(ctx, dir, wt, h.safeTips(ctx, j.task, true), j.force)
+		if why.none() || (j.force && onBranch(ctx, dir, head, j.task.GetBranch())) {
 			continue
 		}
 		return keptWorktree(k, why)

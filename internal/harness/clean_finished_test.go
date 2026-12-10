@@ -90,7 +90,8 @@ func TestFreeDoneDropped(t *testing.T) {
 }
 
 // TestFreeGrantForcesDone (Q957): a wish granted removes the worktree of its tasks done or cancelled though it holds
-// changes not committed; a failed, stopped or running task's stays, with its changes: it may still be continued.
+// changes not committed, never one holding commits off its branch saved nowhere else (a detached head); a failed,
+// stopped or running task's stays, with its changes: it may still be continued.
 func TestFreeGrantForcesDone(t *testing.T) {
 	t.Parallel()
 	e := newFreeEnv(t, planv1.WishState_WISH_STATE_GRANTED)
@@ -104,6 +105,14 @@ func TestFreeGrantForcesDone(t *testing.T) {
 	failed := dirty("W3", planv1.TaskStatus_TASK_STATUS_FAILED, nil)
 	stopped := dirty("W4", planv1.TaskStatus_TASK_STATUS_STOPPED, nil)
 	running := dirty("W5", planv1.TaskStatus_TASK_STATUS_RUNNING, nil)
+	detached := dirty("W6", planv1.TaskStatus_TASK_STATUS_DONE, nil)
+	if _, err := git(t.Context(), detached.GetWorktree(), "checkout", "--quiet", "--detach"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := git(t.Context(), detached.GetWorktree(), "-c", "user.name=T", "-c", "user.email=t@example.com",
+		"commit", "--quiet", "--allow-empty", "-m", "only here"); err != nil {
+		t.Fatal(err)
+	}
 
 	e.h.freePass(t.Context())
 
@@ -115,7 +124,7 @@ func TestFreeGrantForcesDone(t *testing.T) {
 			t.Errorf("%s freed = %v, want by the grant", gone.GetCode(), f)
 		}
 	}
-	for _, kept := range []*planv1.Task{failed, stopped, running} {
+	for _, kept := range []*planv1.Task{failed, stopped, running, detached} {
 		if !exists(kept.GetWorktree()) || !exists(kept.GetWorktree()+"/draft.txt") {
 			t.Errorf("%s lost its worktree or its changes", kept.GetCode())
 		}

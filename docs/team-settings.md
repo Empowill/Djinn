@@ -683,7 +683,8 @@ cancelled, `djinn task clean`, the disk freed (Q75: its task done, its azima val
 Djinn was stopped: the next `djinn up` finds it, whether its task ended done, cancelled, failed, stopped or
 interrupted). A worktree that holds changes not committed stays, whatever the door (but a cancellation's, a wish
 granted's for a task done or cancelled, and `djinn task clean-finished --force`, which force it), and leaves later by
-another.
+another. A wish granted and `--force` never force out a worktree whose head holds commits saved nowhere else, off its
+task's branch (a detached head): its commits would be lost.
 
 Without any setting, Djinn already cleans up behind a worker:
 
