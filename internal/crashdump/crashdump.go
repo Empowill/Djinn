@@ -283,6 +283,11 @@ const lateCore = time.Minute
 // When the start found none but one may still come, it looks again every 2 s for lateCore (lookLate), then names the
 // core in the crash file the start wrote: logx.Start kept it by then, the latest of logx.Crashes.
 func KeepCore(home string, found Found) {
+	keepCore(home, found, 2*time.Second)
+}
+
+// keepCore is KeepCore, its core taken as whole once its size held for steady: a test passes a short one.
+func keepCore(home string, found Found, steady time.Duration) {
 	defer logx.Crash("keep the last core")
 	core := found.Core
 	if core == "" && found.Later {
@@ -300,7 +305,7 @@ func KeepCore(home string, found Found) {
 	if core == "" {
 		return
 	}
-	if err := copyCore(home, core); err != nil {
+	if err := copyCore(home, core, steady); err != nil {
 		logx.L().Warn("keep the last core", "core", core, "err", err)
 		return
 	}
@@ -340,9 +345,9 @@ func appendLine(path, line string) error {
 	return os.Chtimes(path, info.ModTime(), info.ModTime())
 }
 
-// copyCore copies the core at src into CoresDir of home, once the system wrote it whole (its size steady for 2 s,
-// within 2 minutes), then removes the core kept before: one is kept, the latest.
-func copyCore(home, src string) error {
+// copyCore copies the core at src into CoresDir of home, once the system wrote it whole (its size the same over
+// steady, within 2 minutes), then removes the core kept before: one is kept, the latest.
+func copyCore(home, src string, steady time.Duration) error {
 	size := int64(-1)
 	for deadline := time.Now().Add(2 * time.Minute); ; {
 		info, err := os.Stat(src)
@@ -356,7 +361,7 @@ func copyCore(home, src string) error {
 			return fmt.Errorf("%s still grows after 2 minutes", src)
 		}
 		size = info.Size()
-		time.Sleep(2 * time.Second)
+		time.Sleep(steady)
 	}
 	dst := KeptCore(home, src)
 	dir := filepath.Dir(dst)

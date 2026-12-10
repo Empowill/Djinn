@@ -127,7 +127,7 @@ func TestAbortInC(t *testing.T) {
 		t.Fatalf("the process dumped a core, none found: %s\n%s", found.NoCore, text)
 	}
 	found.Core, found.Later = core, false
-	KeepCore(home, found)
+	keepCore(home, found, 50*time.Millisecond) // a short steady wait: KeepCore waits 2 s
 	src, _ := os.Stat(core)
 	dst, _ := os.Stat(KeptCore(home, core))
 	if src == nil || dst == nil || src.Size() != dst.Size() {
