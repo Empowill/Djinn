@@ -25,8 +25,10 @@ where it pushes only when you ask.
 | **Standard** | When an azima ends, once three tasks are committed and more than an hour has passed since the last push, or once main is merged into a branch already pushed: the wish's, or an open azima's. | Most projects: the remote follows the work without you thinking of it. |
 | **On demand** | Only when you push. Djinn still merges each task's work into the branch, checked; it never pushes nor asks. | A branch you want to read before anyone sees it, a CI that costs, a remote you push to at set times. |
 
-**An azima ends** when it is done or to validate, every part of it committed. A [watcher](#watcher) part of it does not
-count: one that babysits the azima's pull request runs until the merge, and does not hold the push.
+**An azima ends** when it is done or to validate, every part of it committed. A part that never commits does not
+count: a [watcher](#watcher), such as the one that babysits the azima's pull request until the merge, an
+[investigation](#investigation) or a mockup, running or planned, does not hold the push, nor does an azima part of it whose parts all never commit. The azima
+still shows them.
 
 **Three tasks and an hour**: three tasks committed since the last push, and more than an hour since it, or since the
 wish was made before its first push. Djinn looks after each task's work is committed, and every minute. Paused and
@@ -51,6 +53,9 @@ memory go to the merge, nothing is pushed nor held, nothing is recorded red, and
 checks of feat/invoice-pdf at 1a2b3c4d stop: W9 queued to merge into it*). Djinn checks the branch again once nothing is
 in line. Your own push, or one you approved, is never stopped for that: when a merge moves the branch during its checks,
 they are moot, and it checks the new tip at once instead, three times at most.
+
+**Each push waits only for its own worktree.** A wish's push checks run in a worktree of their own for each project:
+another project's push, or another wish's, runs beside them and never waits for their end.
 
 ### Changing the cadence
 
