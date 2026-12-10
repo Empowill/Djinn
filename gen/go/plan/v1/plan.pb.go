@@ -1509,14 +1509,20 @@ type FreeRule int32
 
 const (
 	FreeRule_FREE_RULE_UNSPECIFIED FreeRule = 0
-	// Done 30 days ago with its work integrated (Q81): its branch stays. A task cancelled, dropped, failed or stopped
-	// is never freed by its age.
+	// Done 30 days ago with its work integrated (Q81): its branch stays. Recorded before Q957, which frees such a task
+	// at once (FREE_RULE_DONE).
 	FreeRule_FREE_RULE_AGE FreeRule = 1
 	// Its azima was validated, its request merged or closed as done by the developer or the lead: its local branch goes
 	// too.
 	FreeRule_FREE_RULE_AZIMA FreeRule = 2
-	// Its wish was granted, which validates all its azimas: its local branch goes too.
+	// Its wish was granted, which validates all its azimas: its local branch goes too. The worktree of a task done or
+	// cancelled goes even when it holds changes not committed (Q957).
 	FreeRule_FREE_RULE_GRANT FreeRule = 3
+	// Done, its work settled (Q957): merged, nothing to merge (an investigation, a mockup, no commit of its own), or
+	// closed by hand, its work dropped. At once: its branch stays.
+	FreeRule_FREE_RULE_DONE FreeRule = 4
+	// Cleaned with the other finished tasks of every wish (djinn task clean-finished): its branch stays.
+	FreeRule_FREE_RULE_CLEAN FreeRule = 5
 )
 
 // Enum value maps for FreeRule.
@@ -1526,12 +1532,16 @@ var (
 		1: "FREE_RULE_AGE",
 		2: "FREE_RULE_AZIMA",
 		3: "FREE_RULE_GRANT",
+		4: "FREE_RULE_DONE",
+		5: "FREE_RULE_CLEAN",
 	}
 	FreeRule_value = map[string]int32{
 		"FREE_RULE_UNSPECIFIED": 0,
 		"FREE_RULE_AGE":         1,
 		"FREE_RULE_AZIMA":       2,
 		"FREE_RULE_GRANT":       3,
+		"FREE_RULE_DONE":        4,
+		"FREE_RULE_CLEAN":       5,
 	}
 )
 
@@ -8036,9 +8046,9 @@ func (x *Task) GetFreed() *Freed {
 	return nil
 }
 
-// Freed says when and why Djinn freed a finished task's worktree and scratch by itself (Q75). It never frees a worktree
-// holding changes not committed, nor a branch with commits found neither in the integration branch nor on the remote,
-// and never touches a remote branch.
+// Freed says when and why Djinn freed a finished task's worktree and scratch (Q75, Q957). It frees a worktree holding
+// changes not committed only for a task done or cancelled of a wish granted, or cleaned with --force; never a branch
+// with commits found neither in the integration branch nor on the remote, and never a remote branch.
 type Freed struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Time  *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=time,proto3" json:"time,omitempty"`
@@ -26623,6 +26633,150 @@ func (x *TaskServiceCleanResponse) GetTask() *Task {
 	return nil
 }
 
+type TaskServiceCleanFinishedRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Remove them; by default false: a dry run that says what would go.
+	Yes bool `protobuf:"varint,1,opt,name=yes,proto3" json:"yes,omitempty"`
+	// Remove a worktree holding changes not committed too: they are lost.
+	Force         bool `protobuf:"varint,2,opt,name=force,proto3" json:"force,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TaskServiceCleanFinishedRequest) Reset() {
+	*x = TaskServiceCleanFinishedRequest{}
+	mi := &file_plan_v1_plan_proto_msgTypes[306]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TaskServiceCleanFinishedRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TaskServiceCleanFinishedRequest) ProtoMessage() {}
+
+func (x *TaskServiceCleanFinishedRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_plan_v1_plan_proto_msgTypes[306]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TaskServiceCleanFinishedRequest.ProtoReflect.Descriptor instead.
+func (*TaskServiceCleanFinishedRequest) Descriptor() ([]byte, []int) {
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{306}
+}
+
+func (x *TaskServiceCleanFinishedRequest) GetYes() bool {
+	if x != nil {
+		return x.Yes
+	}
+	return false
+}
+
+func (x *TaskServiceCleanFinishedRequest) GetForce() bool {
+	if x != nil {
+		return x.Force
+	}
+	return false
+}
+
+type TaskServiceCleanFinishedResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// What went, or would go, and what stayed, in a few lines.
+	Text string `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	// True when yes was not passed and nothing was removed.
+	DryRun bool `protobuf:"varint,2,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`
+	// How many finished tasks hold a worktree or a scratch folder on disk.
+	Found int32 `protobuf:"varint,3,opt,name=found,proto3" json:"found,omitempty"`
+	// How many lost their folders (or would, in a dry run).
+	Cleaned int32 `protobuf:"varint,4,opt,name=cleaned,proto3" json:"cleaned,omitempty"`
+	// The bytes freed (or that would be, in a dry run): a floor when a folder took too long to measure.
+	FreedBytes uint64 `protobuf:"varint,5,opt,name=freed_bytes,json=freedBytes,proto3" json:"freed_bytes,omitempty"`
+	// The tasks whose worktree stayed, or would stay, and why.
+	Kept          []*KeptWorktree `protobuf:"bytes,6,rep,name=kept,proto3" json:"kept,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TaskServiceCleanFinishedResponse) Reset() {
+	*x = TaskServiceCleanFinishedResponse{}
+	mi := &file_plan_v1_plan_proto_msgTypes[307]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TaskServiceCleanFinishedResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TaskServiceCleanFinishedResponse) ProtoMessage() {}
+
+func (x *TaskServiceCleanFinishedResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_plan_v1_plan_proto_msgTypes[307]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TaskServiceCleanFinishedResponse.ProtoReflect.Descriptor instead.
+func (*TaskServiceCleanFinishedResponse) Descriptor() ([]byte, []int) {
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{307}
+}
+
+func (x *TaskServiceCleanFinishedResponse) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *TaskServiceCleanFinishedResponse) GetDryRun() bool {
+	if x != nil {
+		return x.DryRun
+	}
+	return false
+}
+
+func (x *TaskServiceCleanFinishedResponse) GetFound() int32 {
+	if x != nil {
+		return x.Found
+	}
+	return 0
+}
+
+func (x *TaskServiceCleanFinishedResponse) GetCleaned() int32 {
+	if x != nil {
+		return x.Cleaned
+	}
+	return 0
+}
+
+func (x *TaskServiceCleanFinishedResponse) GetFreedBytes() uint64 {
+	if x != nil {
+		return x.FreedBytes
+	}
+	return 0
+}
+
+func (x *TaskServiceCleanFinishedResponse) GetKept() []*KeptWorktree {
+	if x != nil {
+		return x.Kept
+	}
+	return nil
+}
+
 type TaskServiceDependRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The task.
@@ -26641,7 +26795,7 @@ type TaskServiceDependRequest struct {
 
 func (x *TaskServiceDependRequest) Reset() {
 	*x = TaskServiceDependRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[306]
+	mi := &file_plan_v1_plan_proto_msgTypes[308]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26653,7 +26807,7 @@ func (x *TaskServiceDependRequest) String() string {
 func (*TaskServiceDependRequest) ProtoMessage() {}
 
 func (x *TaskServiceDependRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[306]
+	mi := &file_plan_v1_plan_proto_msgTypes[308]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26666,7 +26820,7 @@ func (x *TaskServiceDependRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceDependRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceDependRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{306}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{308}
 }
 
 func (x *TaskServiceDependRequest) GetTaskId() string {
@@ -26710,7 +26864,7 @@ type TaskAfter struct {
 
 func (x *TaskAfter) Reset() {
 	*x = TaskAfter{}
-	mi := &file_plan_v1_plan_proto_msgTypes[307]
+	mi := &file_plan_v1_plan_proto_msgTypes[309]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26722,7 +26876,7 @@ func (x *TaskAfter) String() string {
 func (*TaskAfter) ProtoMessage() {}
 
 func (x *TaskAfter) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[307]
+	mi := &file_plan_v1_plan_proto_msgTypes[309]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26735,7 +26889,7 @@ func (x *TaskAfter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskAfter.ProtoReflect.Descriptor instead.
 func (*TaskAfter) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{307}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{309}
 }
 
 func (x *TaskAfter) GetTask() string {
@@ -26764,7 +26918,7 @@ type TaskServiceDependResponse struct {
 
 func (x *TaskServiceDependResponse) Reset() {
 	*x = TaskServiceDependResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[308]
+	mi := &file_plan_v1_plan_proto_msgTypes[310]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26776,7 +26930,7 @@ func (x *TaskServiceDependResponse) String() string {
 func (*TaskServiceDependResponse) ProtoMessage() {}
 
 func (x *TaskServiceDependResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[308]
+	mi := &file_plan_v1_plan_proto_msgTypes[310]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26789,7 +26943,7 @@ func (x *TaskServiceDependResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceDependResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceDependResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{308}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{310}
 }
 
 func (x *TaskServiceDependResponse) GetTask() *Task {
@@ -26818,7 +26972,7 @@ type TaskServiceGroupRequest struct {
 
 func (x *TaskServiceGroupRequest) Reset() {
 	*x = TaskServiceGroupRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[309]
+	mi := &file_plan_v1_plan_proto_msgTypes[311]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26830,7 +26984,7 @@ func (x *TaskServiceGroupRequest) String() string {
 func (*TaskServiceGroupRequest) ProtoMessage() {}
 
 func (x *TaskServiceGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[309]
+	mi := &file_plan_v1_plan_proto_msgTypes[311]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26843,7 +26997,7 @@ func (x *TaskServiceGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceGroupRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceGroupRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{309}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{311}
 }
 
 func (x *TaskServiceGroupRequest) GetTaskId() string {
@@ -26870,7 +27024,7 @@ type TaskServiceGroupResponse struct {
 
 func (x *TaskServiceGroupResponse) Reset() {
 	*x = TaskServiceGroupResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[310]
+	mi := &file_plan_v1_plan_proto_msgTypes[312]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26882,7 +27036,7 @@ func (x *TaskServiceGroupResponse) String() string {
 func (*TaskServiceGroupResponse) ProtoMessage() {}
 
 func (x *TaskServiceGroupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[310]
+	mi := &file_plan_v1_plan_proto_msgTypes[312]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26895,7 +27049,7 @@ func (x *TaskServiceGroupResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceGroupResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceGroupResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{310}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{312}
 }
 
 func (x *TaskServiceGroupResponse) GetTask() *Task {
@@ -26915,7 +27069,7 @@ type TaskServiceDeleteRequest struct {
 
 func (x *TaskServiceDeleteRequest) Reset() {
 	*x = TaskServiceDeleteRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[311]
+	mi := &file_plan_v1_plan_proto_msgTypes[313]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26927,7 +27081,7 @@ func (x *TaskServiceDeleteRequest) String() string {
 func (*TaskServiceDeleteRequest) ProtoMessage() {}
 
 func (x *TaskServiceDeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[311]
+	mi := &file_plan_v1_plan_proto_msgTypes[313]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26940,7 +27094,7 @@ func (x *TaskServiceDeleteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceDeleteRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceDeleteRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{311}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{313}
 }
 
 func (x *TaskServiceDeleteRequest) GetTaskId() string {
@@ -26960,7 +27114,7 @@ type TaskServiceDeleteResponse struct {
 
 func (x *TaskServiceDeleteResponse) Reset() {
 	*x = TaskServiceDeleteResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[312]
+	mi := &file_plan_v1_plan_proto_msgTypes[314]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -26972,7 +27126,7 @@ func (x *TaskServiceDeleteResponse) String() string {
 func (*TaskServiceDeleteResponse) ProtoMessage() {}
 
 func (x *TaskServiceDeleteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[312]
+	mi := &file_plan_v1_plan_proto_msgTypes[314]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26985,7 +27139,7 @@ func (x *TaskServiceDeleteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceDeleteResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceDeleteResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{312}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{314}
 }
 
 func (x *TaskServiceDeleteResponse) GetTask() *Task {
@@ -27011,7 +27165,7 @@ type TaskServiceDoneRequest struct {
 
 func (x *TaskServiceDoneRequest) Reset() {
 	*x = TaskServiceDoneRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[313]
+	mi := &file_plan_v1_plan_proto_msgTypes[315]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27023,7 +27177,7 @@ func (x *TaskServiceDoneRequest) String() string {
 func (*TaskServiceDoneRequest) ProtoMessage() {}
 
 func (x *TaskServiceDoneRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[313]
+	mi := &file_plan_v1_plan_proto_msgTypes[315]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27036,7 +27190,7 @@ func (x *TaskServiceDoneRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceDoneRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceDoneRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{313}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{315}
 }
 
 func (x *TaskServiceDoneRequest) GetTaskId() string {
@@ -27077,7 +27231,7 @@ type TaskServiceDoneResponse struct {
 
 func (x *TaskServiceDoneResponse) Reset() {
 	*x = TaskServiceDoneResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[314]
+	mi := &file_plan_v1_plan_proto_msgTypes[316]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27089,7 +27243,7 @@ func (x *TaskServiceDoneResponse) String() string {
 func (*TaskServiceDoneResponse) ProtoMessage() {}
 
 func (x *TaskServiceDoneResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[314]
+	mi := &file_plan_v1_plan_proto_msgTypes[316]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27102,7 +27256,7 @@ func (x *TaskServiceDoneResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceDoneResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceDoneResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{314}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{316}
 }
 
 func (x *TaskServiceDoneResponse) GetTask() *Task {
@@ -27126,7 +27280,7 @@ type TaskServiceCancelRequest struct {
 
 func (x *TaskServiceCancelRequest) Reset() {
 	*x = TaskServiceCancelRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[315]
+	mi := &file_plan_v1_plan_proto_msgTypes[317]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27138,7 +27292,7 @@ func (x *TaskServiceCancelRequest) String() string {
 func (*TaskServiceCancelRequest) ProtoMessage() {}
 
 func (x *TaskServiceCancelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[315]
+	mi := &file_plan_v1_plan_proto_msgTypes[317]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27151,7 +27305,7 @@ func (x *TaskServiceCancelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceCancelRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceCancelRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{315}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{317}
 }
 
 func (x *TaskServiceCancelRequest) GetTaskId() string {
@@ -27185,7 +27339,7 @@ type TaskServiceCancelResponse struct {
 
 func (x *TaskServiceCancelResponse) Reset() {
 	*x = TaskServiceCancelResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[316]
+	mi := &file_plan_v1_plan_proto_msgTypes[318]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27197,7 +27351,7 @@ func (x *TaskServiceCancelResponse) String() string {
 func (*TaskServiceCancelResponse) ProtoMessage() {}
 
 func (x *TaskServiceCancelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[316]
+	mi := &file_plan_v1_plan_proto_msgTypes[318]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27210,7 +27364,7 @@ func (x *TaskServiceCancelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceCancelResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceCancelResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{316}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{318}
 }
 
 func (x *TaskServiceCancelResponse) GetTask() *Task {
@@ -27234,7 +27388,7 @@ type TaskServiceContinueRequest struct {
 
 func (x *TaskServiceContinueRequest) Reset() {
 	*x = TaskServiceContinueRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[317]
+	mi := &file_plan_v1_plan_proto_msgTypes[319]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27246,7 +27400,7 @@ func (x *TaskServiceContinueRequest) String() string {
 func (*TaskServiceContinueRequest) ProtoMessage() {}
 
 func (x *TaskServiceContinueRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[317]
+	mi := &file_plan_v1_plan_proto_msgTypes[319]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27259,7 +27413,7 @@ func (x *TaskServiceContinueRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceContinueRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceContinueRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{317}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{319}
 }
 
 func (x *TaskServiceContinueRequest) GetTaskId() string {
@@ -27293,7 +27447,7 @@ type TaskServiceContinueResponse struct {
 
 func (x *TaskServiceContinueResponse) Reset() {
 	*x = TaskServiceContinueResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[318]
+	mi := &file_plan_v1_plan_proto_msgTypes[320]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27305,7 +27459,7 @@ func (x *TaskServiceContinueResponse) String() string {
 func (*TaskServiceContinueResponse) ProtoMessage() {}
 
 func (x *TaskServiceContinueResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[318]
+	mi := &file_plan_v1_plan_proto_msgTypes[320]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27318,7 +27472,7 @@ func (x *TaskServiceContinueResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceContinueResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceContinueResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{318}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{320}
 }
 
 func (x *TaskServiceContinueResponse) GetTask() *Task {
@@ -27380,7 +27534,7 @@ type TaskServiceUpdateRequest struct {
 
 func (x *TaskServiceUpdateRequest) Reset() {
 	*x = TaskServiceUpdateRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[319]
+	mi := &file_plan_v1_plan_proto_msgTypes[321]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27392,7 +27546,7 @@ func (x *TaskServiceUpdateRequest) String() string {
 func (*TaskServiceUpdateRequest) ProtoMessage() {}
 
 func (x *TaskServiceUpdateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[319]
+	mi := &file_plan_v1_plan_proto_msgTypes[321]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27405,7 +27559,7 @@ func (x *TaskServiceUpdateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceUpdateRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceUpdateRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{319}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{321}
 }
 
 func (x *TaskServiceUpdateRequest) GetTaskId() string {
@@ -27530,7 +27684,7 @@ type TaskServiceUpdateResponse struct {
 
 func (x *TaskServiceUpdateResponse) Reset() {
 	*x = TaskServiceUpdateResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[320]
+	mi := &file_plan_v1_plan_proto_msgTypes[322]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27542,7 +27696,7 @@ func (x *TaskServiceUpdateResponse) String() string {
 func (*TaskServiceUpdateResponse) ProtoMessage() {}
 
 func (x *TaskServiceUpdateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[320]
+	mi := &file_plan_v1_plan_proto_msgTypes[322]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27555,7 +27709,7 @@ func (x *TaskServiceUpdateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceUpdateResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceUpdateResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{320}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{322}
 }
 
 func (x *TaskServiceUpdateResponse) GetTask() *Task {
@@ -27577,7 +27731,7 @@ type TaskServiceDescribeRequest struct {
 
 func (x *TaskServiceDescribeRequest) Reset() {
 	*x = TaskServiceDescribeRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[321]
+	mi := &file_plan_v1_plan_proto_msgTypes[323]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27589,7 +27743,7 @@ func (x *TaskServiceDescribeRequest) String() string {
 func (*TaskServiceDescribeRequest) ProtoMessage() {}
 
 func (x *TaskServiceDescribeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[321]
+	mi := &file_plan_v1_plan_proto_msgTypes[323]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27602,7 +27756,7 @@ func (x *TaskServiceDescribeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceDescribeRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceDescribeRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{321}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{323}
 }
 
 func (x *TaskServiceDescribeRequest) GetAzima() string {
@@ -27629,7 +27783,7 @@ type TaskServiceDescribeResponse struct {
 
 func (x *TaskServiceDescribeResponse) Reset() {
 	*x = TaskServiceDescribeResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[322]
+	mi := &file_plan_v1_plan_proto_msgTypes[324]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27641,7 +27795,7 @@ func (x *TaskServiceDescribeResponse) String() string {
 func (*TaskServiceDescribeResponse) ProtoMessage() {}
 
 func (x *TaskServiceDescribeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[322]
+	mi := &file_plan_v1_plan_proto_msgTypes[324]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27654,7 +27808,7 @@ func (x *TaskServiceDescribeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceDescribeResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceDescribeResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{322}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{324}
 }
 
 func (x *TaskServiceDescribeResponse) GetTask() *Task {
@@ -27674,7 +27828,7 @@ type TaskServiceOpenRequest struct {
 
 func (x *TaskServiceOpenRequest) Reset() {
 	*x = TaskServiceOpenRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[323]
+	mi := &file_plan_v1_plan_proto_msgTypes[325]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27686,7 +27840,7 @@ func (x *TaskServiceOpenRequest) String() string {
 func (*TaskServiceOpenRequest) ProtoMessage() {}
 
 func (x *TaskServiceOpenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[323]
+	mi := &file_plan_v1_plan_proto_msgTypes[325]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27699,7 +27853,7 @@ func (x *TaskServiceOpenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceOpenRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceOpenRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{323}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{325}
 }
 
 func (x *TaskServiceOpenRequest) GetAzima() string {
@@ -27719,7 +27873,7 @@ type TaskServiceOpenResponse struct {
 
 func (x *TaskServiceOpenResponse) Reset() {
 	*x = TaskServiceOpenResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[324]
+	mi := &file_plan_v1_plan_proto_msgTypes[326]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27731,7 +27885,7 @@ func (x *TaskServiceOpenResponse) String() string {
 func (*TaskServiceOpenResponse) ProtoMessage() {}
 
 func (x *TaskServiceOpenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[324]
+	mi := &file_plan_v1_plan_proto_msgTypes[326]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27744,7 +27898,7 @@ func (x *TaskServiceOpenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceOpenResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceOpenResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{324}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{326}
 }
 
 func (x *TaskServiceOpenResponse) GetTask() *Task {
@@ -27766,7 +27920,7 @@ type TaskServiceMoveRequest struct {
 
 func (x *TaskServiceMoveRequest) Reset() {
 	*x = TaskServiceMoveRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[325]
+	mi := &file_plan_v1_plan_proto_msgTypes[327]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27778,7 +27932,7 @@ func (x *TaskServiceMoveRequest) String() string {
 func (*TaskServiceMoveRequest) ProtoMessage() {}
 
 func (x *TaskServiceMoveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[325]
+	mi := &file_plan_v1_plan_proto_msgTypes[327]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27791,7 +27945,7 @@ func (x *TaskServiceMoveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceMoveRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceMoveRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{325}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{327}
 }
 
 func (x *TaskServiceMoveRequest) GetAzima() string {
@@ -27818,7 +27972,7 @@ type TaskServiceMoveResponse struct {
 
 func (x *TaskServiceMoveResponse) Reset() {
 	*x = TaskServiceMoveResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[326]
+	mi := &file_plan_v1_plan_proto_msgTypes[328]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27830,7 +27984,7 @@ func (x *TaskServiceMoveResponse) String() string {
 func (*TaskServiceMoveResponse) ProtoMessage() {}
 
 func (x *TaskServiceMoveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[326]
+	mi := &file_plan_v1_plan_proto_msgTypes[328]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27843,7 +27997,7 @@ func (x *TaskServiceMoveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceMoveResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceMoveResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{326}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{328}
 }
 
 func (x *TaskServiceMoveResponse) GetTask() *Task {
@@ -27872,7 +28026,7 @@ type TaskServiceRankRequest struct {
 
 func (x *TaskServiceRankRequest) Reset() {
 	*x = TaskServiceRankRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[327]
+	mi := &file_plan_v1_plan_proto_msgTypes[329]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27884,7 +28038,7 @@ func (x *TaskServiceRankRequest) String() string {
 func (*TaskServiceRankRequest) ProtoMessage() {}
 
 func (x *TaskServiceRankRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[327]
+	mi := &file_plan_v1_plan_proto_msgTypes[329]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27897,7 +28051,7 @@ func (x *TaskServiceRankRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceRankRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceRankRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{327}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{329}
 }
 
 func (x *TaskServiceRankRequest) GetAzima() string {
@@ -27945,7 +28099,7 @@ type TaskServiceRankResponse struct {
 
 func (x *TaskServiceRankResponse) Reset() {
 	*x = TaskServiceRankResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[328]
+	mi := &file_plan_v1_plan_proto_msgTypes[330]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -27957,7 +28111,7 @@ func (x *TaskServiceRankResponse) String() string {
 func (*TaskServiceRankResponse) ProtoMessage() {}
 
 func (x *TaskServiceRankResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[328]
+	mi := &file_plan_v1_plan_proto_msgTypes[330]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -27970,7 +28124,7 @@ func (x *TaskServiceRankResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceRankResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceRankResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{328}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{330}
 }
 
 func (x *TaskServiceRankResponse) GetAzimas() []*Task {
@@ -28002,7 +28156,7 @@ type TaskServiceCommentRequest struct {
 
 func (x *TaskServiceCommentRequest) Reset() {
 	*x = TaskServiceCommentRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[329]
+	mi := &file_plan_v1_plan_proto_msgTypes[331]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28014,7 +28168,7 @@ func (x *TaskServiceCommentRequest) String() string {
 func (*TaskServiceCommentRequest) ProtoMessage() {}
 
 func (x *TaskServiceCommentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[329]
+	mi := &file_plan_v1_plan_proto_msgTypes[331]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28027,7 +28181,7 @@ func (x *TaskServiceCommentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceCommentRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceCommentRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{329}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{331}
 }
 
 func (x *TaskServiceCommentRequest) GetTaskId() string {
@@ -28091,7 +28245,7 @@ type TaskServiceCommentResponse struct {
 
 func (x *TaskServiceCommentResponse) Reset() {
 	*x = TaskServiceCommentResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[330]
+	mi := &file_plan_v1_plan_proto_msgTypes[332]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28103,7 +28257,7 @@ func (x *TaskServiceCommentResponse) String() string {
 func (*TaskServiceCommentResponse) ProtoMessage() {}
 
 func (x *TaskServiceCommentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[330]
+	mi := &file_plan_v1_plan_proto_msgTypes[332]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28116,7 +28270,7 @@ func (x *TaskServiceCommentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceCommentResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceCommentResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{330}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{332}
 }
 
 func (x *TaskServiceCommentResponse) GetComment() *TaskComment {
@@ -28145,7 +28299,7 @@ type TaskServiceTurnCommentsRequest struct {
 
 func (x *TaskServiceTurnCommentsRequest) Reset() {
 	*x = TaskServiceTurnCommentsRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[331]
+	mi := &file_plan_v1_plan_proto_msgTypes[333]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28157,7 +28311,7 @@ func (x *TaskServiceTurnCommentsRequest) String() string {
 func (*TaskServiceTurnCommentsRequest) ProtoMessage() {}
 
 func (x *TaskServiceTurnCommentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[331]
+	mi := &file_plan_v1_plan_proto_msgTypes[333]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28170,7 +28324,7 @@ func (x *TaskServiceTurnCommentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceTurnCommentsRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceTurnCommentsRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{331}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{333}
 }
 
 func (x *TaskServiceTurnCommentsRequest) GetTaskId() string {
@@ -28199,7 +28353,7 @@ type TaskServiceTurnCommentsResponse struct {
 
 func (x *TaskServiceTurnCommentsResponse) Reset() {
 	*x = TaskServiceTurnCommentsResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[332]
+	mi := &file_plan_v1_plan_proto_msgTypes[334]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28211,7 +28365,7 @@ func (x *TaskServiceTurnCommentsResponse) String() string {
 func (*TaskServiceTurnCommentsResponse) ProtoMessage() {}
 
 func (x *TaskServiceTurnCommentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[332]
+	mi := &file_plan_v1_plan_proto_msgTypes[334]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28224,7 +28378,7 @@ func (x *TaskServiceTurnCommentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceTurnCommentsResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceTurnCommentsResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{332}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{334}
 }
 
 func (x *TaskServiceTurnCommentsResponse) GetTask() *Task {
@@ -28261,7 +28415,7 @@ type TaskServiceUpdateModelsRequest struct {
 
 func (x *TaskServiceUpdateModelsRequest) Reset() {
 	*x = TaskServiceUpdateModelsRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[333]
+	mi := &file_plan_v1_plan_proto_msgTypes[335]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28273,7 +28427,7 @@ func (x *TaskServiceUpdateModelsRequest) String() string {
 func (*TaskServiceUpdateModelsRequest) ProtoMessage() {}
 
 func (x *TaskServiceUpdateModelsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[333]
+	mi := &file_plan_v1_plan_proto_msgTypes[335]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28286,7 +28440,7 @@ func (x *TaskServiceUpdateModelsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceUpdateModelsRequest.ProtoReflect.Descriptor instead.
 func (*TaskServiceUpdateModelsRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{333}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{335}
 }
 
 func (x *TaskServiceUpdateModelsRequest) GetProvider() Provider {
@@ -28353,7 +28507,7 @@ type TaskServiceUpdateModelsResponse struct {
 
 func (x *TaskServiceUpdateModelsResponse) Reset() {
 	*x = TaskServiceUpdateModelsResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[334]
+	mi := &file_plan_v1_plan_proto_msgTypes[336]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28365,7 +28519,7 @@ func (x *TaskServiceUpdateModelsResponse) String() string {
 func (*TaskServiceUpdateModelsResponse) ProtoMessage() {}
 
 func (x *TaskServiceUpdateModelsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[334]
+	mi := &file_plan_v1_plan_proto_msgTypes[336]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28378,7 +28532,7 @@ func (x *TaskServiceUpdateModelsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskServiceUpdateModelsResponse.ProtoReflect.Descriptor instead.
 func (*TaskServiceUpdateModelsResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{334}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{336}
 }
 
 func (x *TaskServiceUpdateModelsResponse) GetText() string {
@@ -28454,7 +28608,7 @@ type ServeServiceRunRequest struct {
 
 func (x *ServeServiceRunRequest) Reset() {
 	*x = ServeServiceRunRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[335]
+	mi := &file_plan_v1_plan_proto_msgTypes[337]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28466,7 +28620,7 @@ func (x *ServeServiceRunRequest) String() string {
 func (*ServeServiceRunRequest) ProtoMessage() {}
 
 func (x *ServeServiceRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[335]
+	mi := &file_plan_v1_plan_proto_msgTypes[337]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28479,7 +28633,7 @@ func (x *ServeServiceRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServeServiceRunRequest.ProtoReflect.Descriptor instead.
 func (*ServeServiceRunRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{335}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{337}
 }
 
 func (x *ServeServiceRunRequest) GetName() string {
@@ -28541,7 +28695,7 @@ type ServeServiceRunResponse struct {
 
 func (x *ServeServiceRunResponse) Reset() {
 	*x = ServeServiceRunResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[336]
+	mi := &file_plan_v1_plan_proto_msgTypes[338]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28553,7 +28707,7 @@ func (x *ServeServiceRunResponse) String() string {
 func (*ServeServiceRunResponse) ProtoMessage() {}
 
 func (x *ServeServiceRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[336]
+	mi := &file_plan_v1_plan_proto_msgTypes[338]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28566,7 +28720,7 @@ func (x *ServeServiceRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServeServiceRunResponse.ProtoReflect.Descriptor instead.
 func (*ServeServiceRunResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{336}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{338}
 }
 
 func (x *ServeServiceRunResponse) GetServe() *Serve {
@@ -28586,7 +28740,7 @@ type ServeServiceListRequest struct {
 
 func (x *ServeServiceListRequest) Reset() {
 	*x = ServeServiceListRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[337]
+	mi := &file_plan_v1_plan_proto_msgTypes[339]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28598,7 +28752,7 @@ func (x *ServeServiceListRequest) String() string {
 func (*ServeServiceListRequest) ProtoMessage() {}
 
 func (x *ServeServiceListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[337]
+	mi := &file_plan_v1_plan_proto_msgTypes[339]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28611,7 +28765,7 @@ func (x *ServeServiceListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServeServiceListRequest.ProtoReflect.Descriptor instead.
 func (*ServeServiceListRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{337}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{339}
 }
 
 func (x *ServeServiceListRequest) GetTaskId() string {
@@ -28631,7 +28785,7 @@ type ServeServiceListResponse struct {
 
 func (x *ServeServiceListResponse) Reset() {
 	*x = ServeServiceListResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[338]
+	mi := &file_plan_v1_plan_proto_msgTypes[340]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28643,7 +28797,7 @@ func (x *ServeServiceListResponse) String() string {
 func (*ServeServiceListResponse) ProtoMessage() {}
 
 func (x *ServeServiceListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[338]
+	mi := &file_plan_v1_plan_proto_msgTypes[340]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28656,7 +28810,7 @@ func (x *ServeServiceListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServeServiceListResponse.ProtoReflect.Descriptor instead.
 func (*ServeServiceListResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{338}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{340}
 }
 
 func (x *ServeServiceListResponse) GetServes() []*Serve {
@@ -28678,7 +28832,7 @@ type ServeServiceStopRequest struct {
 
 func (x *ServeServiceStopRequest) Reset() {
 	*x = ServeServiceStopRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[339]
+	mi := &file_plan_v1_plan_proto_msgTypes[341]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28690,7 +28844,7 @@ func (x *ServeServiceStopRequest) String() string {
 func (*ServeServiceStopRequest) ProtoMessage() {}
 
 func (x *ServeServiceStopRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[339]
+	mi := &file_plan_v1_plan_proto_msgTypes[341]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28703,7 +28857,7 @@ func (x *ServeServiceStopRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServeServiceStopRequest.ProtoReflect.Descriptor instead.
 func (*ServeServiceStopRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{339}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{341}
 }
 
 func (x *ServeServiceStopRequest) GetName() string {
@@ -28730,7 +28884,7 @@ type ServeServiceStopResponse struct {
 
 func (x *ServeServiceStopResponse) Reset() {
 	*x = ServeServiceStopResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[340]
+	mi := &file_plan_v1_plan_proto_msgTypes[342]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28742,7 +28896,7 @@ func (x *ServeServiceStopResponse) String() string {
 func (*ServeServiceStopResponse) ProtoMessage() {}
 
 func (x *ServeServiceStopResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[340]
+	mi := &file_plan_v1_plan_proto_msgTypes[342]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28755,7 +28909,7 @@ func (x *ServeServiceStopResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServeServiceStopResponse.ProtoReflect.Descriptor instead.
 func (*ServeServiceStopResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{340}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{342}
 }
 
 func (x *ServeServiceStopResponse) GetServe() *Serve {
@@ -28779,7 +28933,7 @@ type ServeServiceLogsRequest struct {
 
 func (x *ServeServiceLogsRequest) Reset() {
 	*x = ServeServiceLogsRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[341]
+	mi := &file_plan_v1_plan_proto_msgTypes[343]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28791,7 +28945,7 @@ func (x *ServeServiceLogsRequest) String() string {
 func (*ServeServiceLogsRequest) ProtoMessage() {}
 
 func (x *ServeServiceLogsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[341]
+	mi := &file_plan_v1_plan_proto_msgTypes[343]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28804,7 +28958,7 @@ func (x *ServeServiceLogsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServeServiceLogsRequest.ProtoReflect.Descriptor instead.
 func (*ServeServiceLogsRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{341}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{343}
 }
 
 func (x *ServeServiceLogsRequest) GetName() string {
@@ -28838,7 +28992,7 @@ type ServeServiceLogsResponse struct {
 
 func (x *ServeServiceLogsResponse) Reset() {
 	*x = ServeServiceLogsResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[342]
+	mi := &file_plan_v1_plan_proto_msgTypes[344]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28850,7 +29004,7 @@ func (x *ServeServiceLogsResponse) String() string {
 func (*ServeServiceLogsResponse) ProtoMessage() {}
 
 func (x *ServeServiceLogsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[342]
+	mi := &file_plan_v1_plan_proto_msgTypes[344]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28863,7 +29017,7 @@ func (x *ServeServiceLogsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServeServiceLogsResponse.ProtoReflect.Descriptor instead.
 func (*ServeServiceLogsResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{342}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{344}
 }
 
 func (x *ServeServiceLogsResponse) GetLines() []string {
@@ -28885,7 +29039,7 @@ type PlanServiceSyncRequest struct {
 
 func (x *PlanServiceSyncRequest) Reset() {
 	*x = PlanServiceSyncRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[343]
+	mi := &file_plan_v1_plan_proto_msgTypes[345]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28897,7 +29051,7 @@ func (x *PlanServiceSyncRequest) String() string {
 func (*PlanServiceSyncRequest) ProtoMessage() {}
 
 func (x *PlanServiceSyncRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[343]
+	mi := &file_plan_v1_plan_proto_msgTypes[345]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28910,7 +29064,7 @@ func (x *PlanServiceSyncRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlanServiceSyncRequest.ProtoReflect.Descriptor instead.
 func (*PlanServiceSyncRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{343}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{345}
 }
 
 func (x *PlanServiceSyncRequest) GetWishId() string {
@@ -28945,7 +29099,7 @@ type PlanServiceSyncResponse struct {
 
 func (x *PlanServiceSyncResponse) Reset() {
 	*x = PlanServiceSyncResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[344]
+	mi := &file_plan_v1_plan_proto_msgTypes[346]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -28957,7 +29111,7 @@ func (x *PlanServiceSyncResponse) String() string {
 func (*PlanServiceSyncResponse) ProtoMessage() {}
 
 func (x *PlanServiceSyncResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[344]
+	mi := &file_plan_v1_plan_proto_msgTypes[346]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -28970,7 +29124,7 @@ func (x *PlanServiceSyncResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlanServiceSyncResponse.ProtoReflect.Descriptor instead.
 func (*PlanServiceSyncResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{344}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{346}
 }
 
 func (x *PlanServiceSyncResponse) GetAzimas() []*Task {
@@ -29018,7 +29172,7 @@ type LeadServiceAccountModeRequest struct {
 
 func (x *LeadServiceAccountModeRequest) Reset() {
 	*x = LeadServiceAccountModeRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[345]
+	mi := &file_plan_v1_plan_proto_msgTypes[347]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -29030,7 +29184,7 @@ func (x *LeadServiceAccountModeRequest) String() string {
 func (*LeadServiceAccountModeRequest) ProtoMessage() {}
 
 func (x *LeadServiceAccountModeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[345]
+	mi := &file_plan_v1_plan_proto_msgTypes[347]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -29043,7 +29197,7 @@ func (x *LeadServiceAccountModeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceAccountModeRequest.ProtoReflect.Descriptor instead.
 func (*LeadServiceAccountModeRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{345}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{347}
 }
 
 func (x *LeadServiceAccountModeRequest) GetMode() AccountMode {
@@ -29065,7 +29219,7 @@ type LeadServiceAccountModeResponse struct {
 
 func (x *LeadServiceAccountModeResponse) Reset() {
 	*x = LeadServiceAccountModeResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[346]
+	mi := &file_plan_v1_plan_proto_msgTypes[348]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -29077,7 +29231,7 @@ func (x *LeadServiceAccountModeResponse) String() string {
 func (*LeadServiceAccountModeResponse) ProtoMessage() {}
 
 func (x *LeadServiceAccountModeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[346]
+	mi := &file_plan_v1_plan_proto_msgTypes[348]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -29090,7 +29244,7 @@ func (x *LeadServiceAccountModeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceAccountModeResponse.ProtoReflect.Descriptor instead.
 func (*LeadServiceAccountModeResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{346}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{348}
 }
 
 func (x *LeadServiceAccountModeResponse) GetMode() AccountMode {
@@ -29119,7 +29273,7 @@ type LeadServiceUnlimitedRequest struct {
 
 func (x *LeadServiceUnlimitedRequest) Reset() {
 	*x = LeadServiceUnlimitedRequest{}
-	mi := &file_plan_v1_plan_proto_msgTypes[347]
+	mi := &file_plan_v1_plan_proto_msgTypes[349]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -29131,7 +29285,7 @@ func (x *LeadServiceUnlimitedRequest) String() string {
 func (*LeadServiceUnlimitedRequest) ProtoMessage() {}
 
 func (x *LeadServiceUnlimitedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[347]
+	mi := &file_plan_v1_plan_proto_msgTypes[349]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -29144,7 +29298,7 @@ func (x *LeadServiceUnlimitedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceUnlimitedRequest.ProtoReflect.Descriptor instead.
 func (*LeadServiceUnlimitedRequest) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{347}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{349}
 }
 
 func (x *LeadServiceUnlimitedRequest) GetSignIn() string {
@@ -29173,7 +29327,7 @@ type LeadServiceUnlimitedResponse struct {
 
 func (x *LeadServiceUnlimitedResponse) Reset() {
 	*x = LeadServiceUnlimitedResponse{}
-	mi := &file_plan_v1_plan_proto_msgTypes[348]
+	mi := &file_plan_v1_plan_proto_msgTypes[350]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -29185,7 +29339,7 @@ func (x *LeadServiceUnlimitedResponse) String() string {
 func (*LeadServiceUnlimitedResponse) ProtoMessage() {}
 
 func (x *LeadServiceUnlimitedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_plan_v1_plan_proto_msgTypes[348]
+	mi := &file_plan_v1_plan_proto_msgTypes[350]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -29198,7 +29352,7 @@ func (x *LeadServiceUnlimitedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeadServiceUnlimitedResponse.ProtoReflect.Descriptor instead.
 func (*LeadServiceUnlimitedResponse) Descriptor() ([]byte, []int) {
-	return file_plan_v1_plan_proto_rawDescGZIP(), []int{348}
+	return file_plan_v1_plan_proto_rawDescGZIP(), []int{350}
 }
 
 func (x *LeadServiceUnlimitedResponse) GetUnlimited() UnlimitedSetting {
@@ -31156,7 +31310,18 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\atask_id\x18\x01 \x01(\tB\v\xbaH\b\xc8\x01\x01r\x03\xb0\x01\x01R\x06taskId\x12\x14\n" +
 	"\x05force\x18\x02 \x01(\bR\x05force\"=\n" +
 	"\x18TaskServiceCleanResponse\x12!\n" +
-	"\x04task\x18\x01 \x01(\v2\r.plan.v1.TaskR\x04task\"\xc8\x01\n" +
+	"\x04task\x18\x01 \x01(\v2\r.plan.v1.TaskR\x04task\"I\n" +
+	"\x1fTaskServiceCleanFinishedRequest\x12\x10\n" +
+	"\x03yes\x18\x01 \x01(\bR\x03yes\x12\x14\n" +
+	"\x05force\x18\x02 \x01(\bR\x05force\"\xcb\x01\n" +
+	" TaskServiceCleanFinishedResponse\x12\x12\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\x12\x17\n" +
+	"\adry_run\x18\x02 \x01(\bR\x06dryRun\x12\x14\n" +
+	"\x05found\x18\x03 \x01(\x05R\x05found\x12\x18\n" +
+	"\acleaned\x18\x04 \x01(\x05R\acleaned\x12\x1f\n" +
+	"\vfreed_bytes\x18\x05 \x01(\x04R\n" +
+	"freedBytes\x12)\n" +
+	"\x04kept\x18\x06 \x03(\v2\x15.plan.v1.KeptWorktreeR\x04kept\"\xc8\x01\n" +
 	"\x18TaskServiceDependRequest\x12$\n" +
 	"\atask_id\x18\x01 \x01(\tB\v\xbaH\b\xc8\x01\x01r\x03\xb0\x01\x01R\x06taskId\x12+\n" +
 	"\n" +
@@ -31502,12 +31667,14 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\rPROVIDER_FAKE\x10\x02\x12\x12\n" +
 	"\x0ePROVIDER_CODEX\x10\x03\x12\x18\n" +
 	"\x14PROVIDER_ANTIGRAVITY\x10\x04\x12\x12\n" +
-	"\x0ePROVIDER_WATCH\x10\x05*b\n" +
+	"\x0ePROVIDER_WATCH\x10\x05*\x8b\x01\n" +
 	"\bFreeRule\x12\x19\n" +
 	"\x15FREE_RULE_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rFREE_RULE_AGE\x10\x01\x12\x13\n" +
 	"\x0fFREE_RULE_AZIMA\x10\x02\x12\x13\n" +
-	"\x0fFREE_RULE_GRANT\x10\x03*\xc0\x01\n" +
+	"\x0fFREE_RULE_GRANT\x10\x03\x12\x12\n" +
+	"\x0eFREE_RULE_DONE\x10\x04\x12\x13\n" +
+	"\x0fFREE_RULE_CLEAN\x10\x05*\xc0\x01\n" +
 	"\bTaskHold\x12\x19\n" +
 	"\x15TASK_HOLD_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fTASK_HOLD_PLACE\x10\x01\x12\x12\n" +
@@ -31788,7 +31955,7 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\x06Delete\x12\".plan.v1.BlockServiceDeleteRequest\x1a#.plan.v1.BlockServiceDeleteResponse\"\b\xc8\xf3\x18\x01\xe0\xf3\x18\x022\xb3\x01\n" +
 	"\vMarkService\x12P\n" +
 	"\x03Put\x12\x1e.plan.v1.MarkServicePutRequest\x1a\x1f.plan.v1.MarkServicePutResponse\"\b\xc8\xf3\x18\x01\xe0\xf3\x18\x01\x12R\n" +
-	"\x04List\x12\x1f.plan.v1.MarkServiceListRequest\x1a .plan.v1.MarkServiceListResponse\"\a\xc8\xf3\x18\x01\x90\x02\x012\xc0\x12\n" +
+	"\x04List\x12\x1f.plan.v1.MarkServiceListRequest\x1a .plan.v1.MarkServiceListResponse\"\a\xc8\xf3\x18\x01\x90\x02\x012\xb0\x13\n" +
 	"\vTaskService\x12V\n" +
 	"\x05Spawn\x12 .plan.v1.TaskServiceSpawnRequest\x1a!.plan.v1.TaskServiceSpawnResponse\"\b\xc8\xf3\x18\x01\xe0\xf3\x18\x01\x12R\n" +
 	"\x04List\x12\x1f.plan.v1.TaskServiceListRequest\x1a .plan.v1.TaskServiceListResponse\"\a\xc8\xf3\x18\x01\x90\x02\x01\x12^\n" +
@@ -31800,7 +31967,8 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\x06Resume\x12!.plan.v1.TaskServiceResumeRequest\x1a\".plan.v1.TaskServiceResumeResponse\"\b\xc8\xf3\x18\x01\xe0\xf3\x18\x01\x12V\n" +
 	"\x05Start\x12 .plan.v1.TaskServiceStartRequest\x1a!.plan.v1.TaskServiceStartResponse\"\b\xc8\xf3\x18\x01\xe0\xf3\x18\x01\x12T\n" +
 	"\x05Watch\x12 .plan.v1.TaskServiceWatchRequest\x1a!.plan.v1.TaskServiceWatchResponse\"\x04\xc8\xf3\x18\x010\x01\x12V\n" +
-	"\x05Clean\x12 .plan.v1.TaskServiceCleanRequest\x1a!.plan.v1.TaskServiceCleanResponse\"\b\xc8\xf3\x18\x01\xe0\xf3\x18\x02\x12Y\n" +
+	"\x05Clean\x12 .plan.v1.TaskServiceCleanRequest\x1a!.plan.v1.TaskServiceCleanResponse\"\b\xc8\xf3\x18\x01\xe0\xf3\x18\x02\x12n\n" +
+	"\rCleanFinished\x12(.plan.v1.TaskServiceCleanFinishedRequest\x1a).plan.v1.TaskServiceCleanFinishedResponse\"\b\xc8\xf3\x18\x01\xe0\xf3\x18\x02\x12Y\n" +
 	"\x06Depend\x12!.plan.v1.TaskServiceDependRequest\x1a\".plan.v1.TaskServiceDependResponse\"\b\xc8\xf3\x18\x01\xe0\xf3\x18\x01\x12V\n" +
 	"\x05Group\x12 .plan.v1.TaskServiceGroupRequest\x1a!.plan.v1.TaskServiceGroupResponse\"\b\xc8\xf3\x18\x01\xe0\xf3\x18\x01\x12Y\n" +
 	"\x06Delete\x12!.plan.v1.TaskServiceDeleteRequest\x1a\".plan.v1.TaskServiceDeleteResponse\"\b\xc8\xf3\x18\x01\xe0\xf3\x18\x02\x12S\n" +
@@ -31838,7 +32006,7 @@ func file_plan_v1_plan_proto_rawDescGZIP() []byte {
 }
 
 var file_plan_v1_plan_proto_enumTypes = make([]protoimpl.EnumInfo, 48)
-var file_plan_v1_plan_proto_msgTypes = make([]protoimpl.MessageInfo, 352)
+var file_plan_v1_plan_proto_msgTypes = make([]protoimpl.MessageInfo, 354)
 var file_plan_v1_plan_proto_goTypes = []any{
 	(ProjectNoticeKind)(0),                     // 0: plan.v1.ProjectNoticeKind
 	(ProjectNoticeTopic)(0),                    // 1: plan.v1.ProjectNoticeTopic
@@ -32194,63 +32362,65 @@ var file_plan_v1_plan_proto_goTypes = []any{
 	(*TaskServiceWatchResponse)(nil),           // 351: plan.v1.TaskServiceWatchResponse
 	(*TaskServiceCleanRequest)(nil),            // 352: plan.v1.TaskServiceCleanRequest
 	(*TaskServiceCleanResponse)(nil),           // 353: plan.v1.TaskServiceCleanResponse
-	(*TaskServiceDependRequest)(nil),           // 354: plan.v1.TaskServiceDependRequest
-	(*TaskAfter)(nil),                          // 355: plan.v1.TaskAfter
-	(*TaskServiceDependResponse)(nil),          // 356: plan.v1.TaskServiceDependResponse
-	(*TaskServiceGroupRequest)(nil),            // 357: plan.v1.TaskServiceGroupRequest
-	(*TaskServiceGroupResponse)(nil),           // 358: plan.v1.TaskServiceGroupResponse
-	(*TaskServiceDeleteRequest)(nil),           // 359: plan.v1.TaskServiceDeleteRequest
-	(*TaskServiceDeleteResponse)(nil),          // 360: plan.v1.TaskServiceDeleteResponse
-	(*TaskServiceDoneRequest)(nil),             // 361: plan.v1.TaskServiceDoneRequest
-	(*TaskServiceDoneResponse)(nil),            // 362: plan.v1.TaskServiceDoneResponse
-	(*TaskServiceCancelRequest)(nil),           // 363: plan.v1.TaskServiceCancelRequest
-	(*TaskServiceCancelResponse)(nil),          // 364: plan.v1.TaskServiceCancelResponse
-	(*TaskServiceContinueRequest)(nil),         // 365: plan.v1.TaskServiceContinueRequest
-	(*TaskServiceContinueResponse)(nil),        // 366: plan.v1.TaskServiceContinueResponse
-	(*TaskServiceUpdateRequest)(nil),           // 367: plan.v1.TaskServiceUpdateRequest
-	(*TaskServiceUpdateResponse)(nil),          // 368: plan.v1.TaskServiceUpdateResponse
-	(*TaskServiceDescribeRequest)(nil),         // 369: plan.v1.TaskServiceDescribeRequest
-	(*TaskServiceDescribeResponse)(nil),        // 370: plan.v1.TaskServiceDescribeResponse
-	(*TaskServiceOpenRequest)(nil),             // 371: plan.v1.TaskServiceOpenRequest
-	(*TaskServiceOpenResponse)(nil),            // 372: plan.v1.TaskServiceOpenResponse
-	(*TaskServiceMoveRequest)(nil),             // 373: plan.v1.TaskServiceMoveRequest
-	(*TaskServiceMoveResponse)(nil),            // 374: plan.v1.TaskServiceMoveResponse
-	(*TaskServiceRankRequest)(nil),             // 375: plan.v1.TaskServiceRankRequest
-	(*TaskServiceRankResponse)(nil),            // 376: plan.v1.TaskServiceRankResponse
-	(*TaskServiceCommentRequest)(nil),          // 377: plan.v1.TaskServiceCommentRequest
-	(*TaskServiceCommentResponse)(nil),         // 378: plan.v1.TaskServiceCommentResponse
-	(*TaskServiceTurnCommentsRequest)(nil),     // 379: plan.v1.TaskServiceTurnCommentsRequest
-	(*TaskServiceTurnCommentsResponse)(nil),    // 380: plan.v1.TaskServiceTurnCommentsResponse
-	(*TaskServiceUpdateModelsRequest)(nil),     // 381: plan.v1.TaskServiceUpdateModelsRequest
-	(*TaskServiceUpdateModelsResponse)(nil),    // 382: plan.v1.TaskServiceUpdateModelsResponse
-	(*ServeServiceRunRequest)(nil),             // 383: plan.v1.ServeServiceRunRequest
-	(*ServeServiceRunResponse)(nil),            // 384: plan.v1.ServeServiceRunResponse
-	(*ServeServiceListRequest)(nil),            // 385: plan.v1.ServeServiceListRequest
-	(*ServeServiceListResponse)(nil),           // 386: plan.v1.ServeServiceListResponse
-	(*ServeServiceStopRequest)(nil),            // 387: plan.v1.ServeServiceStopRequest
-	(*ServeServiceStopResponse)(nil),           // 388: plan.v1.ServeServiceStopResponse
-	(*ServeServiceLogsRequest)(nil),            // 389: plan.v1.ServeServiceLogsRequest
-	(*ServeServiceLogsResponse)(nil),           // 390: plan.v1.ServeServiceLogsResponse
-	(*PlanServiceSyncRequest)(nil),             // 391: plan.v1.PlanServiceSyncRequest
-	(*PlanServiceSyncResponse)(nil),            // 392: plan.v1.PlanServiceSyncResponse
-	(*LeadServiceAccountModeRequest)(nil),      // 393: plan.v1.LeadServiceAccountModeRequest
-	(*LeadServiceAccountModeResponse)(nil),     // 394: plan.v1.LeadServiceAccountModeResponse
-	(*LeadServiceUnlimitedRequest)(nil),        // 395: plan.v1.LeadServiceUnlimitedRequest
-	(*LeadServiceUnlimitedResponse)(nil),       // 396: plan.v1.LeadServiceUnlimitedResponse
-	nil,                                        // 397: plan.v1.WishPush.ForgottenEntry
-	nil,                                        // 398: plan.v1.WishPush.HoldsEntry
-	nil,                                        // 399: plan.v1.GateWait.AskedEntry
-	(*timestamppb.Timestamp)(nil),              // 400: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),                // 401: google.protobuf.Duration
-	(*v1.Permissions)(nil),                     // 402: djinn.v1.Permissions
-	(*v1.Containers)(nil),                      // 403: djinn.v1.Containers
-	(*v1.ProjectGate)(nil),                     // 404: djinn.v1.ProjectGate
-	(v1.LoadNotch)(0),                          // 405: djinn.v1.LoadNotch
-	(*TilasmExport)(nil),                       // 406: plan.v1.TilasmExport
-	(*anypb.Any)(nil),                          // 407: google.protobuf.Any
+	(*TaskServiceCleanFinishedRequest)(nil),    // 354: plan.v1.TaskServiceCleanFinishedRequest
+	(*TaskServiceCleanFinishedResponse)(nil),   // 355: plan.v1.TaskServiceCleanFinishedResponse
+	(*TaskServiceDependRequest)(nil),           // 356: plan.v1.TaskServiceDependRequest
+	(*TaskAfter)(nil),                          // 357: plan.v1.TaskAfter
+	(*TaskServiceDependResponse)(nil),          // 358: plan.v1.TaskServiceDependResponse
+	(*TaskServiceGroupRequest)(nil),            // 359: plan.v1.TaskServiceGroupRequest
+	(*TaskServiceGroupResponse)(nil),           // 360: plan.v1.TaskServiceGroupResponse
+	(*TaskServiceDeleteRequest)(nil),           // 361: plan.v1.TaskServiceDeleteRequest
+	(*TaskServiceDeleteResponse)(nil),          // 362: plan.v1.TaskServiceDeleteResponse
+	(*TaskServiceDoneRequest)(nil),             // 363: plan.v1.TaskServiceDoneRequest
+	(*TaskServiceDoneResponse)(nil),            // 364: plan.v1.TaskServiceDoneResponse
+	(*TaskServiceCancelRequest)(nil),           // 365: plan.v1.TaskServiceCancelRequest
+	(*TaskServiceCancelResponse)(nil),          // 366: plan.v1.TaskServiceCancelResponse
+	(*TaskServiceContinueRequest)(nil),         // 367: plan.v1.TaskServiceContinueRequest
+	(*TaskServiceContinueResponse)(nil),        // 368: plan.v1.TaskServiceContinueResponse
+	(*TaskServiceUpdateRequest)(nil),           // 369: plan.v1.TaskServiceUpdateRequest
+	(*TaskServiceUpdateResponse)(nil),          // 370: plan.v1.TaskServiceUpdateResponse
+	(*TaskServiceDescribeRequest)(nil),         // 371: plan.v1.TaskServiceDescribeRequest
+	(*TaskServiceDescribeResponse)(nil),        // 372: plan.v1.TaskServiceDescribeResponse
+	(*TaskServiceOpenRequest)(nil),             // 373: plan.v1.TaskServiceOpenRequest
+	(*TaskServiceOpenResponse)(nil),            // 374: plan.v1.TaskServiceOpenResponse
+	(*TaskServiceMoveRequest)(nil),             // 375: plan.v1.TaskServiceMoveRequest
+	(*TaskServiceMoveResponse)(nil),            // 376: plan.v1.TaskServiceMoveResponse
+	(*TaskServiceRankRequest)(nil),             // 377: plan.v1.TaskServiceRankRequest
+	(*TaskServiceRankResponse)(nil),            // 378: plan.v1.TaskServiceRankResponse
+	(*TaskServiceCommentRequest)(nil),          // 379: plan.v1.TaskServiceCommentRequest
+	(*TaskServiceCommentResponse)(nil),         // 380: plan.v1.TaskServiceCommentResponse
+	(*TaskServiceTurnCommentsRequest)(nil),     // 381: plan.v1.TaskServiceTurnCommentsRequest
+	(*TaskServiceTurnCommentsResponse)(nil),    // 382: plan.v1.TaskServiceTurnCommentsResponse
+	(*TaskServiceUpdateModelsRequest)(nil),     // 383: plan.v1.TaskServiceUpdateModelsRequest
+	(*TaskServiceUpdateModelsResponse)(nil),    // 384: plan.v1.TaskServiceUpdateModelsResponse
+	(*ServeServiceRunRequest)(nil),             // 385: plan.v1.ServeServiceRunRequest
+	(*ServeServiceRunResponse)(nil),            // 386: plan.v1.ServeServiceRunResponse
+	(*ServeServiceListRequest)(nil),            // 387: plan.v1.ServeServiceListRequest
+	(*ServeServiceListResponse)(nil),           // 388: plan.v1.ServeServiceListResponse
+	(*ServeServiceStopRequest)(nil),            // 389: plan.v1.ServeServiceStopRequest
+	(*ServeServiceStopResponse)(nil),           // 390: plan.v1.ServeServiceStopResponse
+	(*ServeServiceLogsRequest)(nil),            // 391: plan.v1.ServeServiceLogsRequest
+	(*ServeServiceLogsResponse)(nil),           // 392: plan.v1.ServeServiceLogsResponse
+	(*PlanServiceSyncRequest)(nil),             // 393: plan.v1.PlanServiceSyncRequest
+	(*PlanServiceSyncResponse)(nil),            // 394: plan.v1.PlanServiceSyncResponse
+	(*LeadServiceAccountModeRequest)(nil),      // 395: plan.v1.LeadServiceAccountModeRequest
+	(*LeadServiceAccountModeResponse)(nil),     // 396: plan.v1.LeadServiceAccountModeResponse
+	(*LeadServiceUnlimitedRequest)(nil),        // 397: plan.v1.LeadServiceUnlimitedRequest
+	(*LeadServiceUnlimitedResponse)(nil),       // 398: plan.v1.LeadServiceUnlimitedResponse
+	nil,                                        // 399: plan.v1.WishPush.ForgottenEntry
+	nil,                                        // 400: plan.v1.WishPush.HoldsEntry
+	nil,                                        // 401: plan.v1.GateWait.AskedEntry
+	(*timestamppb.Timestamp)(nil),              // 402: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),                // 403: google.protobuf.Duration
+	(*v1.Permissions)(nil),                     // 404: djinn.v1.Permissions
+	(*v1.Containers)(nil),                      // 405: djinn.v1.Containers
+	(*v1.ProjectGate)(nil),                     // 406: djinn.v1.ProjectGate
+	(v1.LoadNotch)(0),                          // 407: djinn.v1.LoadNotch
+	(*TilasmExport)(nil),                       // 408: plan.v1.TilasmExport
+	(*anypb.Any)(nil),                          // 409: google.protobuf.Any
 }
 var file_plan_v1_plan_proto_depIdxs = []int32{
-	400, // 0: plan.v1.Project.create_time:type_name -> google.protobuf.Timestamp
+	402, // 0: plan.v1.Project.create_time:type_name -> google.protobuf.Timestamp
 	56,  // 1: plan.v1.Project.summons:type_name -> plan.v1.Summon
 	55,  // 2: plan.v1.Project.check_runs:type_name -> plan.v1.CheckRun
 	5,   // 3: plan.v1.Project.push:type_name -> plan.v1.ProjectPush
@@ -32260,16 +32430,16 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	1,   // 7: plan.v1.ProjectNotice.topic:type_name -> plan.v1.ProjectNoticeTopic
 	2,   // 8: plan.v1.ProjectNotice.action:type_name -> plan.v1.ProjectNoticeAction
 	7,   // 9: plan.v1.ProjectReference.source:type_name -> plan.v1.SettingSource
-	400, // 10: plan.v1.ConfigWatch.find_time:type_name -> google.protobuf.Timestamp
-	400, // 11: plan.v1.ConfigChange.commit_time:type_name -> google.protobuf.Timestamp
-	400, // 12: plan.v1.ConfigChange.find_time:type_name -> google.protobuf.Timestamp
+	402, // 10: plan.v1.ConfigWatch.find_time:type_name -> google.protobuf.Timestamp
+	402, // 11: plan.v1.ConfigChange.commit_time:type_name -> google.protobuf.Timestamp
+	402, // 12: plan.v1.ConfigChange.find_time:type_name -> google.protobuf.Timestamp
 	53,  // 13: plan.v1.ConfigChange.lines:type_name -> plan.v1.ConfigChangeLine
-	400, // 14: plan.v1.ConfigChange.seen_time:type_name -> google.protobuf.Timestamp
+	402, // 14: plan.v1.ConfigChange.seen_time:type_name -> google.protobuf.Timestamp
 	1,   // 15: plan.v1.ConfigChangeLine.topic:type_name -> plan.v1.ProjectNoticeTopic
 	65,  // 16: plan.v1.ProjectSync.push:type_name -> plan.v1.PushRun
 	6,   // 17: plan.v1.CheckRun.when:type_name -> plan.v1.CheckWhen
-	400, // 18: plan.v1.CheckRun.end_time:type_name -> google.protobuf.Timestamp
-	400, // 19: plan.v1.Summon.create_time:type_name -> google.protobuf.Timestamp
+	402, // 18: plan.v1.CheckRun.end_time:type_name -> google.protobuf.Timestamp
+	402, // 19: plan.v1.Summon.create_time:type_name -> google.protobuf.Timestamp
 	21,  // 20: plan.v1.ProjectSettings.provider:type_name -> plan.v1.Provider
 	60,  // 21: plan.v1.ProjectSettings.checks:type_name -> plan.v1.ProjectCheck
 	4,   // 22: plan.v1.ProjectSettings.merge_main:type_name -> plan.v1.MergeMain
@@ -32282,10 +32452,10 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	7,   // 29: plan.v1.WorkerInstruction.source:type_name -> plan.v1.SettingSource
 	6,   // 30: plan.v1.ProjectCheck.when:type_name -> plan.v1.CheckWhen
 	7,   // 31: plan.v1.ProjectSetting.source:type_name -> plan.v1.SettingSource
-	400, // 32: plan.v1.Wish.create_time:type_name -> google.protobuf.Timestamp
+	402, // 32: plan.v1.Wish.create_time:type_name -> google.protobuf.Timestamp
 	80,  // 33: plan.v1.Wish.allowances:type_name -> plan.v1.ProjectAllowance
 	12,  // 34: plan.v1.Wish.state:type_name -> plan.v1.WishState
-	400, // 35: plan.v1.Wish.grant_time:type_name -> google.protobuf.Timestamp
+	402, // 35: plan.v1.Wish.grant_time:type_name -> google.protobuf.Timestamp
 	70,  // 36: plan.v1.Wish.template:type_name -> plan.v1.WishTemplate
 	69,  // 37: plan.v1.Wish.integration_branches:type_name -> plan.v1.IntegrationBranch
 	8,   // 38: plan.v1.Wish.push_mode:type_name -> plan.v1.PushMode
@@ -32294,22 +32464,22 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	9,   // 41: plan.v1.Wish.push_strategy:type_name -> plan.v1.PushStrategy
 	66,  // 42: plan.v1.WishPush.last:type_name -> plan.v1.IntegrationPush
 	65,  // 43: plan.v1.WishPush.run:type_name -> plan.v1.PushRun
-	397, // 44: plan.v1.WishPush.forgotten:type_name -> plan.v1.WishPush.ForgottenEntry
-	398, // 45: plan.v1.WishPush.holds:type_name -> plan.v1.WishPush.HoldsEntry
+	399, // 44: plan.v1.WishPush.forgotten:type_name -> plan.v1.WishPush.ForgottenEntry
+	400, // 45: plan.v1.WishPush.holds:type_name -> plan.v1.WishPush.HoldsEntry
 	91,  // 46: plan.v1.PushHold.failure:type_name -> plan.v1.IntegrationFailure
 	11,  // 47: plan.v1.PushRun.stage:type_name -> plan.v1.PushStage
-	400, // 48: plan.v1.PushRun.start_time:type_name -> google.protobuf.Timestamp
-	400, // 49: plan.v1.PushRun.end_time:type_name -> google.protobuf.Timestamp
-	400, // 50: plan.v1.IntegrationPush.push_time:type_name -> google.protobuf.Timestamp
+	402, // 48: plan.v1.PushRun.start_time:type_name -> google.protobuf.Timestamp
+	402, // 49: plan.v1.PushRun.end_time:type_name -> google.protobuf.Timestamp
+	402, // 50: plan.v1.IntegrationPush.push_time:type_name -> google.protobuf.Timestamp
 	68,  // 51: plan.v1.WishMain.last:type_name -> plan.v1.MainMerge
-	400, // 52: plan.v1.WishMain.check_time:type_name -> google.protobuf.Timestamp
-	400, // 53: plan.v1.MainMerge.merge_time:type_name -> google.protobuf.Timestamp
+	402, // 52: plan.v1.WishMain.check_time:type_name -> google.protobuf.Timestamp
+	402, // 53: plan.v1.MainMerge.merge_time:type_name -> google.protobuf.Timestamp
 	21,  // 54: plan.v1.Lead.provider:type_name -> plan.v1.Provider
-	400, // 55: plan.v1.LeadEvent.create_time:type_name -> google.protobuf.Timestamp
+	402, // 55: plan.v1.LeadEvent.create_time:type_name -> google.protobuf.Timestamp
 	13,  // 56: plan.v1.LeadEvent.kind:type_name -> plan.v1.LeadEventKind
-	400, // 57: plan.v1.LeadEvent.ack_time:type_name -> google.protobuf.Timestamp
-	400, // 58: plan.v1.LeadBatch.start_time:type_name -> google.protobuf.Timestamp
-	400, // 59: plan.v1.LeadBatch.end_time:type_name -> google.protobuf.Timestamp
+	402, // 57: plan.v1.LeadEvent.ack_time:type_name -> google.protobuf.Timestamp
+	402, // 58: plan.v1.LeadBatch.start_time:type_name -> google.protobuf.Timestamp
+	402, // 59: plan.v1.LeadBatch.end_time:type_name -> google.protobuf.Timestamp
 	21,  // 60: plan.v1.LeadBatch.provider:type_name -> plan.v1.Provider
 	16,  // 61: plan.v1.LeadBatch.state:type_name -> plan.v1.LeadBatchState
 	81,  // 62: plan.v1.LeadBatch.usage:type_name -> plan.v1.Usage
@@ -32317,29 +32487,29 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	21,  // 64: plan.v1.AccountUsage.provider:type_name -> plan.v1.Provider
 	76,  // 65: plan.v1.AccountUsage.five_hour:type_name -> plan.v1.UsageWindow
 	76,  // 66: plan.v1.AccountUsage.seven_day:type_name -> plan.v1.UsageWindow
-	400, // 67: plan.v1.AccountUsage.read_time:type_name -> google.protobuf.Timestamp
+	402, // 67: plan.v1.AccountUsage.read_time:type_name -> google.protobuf.Timestamp
 	14,  // 68: plan.v1.AccountUsage.source:type_name -> plan.v1.UsageSource
-	400, // 69: plan.v1.AccountUsage.limited_until:type_name -> google.protobuf.Timestamp
+	402, // 69: plan.v1.AccountUsage.limited_until:type_name -> google.protobuf.Timestamp
 	47,  // 70: plan.v1.AccountUsage.unlimited_setting:type_name -> plan.v1.UnlimitedSetting
-	400, // 71: plan.v1.AccountUsage.signed_out_time:type_name -> google.protobuf.Timestamp
-	400, // 72: plan.v1.AccountUsage.checked_time:type_name -> google.protobuf.Timestamp
-	400, // 73: plan.v1.UsageWindow.resets_time:type_name -> google.protobuf.Timestamp
+	402, // 71: plan.v1.AccountUsage.signed_out_time:type_name -> google.protobuf.Timestamp
+	402, // 72: plan.v1.AccountUsage.checked_time:type_name -> google.protobuf.Timestamp
+	402, // 73: plan.v1.UsageWindow.resets_time:type_name -> google.protobuf.Timestamp
 	15,  // 74: plan.v1.WorkerSeat.kind:type_name -> plan.v1.WorkerKind
 	21,  // 75: plan.v1.WorkerSeat.provider:type_name -> plan.v1.Provider
 	21,  // 76: plan.v1.LeadSeat.provider:type_name -> plan.v1.Provider
-	400, // 77: plan.v1.LeadLimit.until:type_name -> google.protobuf.Timestamp
+	402, // 77: plan.v1.LeadLimit.until:type_name -> google.protobuf.Timestamp
 	78,  // 78: plan.v1.LeadLimit.seat:type_name -> plan.v1.LeadSeat
 	78,  // 79: plan.v1.LeadLimit.moves:type_name -> plan.v1.LeadSeat
 	17,  // 80: plan.v1.ProjectAllowance.allowance:type_name -> plan.v1.Allowance
 	18,  // 81: plan.v1.Task.status:type_name -> plan.v1.TaskStatus
 	21,  // 82: plan.v1.Task.provider:type_name -> plan.v1.Provider
 	81,  // 83: plan.v1.Task.usage:type_name -> plan.v1.Usage
-	400, // 84: plan.v1.Task.create_time:type_name -> google.protobuf.Timestamp
-	400, // 85: plan.v1.Task.start_time:type_name -> google.protobuf.Timestamp
-	400, // 86: plan.v1.Task.end_time:type_name -> google.protobuf.Timestamp
+	402, // 84: plan.v1.Task.create_time:type_name -> google.protobuf.Timestamp
+	402, // 85: plan.v1.Task.start_time:type_name -> google.protobuf.Timestamp
+	402, // 86: plan.v1.Task.end_time:type_name -> google.protobuf.Timestamp
 	19,  // 87: plan.v1.Task.access:type_name -> plan.v1.TaskAccess
-	400, // 88: plan.v1.Task.resume_after:type_name -> google.protobuf.Timestamp
-	400, // 89: plan.v1.Task.last_line_time:type_name -> google.protobuf.Timestamp
+	402, // 88: plan.v1.Task.resume_after:type_name -> google.protobuf.Timestamp
+	402, // 89: plan.v1.Task.last_line_time:type_name -> google.protobuf.Timestamp
 	104, // 90: plan.v1.Task.closed:type_name -> plan.v1.Closure
 	103, // 91: plan.v1.Task.resources:type_name -> plan.v1.Resources
 	27,  // 92: plan.v1.Task.kind:type_name -> plan.v1.TaskKind
@@ -32350,13 +32520,13 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	20,  // 97: plan.v1.Task.role:type_name -> plan.v1.TaskRole
 	89,  // 98: plan.v1.Task.review:type_name -> plan.v1.TaskReview
 	21,  // 99: plan.v1.Task.prior_provider:type_name -> plan.v1.Provider
-	400, // 100: plan.v1.Task.first_start_time:type_name -> google.protobuf.Timestamp
+	402, // 100: plan.v1.Task.first_start_time:type_name -> google.protobuf.Timestamp
 	87,  // 101: plan.v1.Task.runs:type_name -> plan.v1.TaskRun
-	401, // 102: plan.v1.Task.running:type_name -> google.protobuf.Duration
-	401, // 103: plan.v1.Task.waiting_gate:type_name -> google.protobuf.Duration
-	401, // 104: plan.v1.Task.paused:type_name -> google.protobuf.Duration
-	401, // 105: plan.v1.Task.waiting_before_start:type_name -> google.protobuf.Duration
-	400, // 106: plan.v1.Task.last_activity_time:type_name -> google.protobuf.Timestamp
+	403, // 102: plan.v1.Task.running:type_name -> google.protobuf.Duration
+	403, // 103: plan.v1.Task.waiting_gate:type_name -> google.protobuf.Duration
+	403, // 104: plan.v1.Task.paused:type_name -> google.protobuf.Duration
+	403, // 105: plan.v1.Task.waiting_before_start:type_name -> google.protobuf.Duration
+	402, // 106: plan.v1.Task.last_activity_time:type_name -> google.protobuf.Timestamp
 	105, // 107: plan.v1.Task.cancelled:type_name -> plan.v1.Cancellation
 	88,  // 108: plan.v1.Task.comments:type_name -> plan.v1.TaskComment
 	118, // 109: plan.v1.Task.marks:type_name -> plan.v1.Mark
@@ -32368,48 +32538,48 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	95,  // 115: plan.v1.Task.investigation:type_name -> plan.v1.TaskInvestigation
 	23,  // 116: plan.v1.Task.hold:type_name -> plan.v1.TaskHold
 	83,  // 117: plan.v1.Task.freed:type_name -> plan.v1.Freed
-	400, // 118: plan.v1.Freed.time:type_name -> google.protobuf.Timestamp
+	402, // 118: plan.v1.Freed.time:type_name -> google.protobuf.Timestamp
 	22,  // 119: plan.v1.Freed.rule:type_name -> plan.v1.FreeRule
 	24,  // 120: plan.v1.TaskHealth.state:type_name -> plan.v1.HealthState
-	400, // 121: plan.v1.TaskHealth.since:type_name -> google.protobuf.Timestamp
-	400, // 122: plan.v1.TaskBabysit.done_time:type_name -> google.protobuf.Timestamp
-	400, // 123: plan.v1.TaskRun.start_time:type_name -> google.protobuf.Timestamp
-	400, // 124: plan.v1.TaskRun.end_time:type_name -> google.protobuf.Timestamp
-	400, // 125: plan.v1.TaskComment.create_time:type_name -> google.protobuf.Timestamp
-	400, // 126: plan.v1.TaskComment.resolve_time:type_name -> google.protobuf.Timestamp
+	402, // 121: plan.v1.TaskHealth.since:type_name -> google.protobuf.Timestamp
+	402, // 122: plan.v1.TaskBabysit.done_time:type_name -> google.protobuf.Timestamp
+	402, // 123: plan.v1.TaskRun.start_time:type_name -> google.protobuf.Timestamp
+	402, // 124: plan.v1.TaskRun.end_time:type_name -> google.protobuf.Timestamp
+	402, // 125: plan.v1.TaskComment.create_time:type_name -> google.protobuf.Timestamp
+	402, // 126: plan.v1.TaskComment.resolve_time:type_name -> google.protobuf.Timestamp
 	91,  // 127: plan.v1.TaskCorrection.failure:type_name -> plan.v1.IntegrationFailure
 	25,  // 128: plan.v1.IntegrationFailure.state:type_name -> plan.v1.IntegrationState
 	25,  // 129: plan.v1.TaskIntegration.state:type_name -> plan.v1.IntegrationState
-	400, // 130: plan.v1.TaskIntegration.update_time:type_name -> google.protobuf.Timestamp
+	402, // 130: plan.v1.TaskIntegration.update_time:type_name -> google.protobuf.Timestamp
 	91,  // 131: plan.v1.TaskIntegration.failure:type_name -> plan.v1.IntegrationFailure
 	26,  // 132: plan.v1.ProofNeed.provers:type_name -> plan.v1.Prover
-	400, // 133: plan.v1.TaskInvestigation.publish_time:type_name -> google.protobuf.Timestamp
+	402, // 133: plan.v1.TaskInvestigation.publish_time:type_name -> google.protobuf.Timestamp
 	28,  // 134: plan.v1.TaskIfrit.state:type_name -> plan.v1.IfritState
-	400, // 135: plan.v1.TaskIfrit.out_time:type_name -> google.protobuf.Timestamp
-	400, // 136: plan.v1.TaskIfrit.warn_time:type_name -> google.protobuf.Timestamp
+	402, // 135: plan.v1.TaskIfrit.out_time:type_name -> google.protobuf.Timestamp
+	402, // 136: plan.v1.TaskIfrit.warn_time:type_name -> google.protobuf.Timestamp
 	97,  // 137: plan.v1.TaskIfrit.serves:type_name -> plan.v1.Serve
-	401, // 138: plan.v1.TaskIfrit.listened:type_name -> google.protobuf.Duration
+	403, // 138: plan.v1.TaskIfrit.listened:type_name -> google.protobuf.Duration
 	29,  // 139: plan.v1.Serve.state:type_name -> plan.v1.ServeState
-	400, // 140: plan.v1.Serve.start_time:type_name -> google.protobuf.Timestamp
+	402, // 140: plan.v1.Serve.start_time:type_name -> google.protobuf.Timestamp
 	98,  // 141: plan.v1.Serve.ports:type_name -> plan.v1.Port
 	30,  // 142: plan.v1.Azima.state:type_name -> plan.v1.AzimaState
 	54,  // 143: plan.v1.Azima.sync:type_name -> plan.v1.ProjectSync
 	101, // 144: plan.v1.Azima.pr:type_name -> plan.v1.AzimaPr
 	67,  // 145: plan.v1.Azima.main:type_name -> plan.v1.WishMain
 	100, // 146: plan.v1.Azima.merged:type_name -> plan.v1.AzimaMerged
-	400, // 147: plan.v1.AzimaMerged.time:type_name -> google.protobuf.Timestamp
+	402, // 147: plan.v1.AzimaMerged.time:type_name -> google.protobuf.Timestamp
 	31,  // 148: plan.v1.AzimaPr.state:type_name -> plan.v1.AzimaPrState
-	400, // 149: plan.v1.Resources.read_time:type_name -> google.protobuf.Timestamp
+	402, // 149: plan.v1.Resources.read_time:type_name -> google.protobuf.Timestamp
 	32,  // 150: plan.v1.Closure.actor:type_name -> plan.v1.Closer
-	400, // 151: plan.v1.Closure.create_time:type_name -> google.protobuf.Timestamp
+	402, // 151: plan.v1.Closure.create_time:type_name -> google.protobuf.Timestamp
 	32,  // 152: plan.v1.Cancellation.actor:type_name -> plan.v1.Closer
-	400, // 153: plan.v1.Cancellation.create_time:type_name -> google.protobuf.Timestamp
+	402, // 153: plan.v1.Cancellation.create_time:type_name -> google.protobuf.Timestamp
 	33,  // 154: plan.v1.TaskEvent.kind:type_name -> plan.v1.TaskEventKind
 	81,  // 155: plan.v1.TaskEvent.usage:type_name -> plan.v1.Usage
-	400, // 156: plan.v1.TaskEvent.create_time:type_name -> google.protobuf.Timestamp
-	399, // 157: plan.v1.GateWait.asked:type_name -> plan.v1.GateWait.AskedEntry
-	401, // 158: plan.v1.GateWait.waited:type_name -> google.protobuf.Duration
-	400, // 159: plan.v1.Question.create_time:type_name -> google.protobuf.Timestamp
+	402, // 156: plan.v1.TaskEvent.create_time:type_name -> google.protobuf.Timestamp
+	401, // 157: plan.v1.GateWait.asked:type_name -> plan.v1.GateWait.AskedEntry
+	403, // 158: plan.v1.GateWait.waited:type_name -> google.protobuf.Duration
+	402, // 159: plan.v1.Question.create_time:type_name -> google.protobuf.Timestamp
 	119, // 160: plan.v1.Question.answer:type_name -> plan.v1.Answer
 	118, // 161: plan.v1.Question.marks:type_name -> plan.v1.Mark
 	117, // 162: plan.v1.Question.rounds:type_name -> plan.v1.Round
@@ -32419,10 +32589,10 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	112, // 166: plan.v1.Question.plans:type_name -> plan.v1.PlannedTask
 	110, // 167: plan.v1.Question.sleep:type_name -> plan.v1.QuestionSleep
 	111, // 168: plan.v1.QuestionSleep.conditions:type_name -> plan.v1.SleepCondition
-	400, // 169: plan.v1.QuestionSleep.create_time:type_name -> google.protobuf.Timestamp
-	400, // 170: plan.v1.QuestionSleep.wake_time:type_name -> google.protobuf.Timestamp
+	402, // 169: plan.v1.QuestionSleep.create_time:type_name -> google.protobuf.Timestamp
+	402, // 170: plan.v1.QuestionSleep.wake_time:type_name -> google.protobuf.Timestamp
 	35,  // 171: plan.v1.SleepCondition.kind:type_name -> plan.v1.SleepKind
-	400, // 172: plan.v1.SleepCondition.time:type_name -> google.protobuf.Timestamp
+	402, // 172: plan.v1.SleepCondition.time:type_name -> google.protobuf.Timestamp
 	34,  // 173: plan.v1.PlannedTask.option:type_name -> plan.v1.Choice
 	21,  // 174: plan.v1.PlannedTask.provider:type_name -> plan.v1.Provider
 	27,  // 175: plan.v1.PlannedTask.kind:type_name -> plan.v1.TaskKind
@@ -32433,14 +32603,14 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	37,  // 180: plan.v1.RouteOption.kind:type_name -> plan.v1.RouteKind
 	70,  // 181: plan.v1.RouteOption.template:type_name -> plan.v1.WishTemplate
 	38,  // 182: plan.v1.Round.kind:type_name -> plan.v1.RoundKind
-	400, // 183: plan.v1.Round.create_time:type_name -> google.protobuf.Timestamp
+	402, // 183: plan.v1.Round.create_time:type_name -> google.protobuf.Timestamp
 	34,  // 184: plan.v1.Round.option:type_name -> plan.v1.Choice
 	39,  // 185: plan.v1.Mark.kind:type_name -> plan.v1.MarkKind
-	400, // 186: plan.v1.Mark.create_time:type_name -> google.protobuf.Timestamp
+	402, // 186: plan.v1.Mark.create_time:type_name -> google.protobuf.Timestamp
 	34,  // 187: plan.v1.Answer.choice:type_name -> plan.v1.Choice
-	400, // 188: plan.v1.Answer.create_time:type_name -> google.protobuf.Timestamp
+	402, // 188: plan.v1.Answer.create_time:type_name -> google.protobuf.Timestamp
 	32,  // 189: plan.v1.Answer.actor:type_name -> plan.v1.Closer
-	400, // 190: plan.v1.Withdrawal.create_time:type_name -> google.protobuf.Timestamp
+	402, // 190: plan.v1.Withdrawal.create_time:type_name -> google.protobuf.Timestamp
 	32,  // 191: plan.v1.Withdrawal.actor:type_name -> plan.v1.Closer
 	121, // 192: plan.v1.QuestionServiceLaunchRequest.question:type_name -> plan.v1.QuestionRef
 	21,  // 193: plan.v1.QuestionServiceLaunchRequest.provider:type_name -> plan.v1.Provider
@@ -32457,7 +32627,7 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	32,  // 204: plan.v1.QuestionServiceAnswerRequest.by:type_name -> plan.v1.Closer
 	266, // 205: plan.v1.QuestionServiceAnswerRequest.files:type_name -> plan.v1.LeadFile
 	109, // 206: plan.v1.QuestionServiceAnswerResponse.question:type_name -> plan.v1.Question
-	400, // 207: plan.v1.QuestionServiceListRequest.since:type_name -> google.protobuf.Timestamp
+	402, // 207: plan.v1.QuestionServiceListRequest.since:type_name -> google.protobuf.Timestamp
 	109, // 208: plan.v1.QuestionServiceListResponse.questions:type_name -> plan.v1.Question
 	121, // 209: plan.v1.QuestionServiceGetRequest.question:type_name -> plan.v1.QuestionRef
 	109, // 210: plan.v1.QuestionServiceGetResponse.question:type_name -> plan.v1.Question
@@ -32479,8 +32649,8 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	51,  // 226: plan.v1.ProjectServiceShowResponse.watch:type_name -> plan.v1.ConfigWatch
 	52,  // 227: plan.v1.ProjectServiceShowResponse.changes:type_name -> plan.v1.ConfigChange
 	60,  // 228: plan.v1.ProjectServiceShowResponse.checks:type_name -> plan.v1.ProjectCheck
-	402, // 229: plan.v1.ProjectServiceShowResponse.permissions:type_name -> djinn.v1.Permissions
-	403, // 230: plan.v1.ProjectServiceShowResponse.containers:type_name -> djinn.v1.Containers
+	404, // 229: plan.v1.ProjectServiceShowResponse.permissions:type_name -> djinn.v1.Permissions
+	405, // 230: plan.v1.ProjectServiceShowResponse.containers:type_name -> djinn.v1.Containers
 	59,  // 231: plan.v1.ProjectServiceShowResponse.instructions:type_name -> plan.v1.WorkerInstruction
 	66,  // 232: plan.v1.ProjectServicePushResponse.push:type_name -> plan.v1.IntegrationPush
 	5,   // 233: plan.v1.ProjectServiceSetPushRequest.push:type_name -> plan.v1.ProjectPush
@@ -32490,8 +32660,8 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	9,   // 237: plan.v1.ProjectServicePushStrategyRequest.strategy:type_name -> plan.v1.PushStrategy
 	9,   // 238: plan.v1.ProjectServicePushStrategyResponse.strategy:type_name -> plan.v1.PushStrategy
 	7,   // 239: plan.v1.ProjectServicePushStrategyResponse.source:type_name -> plan.v1.SettingSource
-	404, // 240: plan.v1.ProjectServiceGatesResponse.gates:type_name -> djinn.v1.ProjectGate
-	404, // 241: plan.v1.ProjectServiceGatesResponse.off_gates:type_name -> djinn.v1.ProjectGate
+	406, // 240: plan.v1.ProjectServiceGatesResponse.gates:type_name -> djinn.v1.ProjectGate
+	406, // 241: plan.v1.ProjectServiceGatesResponse.off_gates:type_name -> djinn.v1.ProjectGate
 	165, // 242: plan.v1.ProjectServicePullResponse.pulls:type_name -> plan.v1.BranchPull
 	52,  // 243: plan.v1.ProjectServiceAcknowledgeResponse.changes:type_name -> plan.v1.ConfigChange
 	50,  // 244: plan.v1.ProjectServiceSetBranchResponse.reference:type_name -> plan.v1.ProjectReference
@@ -32499,14 +32669,14 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	172, // 246: plan.v1.SkillServiceListResponse.skills:type_name -> plan.v1.Skill
 	48,  // 247: plan.v1.SkillServiceUnsummonResponse.project:type_name -> plan.v1.Project
 	40,  // 248: plan.v1.InboxItem.state:type_name -> plan.v1.InboxState
-	400, // 249: plan.v1.InboxItem.create_time:type_name -> google.protobuf.Timestamp
+	402, // 249: plan.v1.InboxItem.create_time:type_name -> google.protobuf.Timestamp
 	115, // 250: plan.v1.InboxItem.route:type_name -> plan.v1.Route
-	400, // 251: plan.v1.InboxItem.settle_time:type_name -> google.protobuf.Timestamp
+	402, // 251: plan.v1.InboxItem.settle_time:type_name -> google.protobuf.Timestamp
 	181, // 252: plan.v1.InboxSource.last_run:type_name -> plan.v1.SourceRun
-	400, // 253: plan.v1.SourceRun.end_time:type_name -> google.protobuf.Timestamp
-	400, // 254: plan.v1.SourceRun.failing_since:type_name -> google.protobuf.Timestamp
-	400, // 255: plan.v1.PluggedSource.create_time:type_name -> google.protobuf.Timestamp
-	400, // 256: plan.v1.DeclinedSource.create_time:type_name -> google.protobuf.Timestamp
+	402, // 253: plan.v1.SourceRun.end_time:type_name -> google.protobuf.Timestamp
+	402, // 254: plan.v1.SourceRun.failing_since:type_name -> google.protobuf.Timestamp
+	402, // 255: plan.v1.PluggedSource.create_time:type_name -> google.protobuf.Timestamp
+	402, // 256: plan.v1.DeclinedSource.create_time:type_name -> google.protobuf.Timestamp
 	180, // 257: plan.v1.InboxServiceSourcesResponse.sources:type_name -> plan.v1.InboxSource
 	180, // 258: plan.v1.InboxServicePlugResponse.source:type_name -> plan.v1.InboxSource
 	180, // 259: plan.v1.InboxServiceUnplugResponse.source:type_name -> plan.v1.InboxSource
@@ -32518,7 +32688,7 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	109, // 265: plan.v1.WishServiceRouteResponse.question:type_name -> plan.v1.Question
 	41,  // 266: plan.v1.WishServiceWatchResponse.changes:type_name -> plan.v1.Change
 	200, // 267: plan.v1.WishServiceWatchResponse.changed:type_name -> plan.v1.WishChanges
-	405, // 268: plan.v1.WishServiceWatchResponse.load:type_name -> djinn.v1.LoadNotch
+	407, // 268: plan.v1.WishServiceWatchResponse.load:type_name -> djinn.v1.LoadNotch
 	82,  // 269: plan.v1.WishChanges.tasks:type_name -> plan.v1.Task
 	109, // 270: plan.v1.WishChanges.questions:type_name -> plan.v1.Question
 	309, // 271: plan.v1.WishChanges.blocks:type_name -> plan.v1.Block
@@ -32555,7 +32725,7 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	48,  // 302: plan.v1.WishServiceSnapshotResponse.projects:type_name -> plan.v1.Project
 	48,  // 303: plan.v1.ProjectMatch.project:type_name -> plan.v1.Project
 	42,  // 304: plan.v1.ProjectMatch.match:type_name -> plan.v1.ProjectMatchKind
-	400, // 305: plan.v1.WishExport.create_time:type_name -> google.protobuf.Timestamp
+	402, // 305: plan.v1.WishExport.create_time:type_name -> google.protobuf.Timestamp
 	62,  // 306: plan.v1.WishExport.wish:type_name -> plan.v1.Wish
 	251, // 307: plan.v1.WishExport.projects:type_name -> plan.v1.ProjectRef
 	82,  // 308: plan.v1.WishExport.tasks:type_name -> plan.v1.Task
@@ -32563,10 +32733,10 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	109, // 310: plan.v1.WishExport.questions:type_name -> plan.v1.Question
 	309, // 311: plan.v1.WishExport.blocks:type_name -> plan.v1.Block
 	252, // 312: plan.v1.WishExport.commands:type_name -> plan.v1.Command
-	406, // 313: plan.v1.WishExport.tilasms:type_name -> plan.v1.TilasmExport
+	408, // 313: plan.v1.WishExport.tilasms:type_name -> plan.v1.TilasmExport
 	73,  // 314: plan.v1.WishExport.lead_batches:type_name -> plan.v1.LeadBatch
-	400, // 315: plan.v1.Command.at:type_name -> google.protobuf.Timestamp
-	407, // 316: plan.v1.Command.request:type_name -> google.protobuf.Any
+	402, // 315: plan.v1.Command.at:type_name -> google.protobuf.Timestamp
+	409, // 316: plan.v1.Command.request:type_name -> google.protobuf.Any
 	21,  // 317: plan.v1.LeadServiceSetRequest.provider:type_name -> plan.v1.Provider
 	71,  // 318: plan.v1.LeadServiceSetResponse.lead:type_name -> plan.v1.Lead
 	21,  // 319: plan.v1.LeadServiceResumeRequest.provider:type_name -> plan.v1.Provider
@@ -32581,7 +32751,7 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	77,  // 328: plan.v1.LeadServiceGetResponse.circle:type_name -> plan.v1.WorkerSeat
 	73,  // 329: plan.v1.LeadServiceGetResponse.journal:type_name -> plan.v1.LeadBatch
 	75,  // 330: plan.v1.LeadServiceGetResponse.signed_out:type_name -> plan.v1.AccountUsage
-	401, // 331: plan.v1.LeadServiceWatchRequest.timeout:type_name -> google.protobuf.Duration
+	403, // 331: plan.v1.LeadServiceWatchRequest.timeout:type_name -> google.protobuf.Duration
 	266, // 332: plan.v1.LeadServiceTellRequest.files:type_name -> plan.v1.LeadFile
 	309, // 333: plan.v1.LeadServiceDescribeResponse.block:type_name -> plan.v1.Block
 	309, // 334: plan.v1.LeadServiceSayResponse.block:type_name -> plan.v1.Block
@@ -32613,8 +32783,8 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	74,  // 360: plan.v1.LeadServiceAddAccountResponse.account:type_name -> plan.v1.Account
 	21,  // 361: plan.v1.LeadServicePauseAccountRequest.provider:type_name -> plan.v1.Provider
 	21,  // 362: plan.v1.LeadServiceResumeAccountRequest.provider:type_name -> plan.v1.Provider
-	400, // 363: plan.v1.Block.create_time:type_name -> google.protobuf.Timestamp
-	400, // 364: plan.v1.Block.update_time:type_name -> google.protobuf.Timestamp
+	402, // 363: plan.v1.Block.create_time:type_name -> google.protobuf.Timestamp
+	402, // 364: plan.v1.Block.update_time:type_name -> google.protobuf.Timestamp
 	118, // 365: plan.v1.Block.marks:type_name -> plan.v1.Mark
 	309, // 366: plan.v1.BlockServicePutResponse.block:type_name -> plan.v1.Block
 	309, // 367: plan.v1.BlockServiceListResponse.blocks:type_name -> plan.v1.Block
@@ -32649,289 +32819,292 @@ var file_plan_v1_plan_proto_depIdxs = []int32{
 	82,  // 396: plan.v1.TaskServiceStartResponse.task:type_name -> plan.v1.Task
 	106, // 397: plan.v1.TaskServiceWatchResponse.event:type_name -> plan.v1.TaskEvent
 	82,  // 398: plan.v1.TaskServiceCleanResponse.task:type_name -> plan.v1.Task
-	355, // 399: plan.v1.TaskServiceDependRequest.also:type_name -> plan.v1.TaskAfter
-	82,  // 400: plan.v1.TaskServiceDependResponse.task:type_name -> plan.v1.Task
-	82,  // 401: plan.v1.TaskServiceDependResponse.also:type_name -> plan.v1.Task
-	82,  // 402: plan.v1.TaskServiceGroupResponse.task:type_name -> plan.v1.Task
-	82,  // 403: plan.v1.TaskServiceDeleteResponse.task:type_name -> plan.v1.Task
-	32,  // 404: plan.v1.TaskServiceDoneRequest.by:type_name -> plan.v1.Closer
-	82,  // 405: plan.v1.TaskServiceDoneResponse.task:type_name -> plan.v1.Task
-	32,  // 406: plan.v1.TaskServiceCancelRequest.by:type_name -> plan.v1.Closer
-	82,  // 407: plan.v1.TaskServiceCancelResponse.task:type_name -> plan.v1.Task
-	32,  // 408: plan.v1.TaskServiceContinueRequest.by:type_name -> plan.v1.Closer
-	82,  // 409: plan.v1.TaskServiceContinueResponse.task:type_name -> plan.v1.Task
-	21,  // 410: plan.v1.TaskServiceUpdateRequest.provider:type_name -> plan.v1.Provider
-	82,  // 411: plan.v1.TaskServiceUpdateResponse.task:type_name -> plan.v1.Task
-	82,  // 412: plan.v1.TaskServiceDescribeResponse.task:type_name -> plan.v1.Task
-	82,  // 413: plan.v1.TaskServiceOpenResponse.task:type_name -> plan.v1.Task
-	82,  // 414: plan.v1.TaskServiceMoveResponse.task:type_name -> plan.v1.Task
-	82,  // 415: plan.v1.TaskServiceRankResponse.azimas:type_name -> plan.v1.Task
-	88,  // 416: plan.v1.TaskServiceCommentResponse.comment:type_name -> plan.v1.TaskComment
-	82,  // 417: plan.v1.TaskServiceCommentResponse.task:type_name -> plan.v1.Task
-	32,  // 418: plan.v1.TaskServiceTurnCommentsRequest.by:type_name -> plan.v1.Closer
-	82,  // 419: plan.v1.TaskServiceTurnCommentsResponse.task:type_name -> plan.v1.Task
-	21,  // 420: plan.v1.TaskServiceUpdateModelsRequest.provider:type_name -> plan.v1.Provider
-	21,  // 421: plan.v1.TaskServiceUpdateModelsResponse.provider:type_name -> plan.v1.Provider
-	82,  // 422: plan.v1.TaskServiceUpdateModelsResponse.tasks:type_name -> plan.v1.Task
-	82,  // 423: plan.v1.TaskServiceUpdateModelsResponse.skipped:type_name -> plan.v1.Task
-	77,  // 424: plan.v1.TaskServiceUpdateModelsResponse.circle:type_name -> plan.v1.WorkerSeat
-	97,  // 425: plan.v1.ServeServiceRunResponse.serve:type_name -> plan.v1.Serve
-	97,  // 426: plan.v1.ServeServiceListResponse.serves:type_name -> plan.v1.Serve
-	97,  // 427: plan.v1.ServeServiceStopResponse.serve:type_name -> plan.v1.Serve
-	82,  // 428: plan.v1.PlanServiceSyncResponse.azimas:type_name -> plan.v1.Task
-	46,  // 429: plan.v1.LeadServiceAccountModeRequest.mode:type_name -> plan.v1.AccountMode
-	46,  // 430: plan.v1.LeadServiceAccountModeResponse.mode:type_name -> plan.v1.AccountMode
-	47,  // 431: plan.v1.LeadServiceUnlimitedRequest.unlimited:type_name -> plan.v1.UnlimitedSetting
-	47,  // 432: plan.v1.LeadServiceUnlimitedResponse.unlimited:type_name -> plan.v1.UnlimitedSetting
-	64,  // 433: plan.v1.WishPush.HoldsEntry.value:type_name -> plan.v1.PushHold
-	400, // 434: plan.v1.GateWait.AskedEntry.value:type_name -> google.protobuf.Timestamp
-	128, // 435: plan.v1.QuestionService.Ask:input_type -> plan.v1.QuestionServiceAskRequest
-	130, // 436: plan.v1.QuestionService.Answer:input_type -> plan.v1.QuestionServiceAnswerRequest
-	132, // 437: plan.v1.QuestionService.List:input_type -> plan.v1.QuestionServiceListRequest
-	134, // 438: plan.v1.QuestionService.Get:input_type -> plan.v1.QuestionServiceGetRequest
-	124, // 439: plan.v1.QuestionService.Enlighten:input_type -> plan.v1.QuestionServiceEnlightenRequest
-	126, // 440: plan.v1.QuestionService.Revise:input_type -> plan.v1.QuestionServiceReviseRequest
-	136, // 441: plan.v1.QuestionService.Move:input_type -> plan.v1.QuestionServiceMoveRequest
-	138, // 442: plan.v1.QuestionService.Withdraw:input_type -> plan.v1.QuestionServiceWithdrawRequest
-	141, // 443: plan.v1.QuestionService.Sleep:input_type -> plan.v1.QuestionServiceSleepRequest
-	122, // 444: plan.v1.QuestionService.Launch:input_type -> plan.v1.QuestionServiceLaunchRequest
-	143, // 445: plan.v1.ProjectService.Add:input_type -> plan.v1.ProjectServiceAddRequest
-	145, // 446: plan.v1.ProjectService.List:input_type -> plan.v1.ProjectServiceListRequest
-	147, // 447: plan.v1.ProjectService.Show:input_type -> plan.v1.ProjectServiceShowRequest
-	149, // 448: plan.v1.ProjectService.Push:input_type -> plan.v1.ProjectServicePushRequest
-	151, // 449: plan.v1.ProjectService.SetPush:input_type -> plan.v1.ProjectServiceSetPushRequest
-	153, // 450: plan.v1.ProjectService.Instructions:input_type -> plan.v1.ProjectServiceInstructionsRequest
-	155, // 451: plan.v1.ProjectService.PushStrategy:input_type -> plan.v1.ProjectServicePushStrategyRequest
-	157, // 452: plan.v1.ProjectService.Allow:input_type -> plan.v1.ProjectServiceAllowRequest
-	159, // 453: plan.v1.ProjectService.Gates:input_type -> plan.v1.ProjectServiceGatesRequest
-	161, // 454: plan.v1.ProjectService.ForgetSync:input_type -> plan.v1.ProjectServiceForgetSyncRequest
-	163, // 455: plan.v1.ProjectService.Pull:input_type -> plan.v1.ProjectServicePullRequest
-	166, // 456: plan.v1.ProjectService.Branches:input_type -> plan.v1.ProjectServiceBranchesRequest
-	168, // 457: plan.v1.ProjectService.SetBranch:input_type -> plan.v1.ProjectServiceSetBranchRequest
-	169, // 458: plan.v1.ProjectService.Acknowledge:input_type -> plan.v1.ProjectServiceAcknowledgeRequest
-	173, // 459: plan.v1.SkillService.Summon:input_type -> plan.v1.SkillServiceSummonRequest
-	175, // 460: plan.v1.SkillService.List:input_type -> plan.v1.SkillServiceListRequest
-	177, // 461: plan.v1.SkillService.Unsummon:input_type -> plan.v1.SkillServiceUnsummonRequest
-	190, // 462: plan.v1.InboxService.List:input_type -> plan.v1.InboxServiceListRequest
-	192, // 463: plan.v1.InboxService.Dismiss:input_type -> plan.v1.InboxServiceDismissRequest
-	194, // 464: plan.v1.InboxService.Route:input_type -> plan.v1.InboxServiceRouteRequest
-	184, // 465: plan.v1.InboxService.Sources:input_type -> plan.v1.InboxServiceSourcesRequest
-	186, // 466: plan.v1.InboxService.Plug:input_type -> plan.v1.InboxServicePlugRequest
-	188, // 467: plan.v1.InboxService.Unplug:input_type -> plan.v1.InboxServiceUnplugRequest
-	224, // 468: plan.v1.WishService.Make:input_type -> plan.v1.WishServiceMakeRequest
-	226, // 469: plan.v1.WishService.List:input_type -> plan.v1.WishServiceListRequest
-	228, // 470: plan.v1.WishService.Export:input_type -> plan.v1.WishServiceExportRequest
-	230, // 471: plan.v1.WishService.Import:input_type -> plan.v1.WishServiceImportRequest
-	232, // 472: plan.v1.WishService.ImportData:input_type -> plan.v1.WishServiceImportDataRequest
-	234, // 473: plan.v1.WishService.Describe:input_type -> plan.v1.WishServiceDescribeRequest
-	236, // 474: plan.v1.WishService.Rename:input_type -> plan.v1.WishServiceRenameRequest
-	238, // 475: plan.v1.WishService.Icon:input_type -> plan.v1.WishServiceIconRequest
-	240, // 476: plan.v1.WishService.Icons:input_type -> plan.v1.WishServiceIconsRequest
-	243, // 477: plan.v1.WishService.AddProject:input_type -> plan.v1.WishServiceAddProjectRequest
-	245, // 478: plan.v1.WishService.Brief:input_type -> plan.v1.WishServiceBriefRequest
-	247, // 479: plan.v1.WishService.Snapshot:input_type -> plan.v1.WishServiceSnapshotRequest
-	205, // 480: plan.v1.WishService.Allow:input_type -> plan.v1.WishServiceAllowRequest
-	207, // 481: plan.v1.WishService.SetIntegration:input_type -> plan.v1.WishServiceSetIntegrationRequest
-	209, // 482: plan.v1.WishService.PushStrategy:input_type -> plan.v1.WishServicePushStrategyRequest
-	211, // 483: plan.v1.WishService.Grant:input_type -> plan.v1.WishServiceGrantRequest
-	213, // 484: plan.v1.WishService.Pause:input_type -> plan.v1.WishServicePauseRequest
-	215, // 485: plan.v1.WishService.Activate:input_type -> plan.v1.WishServiceActivateRequest
-	217, // 486: plan.v1.WishService.Delete:input_type -> plan.v1.WishServiceDeleteRequest
-	220, // 487: plan.v1.WishService.Move:input_type -> plan.v1.WishServiceMoveRequest
-	222, // 488: plan.v1.WishService.Reorder:input_type -> plan.v1.WishServiceReorderRequest
-	201, // 489: plan.v1.WishService.Render:input_type -> plan.v1.WishServiceRenderRequest
-	203, // 490: plan.v1.WishService.Sync:input_type -> plan.v1.WishServiceSyncRequest
-	196, // 491: plan.v1.WishService.Route:input_type -> plan.v1.WishServiceRouteRequest
-	198, // 492: plan.v1.WishService.Watch:input_type -> plan.v1.WishServiceWatchRequest
-	254, // 493: plan.v1.LeadService.Set:input_type -> plan.v1.LeadServiceSetRequest
-	256, // 494: plan.v1.LeadService.Resume:input_type -> plan.v1.LeadServiceResumeRequest
-	258, // 495: plan.v1.LeadService.Get:input_type -> plan.v1.LeadServiceGetRequest
-	305, // 496: plan.v1.LeadService.Brief:input_type -> plan.v1.LeadServiceBriefRequest
-	307, // 497: plan.v1.LeadService.Notes:input_type -> plan.v1.LeadServiceNotesRequest
-	261, // 498: plan.v1.LeadService.Watch:input_type -> plan.v1.LeadServiceWatchRequest
-	263, // 499: plan.v1.LeadService.Event:input_type -> plan.v1.LeadServiceEventRequest
-	265, // 500: plan.v1.LeadService.Tell:input_type -> plan.v1.LeadServiceTellRequest
-	270, // 501: plan.v1.LeadService.Say:input_type -> plan.v1.LeadServiceSayRequest
-	268, // 502: plan.v1.LeadService.Describe:input_type -> plan.v1.LeadServiceDescribeRequest
-	272, // 503: plan.v1.LeadService.Journal:input_type -> plan.v1.LeadServiceJournalRequest
-	275, // 504: plan.v1.LeadService.Sessions:input_type -> plan.v1.LeadServiceSessionsRequest
-	277, // 505: plan.v1.LeadService.Show:input_type -> plan.v1.LeadServiceShowRequest
-	279, // 506: plan.v1.LeadService.Move:input_type -> plan.v1.LeadServiceMoveRequest
-	289, // 507: plan.v1.LeadService.Accounts:input_type -> plan.v1.LeadServiceAccountsRequest
-	295, // 508: plan.v1.LeadService.AddAccount:input_type -> plan.v1.LeadServiceAddAccountRequest
-	297, // 509: plan.v1.LeadService.RemoveAccount:input_type -> plan.v1.LeadServiceRemoveAccountRequest
-	299, // 510: plan.v1.LeadService.PauseAccount:input_type -> plan.v1.LeadServicePauseAccountRequest
-	301, // 511: plan.v1.LeadService.ResumeAccount:input_type -> plan.v1.LeadServiceResumeAccountRequest
-	291, // 512: plan.v1.LeadService.Order:input_type -> plan.v1.LeadServiceOrderRequest
-	293, // 513: plan.v1.LeadService.Pin:input_type -> plan.v1.LeadServicePinRequest
-	303, // 514: plan.v1.LeadService.Choose:input_type -> plan.v1.LeadServiceChooseRequest
-	393, // 515: plan.v1.LeadService.AccountMode:input_type -> plan.v1.LeadServiceAccountModeRequest
-	395, // 516: plan.v1.LeadService.Unlimited:input_type -> plan.v1.LeadServiceUnlimitedRequest
-	283, // 517: plan.v1.LeadService.GetCircle:input_type -> plan.v1.LeadServiceGetCircleRequest
-	287, // 518: plan.v1.LeadService.SetCircle:input_type -> plan.v1.LeadServiceSetCircleRequest
-	285, // 519: plan.v1.LeadService.Instructions:input_type -> plan.v1.LeadServiceInstructionsRequest
-	310, // 520: plan.v1.BlockService.Put:input_type -> plan.v1.BlockServicePutRequest
-	312, // 521: plan.v1.BlockService.List:input_type -> plan.v1.BlockServiceListRequest
-	314, // 522: plan.v1.BlockService.Delete:input_type -> plan.v1.BlockServiceDeleteRequest
-	318, // 523: plan.v1.MarkService.Put:input_type -> plan.v1.MarkServicePutRequest
-	320, // 524: plan.v1.MarkService.List:input_type -> plan.v1.MarkServiceListRequest
-	322, // 525: plan.v1.TaskService.Spawn:input_type -> plan.v1.TaskServiceSpawnRequest
-	324, // 526: plan.v1.TaskService.List:input_type -> plan.v1.TaskServiceListRequest
-	326, // 527: plan.v1.TaskService.Overlaps:input_type -> plan.v1.TaskServiceOverlapsRequest
-	330, // 528: plan.v1.TaskService.Get:input_type -> plan.v1.TaskServiceGetRequest
-	338, // 529: plan.v1.TaskService.Diff:input_type -> plan.v1.TaskServiceDiffRequest
-	340, // 530: plan.v1.TaskService.Stop:input_type -> plan.v1.TaskServiceStopRequest
-	344, // 531: plan.v1.TaskService.Pause:input_type -> plan.v1.TaskServicePauseRequest
-	346, // 532: plan.v1.TaskService.Resume:input_type -> plan.v1.TaskServiceResumeRequest
-	348, // 533: plan.v1.TaskService.Start:input_type -> plan.v1.TaskServiceStartRequest
-	350, // 534: plan.v1.TaskService.Watch:input_type -> plan.v1.TaskServiceWatchRequest
-	352, // 535: plan.v1.TaskService.Clean:input_type -> plan.v1.TaskServiceCleanRequest
-	354, // 536: plan.v1.TaskService.Depend:input_type -> plan.v1.TaskServiceDependRequest
-	357, // 537: plan.v1.TaskService.Group:input_type -> plan.v1.TaskServiceGroupRequest
-	359, // 538: plan.v1.TaskService.Delete:input_type -> plan.v1.TaskServiceDeleteRequest
-	361, // 539: plan.v1.TaskService.Done:input_type -> plan.v1.TaskServiceDoneRequest
-	363, // 540: plan.v1.TaskService.Cancel:input_type -> plan.v1.TaskServiceCancelRequest
-	365, // 541: plan.v1.TaskService.Continue:input_type -> plan.v1.TaskServiceContinueRequest
-	342, // 542: plan.v1.TaskService.Send:input_type -> plan.v1.TaskServiceSendRequest
-	367, // 543: plan.v1.TaskService.Update:input_type -> plan.v1.TaskServiceUpdateRequest
-	369, // 544: plan.v1.TaskService.Describe:input_type -> plan.v1.TaskServiceDescribeRequest
-	371, // 545: plan.v1.TaskService.Open:input_type -> plan.v1.TaskServiceOpenRequest
-	373, // 546: plan.v1.TaskService.Move:input_type -> plan.v1.TaskServiceMoveRequest
-	375, // 547: plan.v1.TaskService.Rank:input_type -> plan.v1.TaskServiceRankRequest
-	377, // 548: plan.v1.TaskService.Comment:input_type -> plan.v1.TaskServiceCommentRequest
-	379, // 549: plan.v1.TaskService.TurnComments:input_type -> plan.v1.TaskServiceTurnCommentsRequest
-	381, // 550: plan.v1.TaskService.UpdateModels:input_type -> plan.v1.TaskServiceUpdateModelsRequest
-	383, // 551: plan.v1.ServeService.Run:input_type -> plan.v1.ServeServiceRunRequest
-	385, // 552: plan.v1.ServeService.List:input_type -> plan.v1.ServeServiceListRequest
-	387, // 553: plan.v1.ServeService.Stop:input_type -> plan.v1.ServeServiceStopRequest
-	389, // 554: plan.v1.ServeService.Logs:input_type -> plan.v1.ServeServiceLogsRequest
-	391, // 555: plan.v1.PlanService.Sync:input_type -> plan.v1.PlanServiceSyncRequest
-	129, // 556: plan.v1.QuestionService.Ask:output_type -> plan.v1.QuestionServiceAskResponse
-	131, // 557: plan.v1.QuestionService.Answer:output_type -> plan.v1.QuestionServiceAnswerResponse
-	133, // 558: plan.v1.QuestionService.List:output_type -> plan.v1.QuestionServiceListResponse
-	135, // 559: plan.v1.QuestionService.Get:output_type -> plan.v1.QuestionServiceGetResponse
-	125, // 560: plan.v1.QuestionService.Enlighten:output_type -> plan.v1.QuestionServiceEnlightenResponse
-	127, // 561: plan.v1.QuestionService.Revise:output_type -> plan.v1.QuestionServiceReviseResponse
-	137, // 562: plan.v1.QuestionService.Move:output_type -> plan.v1.QuestionServiceMoveResponse
-	139, // 563: plan.v1.QuestionService.Withdraw:output_type -> plan.v1.QuestionServiceWithdrawResponse
-	142, // 564: plan.v1.QuestionService.Sleep:output_type -> plan.v1.QuestionServiceSleepResponse
-	123, // 565: plan.v1.QuestionService.Launch:output_type -> plan.v1.QuestionServiceLaunchResponse
-	144, // 566: plan.v1.ProjectService.Add:output_type -> plan.v1.ProjectServiceAddResponse
-	146, // 567: plan.v1.ProjectService.List:output_type -> plan.v1.ProjectServiceListResponse
-	148, // 568: plan.v1.ProjectService.Show:output_type -> plan.v1.ProjectServiceShowResponse
-	150, // 569: plan.v1.ProjectService.Push:output_type -> plan.v1.ProjectServicePushResponse
-	152, // 570: plan.v1.ProjectService.SetPush:output_type -> plan.v1.ProjectServiceSetPushResponse
-	154, // 571: plan.v1.ProjectService.Instructions:output_type -> plan.v1.ProjectServiceInstructionsResponse
-	156, // 572: plan.v1.ProjectService.PushStrategy:output_type -> plan.v1.ProjectServicePushStrategyResponse
-	158, // 573: plan.v1.ProjectService.Allow:output_type -> plan.v1.ProjectServiceAllowResponse
-	160, // 574: plan.v1.ProjectService.Gates:output_type -> plan.v1.ProjectServiceGatesResponse
-	162, // 575: plan.v1.ProjectService.ForgetSync:output_type -> plan.v1.ProjectServiceForgetSyncResponse
-	164, // 576: plan.v1.ProjectService.Pull:output_type -> plan.v1.ProjectServicePullResponse
-	167, // 577: plan.v1.ProjectService.Branches:output_type -> plan.v1.ProjectServiceBranchesResponse
-	171, // 578: plan.v1.ProjectService.SetBranch:output_type -> plan.v1.ProjectServiceSetBranchResponse
-	170, // 579: plan.v1.ProjectService.Acknowledge:output_type -> plan.v1.ProjectServiceAcknowledgeResponse
-	174, // 580: plan.v1.SkillService.Summon:output_type -> plan.v1.SkillServiceSummonResponse
-	176, // 581: plan.v1.SkillService.List:output_type -> plan.v1.SkillServiceListResponse
-	178, // 582: plan.v1.SkillService.Unsummon:output_type -> plan.v1.SkillServiceUnsummonResponse
-	191, // 583: plan.v1.InboxService.List:output_type -> plan.v1.InboxServiceListResponse
-	193, // 584: plan.v1.InboxService.Dismiss:output_type -> plan.v1.InboxServiceDismissResponse
-	195, // 585: plan.v1.InboxService.Route:output_type -> plan.v1.InboxServiceRouteResponse
-	185, // 586: plan.v1.InboxService.Sources:output_type -> plan.v1.InboxServiceSourcesResponse
-	187, // 587: plan.v1.InboxService.Plug:output_type -> plan.v1.InboxServicePlugResponse
-	189, // 588: plan.v1.InboxService.Unplug:output_type -> plan.v1.InboxServiceUnplugResponse
-	225, // 589: plan.v1.WishService.Make:output_type -> plan.v1.WishServiceMakeResponse
-	227, // 590: plan.v1.WishService.List:output_type -> plan.v1.WishServiceListResponse
-	229, // 591: plan.v1.WishService.Export:output_type -> plan.v1.WishServiceExportResponse
-	231, // 592: plan.v1.WishService.Import:output_type -> plan.v1.WishServiceImportResponse
-	233, // 593: plan.v1.WishService.ImportData:output_type -> plan.v1.WishServiceImportDataResponse
-	235, // 594: plan.v1.WishService.Describe:output_type -> plan.v1.WishServiceDescribeResponse
-	237, // 595: plan.v1.WishService.Rename:output_type -> plan.v1.WishServiceRenameResponse
-	239, // 596: plan.v1.WishService.Icon:output_type -> plan.v1.WishServiceIconResponse
-	241, // 597: plan.v1.WishService.Icons:output_type -> plan.v1.WishServiceIconsResponse
-	244, // 598: plan.v1.WishService.AddProject:output_type -> plan.v1.WishServiceAddProjectResponse
-	246, // 599: plan.v1.WishService.Brief:output_type -> plan.v1.WishServiceBriefResponse
-	248, // 600: plan.v1.WishService.Snapshot:output_type -> plan.v1.WishServiceSnapshotResponse
-	206, // 601: plan.v1.WishService.Allow:output_type -> plan.v1.WishServiceAllowResponse
-	208, // 602: plan.v1.WishService.SetIntegration:output_type -> plan.v1.WishServiceSetIntegrationResponse
-	210, // 603: plan.v1.WishService.PushStrategy:output_type -> plan.v1.WishServicePushStrategyResponse
-	212, // 604: plan.v1.WishService.Grant:output_type -> plan.v1.WishServiceGrantResponse
-	214, // 605: plan.v1.WishService.Pause:output_type -> plan.v1.WishServicePauseResponse
-	216, // 606: plan.v1.WishService.Activate:output_type -> plan.v1.WishServiceActivateResponse
-	218, // 607: plan.v1.WishService.Delete:output_type -> plan.v1.WishServiceDeleteResponse
-	221, // 608: plan.v1.WishService.Move:output_type -> plan.v1.WishServiceMoveResponse
-	223, // 609: plan.v1.WishService.Reorder:output_type -> plan.v1.WishServiceReorderResponse
-	202, // 610: plan.v1.WishService.Render:output_type -> plan.v1.WishServiceRenderResponse
-	204, // 611: plan.v1.WishService.Sync:output_type -> plan.v1.WishServiceSyncResponse
-	197, // 612: plan.v1.WishService.Route:output_type -> plan.v1.WishServiceRouteResponse
-	199, // 613: plan.v1.WishService.Watch:output_type -> plan.v1.WishServiceWatchResponse
-	255, // 614: plan.v1.LeadService.Set:output_type -> plan.v1.LeadServiceSetResponse
-	257, // 615: plan.v1.LeadService.Resume:output_type -> plan.v1.LeadServiceResumeResponse
-	259, // 616: plan.v1.LeadService.Get:output_type -> plan.v1.LeadServiceGetResponse
-	306, // 617: plan.v1.LeadService.Brief:output_type -> plan.v1.LeadServiceBriefResponse
-	308, // 618: plan.v1.LeadService.Notes:output_type -> plan.v1.LeadServiceNotesResponse
-	262, // 619: plan.v1.LeadService.Watch:output_type -> plan.v1.LeadServiceWatchResponse
-	264, // 620: plan.v1.LeadService.Event:output_type -> plan.v1.LeadServiceEventResponse
-	267, // 621: plan.v1.LeadService.Tell:output_type -> plan.v1.LeadServiceTellResponse
-	271, // 622: plan.v1.LeadService.Say:output_type -> plan.v1.LeadServiceSayResponse
-	269, // 623: plan.v1.LeadService.Describe:output_type -> plan.v1.LeadServiceDescribeResponse
-	273, // 624: plan.v1.LeadService.Journal:output_type -> plan.v1.LeadServiceJournalResponse
-	276, // 625: plan.v1.LeadService.Sessions:output_type -> plan.v1.LeadServiceSessionsResponse
-	278, // 626: plan.v1.LeadService.Show:output_type -> plan.v1.LeadServiceShowResponse
-	280, // 627: plan.v1.LeadService.Move:output_type -> plan.v1.LeadServiceMoveResponse
-	290, // 628: plan.v1.LeadService.Accounts:output_type -> plan.v1.LeadServiceAccountsResponse
-	296, // 629: plan.v1.LeadService.AddAccount:output_type -> plan.v1.LeadServiceAddAccountResponse
-	298, // 630: plan.v1.LeadService.RemoveAccount:output_type -> plan.v1.LeadServiceRemoveAccountResponse
-	300, // 631: plan.v1.LeadService.PauseAccount:output_type -> plan.v1.LeadServicePauseAccountResponse
-	302, // 632: plan.v1.LeadService.ResumeAccount:output_type -> plan.v1.LeadServiceResumeAccountResponse
-	292, // 633: plan.v1.LeadService.Order:output_type -> plan.v1.LeadServiceOrderResponse
-	294, // 634: plan.v1.LeadService.Pin:output_type -> plan.v1.LeadServicePinResponse
-	304, // 635: plan.v1.LeadService.Choose:output_type -> plan.v1.LeadServiceChooseResponse
-	394, // 636: plan.v1.LeadService.AccountMode:output_type -> plan.v1.LeadServiceAccountModeResponse
-	396, // 637: plan.v1.LeadService.Unlimited:output_type -> plan.v1.LeadServiceUnlimitedResponse
-	284, // 638: plan.v1.LeadService.GetCircle:output_type -> plan.v1.LeadServiceGetCircleResponse
-	288, // 639: plan.v1.LeadService.SetCircle:output_type -> plan.v1.LeadServiceSetCircleResponse
-	286, // 640: plan.v1.LeadService.Instructions:output_type -> plan.v1.LeadServiceInstructionsResponse
-	311, // 641: plan.v1.BlockService.Put:output_type -> plan.v1.BlockServicePutResponse
-	313, // 642: plan.v1.BlockService.List:output_type -> plan.v1.BlockServiceListResponse
-	315, // 643: plan.v1.BlockService.Delete:output_type -> plan.v1.BlockServiceDeleteResponse
-	319, // 644: plan.v1.MarkService.Put:output_type -> plan.v1.MarkServicePutResponse
-	321, // 645: plan.v1.MarkService.List:output_type -> plan.v1.MarkServiceListResponse
-	323, // 646: plan.v1.TaskService.Spawn:output_type -> plan.v1.TaskServiceSpawnResponse
-	325, // 647: plan.v1.TaskService.List:output_type -> plan.v1.TaskServiceListResponse
-	327, // 648: plan.v1.TaskService.Overlaps:output_type -> plan.v1.TaskServiceOverlapsResponse
-	331, // 649: plan.v1.TaskService.Get:output_type -> plan.v1.TaskServiceGetResponse
-	339, // 650: plan.v1.TaskService.Diff:output_type -> plan.v1.TaskServiceDiffResponse
-	341, // 651: plan.v1.TaskService.Stop:output_type -> plan.v1.TaskServiceStopResponse
-	345, // 652: plan.v1.TaskService.Pause:output_type -> plan.v1.TaskServicePauseResponse
-	347, // 653: plan.v1.TaskService.Resume:output_type -> plan.v1.TaskServiceResumeResponse
-	349, // 654: plan.v1.TaskService.Start:output_type -> plan.v1.TaskServiceStartResponse
-	351, // 655: plan.v1.TaskService.Watch:output_type -> plan.v1.TaskServiceWatchResponse
-	353, // 656: plan.v1.TaskService.Clean:output_type -> plan.v1.TaskServiceCleanResponse
-	356, // 657: plan.v1.TaskService.Depend:output_type -> plan.v1.TaskServiceDependResponse
-	358, // 658: plan.v1.TaskService.Group:output_type -> plan.v1.TaskServiceGroupResponse
-	360, // 659: plan.v1.TaskService.Delete:output_type -> plan.v1.TaskServiceDeleteResponse
-	362, // 660: plan.v1.TaskService.Done:output_type -> plan.v1.TaskServiceDoneResponse
-	364, // 661: plan.v1.TaskService.Cancel:output_type -> plan.v1.TaskServiceCancelResponse
-	366, // 662: plan.v1.TaskService.Continue:output_type -> plan.v1.TaskServiceContinueResponse
-	343, // 663: plan.v1.TaskService.Send:output_type -> plan.v1.TaskServiceSendResponse
-	368, // 664: plan.v1.TaskService.Update:output_type -> plan.v1.TaskServiceUpdateResponse
-	370, // 665: plan.v1.TaskService.Describe:output_type -> plan.v1.TaskServiceDescribeResponse
-	372, // 666: plan.v1.TaskService.Open:output_type -> plan.v1.TaskServiceOpenResponse
-	374, // 667: plan.v1.TaskService.Move:output_type -> plan.v1.TaskServiceMoveResponse
-	376, // 668: plan.v1.TaskService.Rank:output_type -> plan.v1.TaskServiceRankResponse
-	378, // 669: plan.v1.TaskService.Comment:output_type -> plan.v1.TaskServiceCommentResponse
-	380, // 670: plan.v1.TaskService.TurnComments:output_type -> plan.v1.TaskServiceTurnCommentsResponse
-	382, // 671: plan.v1.TaskService.UpdateModels:output_type -> plan.v1.TaskServiceUpdateModelsResponse
-	384, // 672: plan.v1.ServeService.Run:output_type -> plan.v1.ServeServiceRunResponse
-	386, // 673: plan.v1.ServeService.List:output_type -> plan.v1.ServeServiceListResponse
-	388, // 674: plan.v1.ServeService.Stop:output_type -> plan.v1.ServeServiceStopResponse
-	390, // 675: plan.v1.ServeService.Logs:output_type -> plan.v1.ServeServiceLogsResponse
-	392, // 676: plan.v1.PlanService.Sync:output_type -> plan.v1.PlanServiceSyncResponse
-	556, // [556:677] is the sub-list for method output_type
-	435, // [435:556] is the sub-list for method input_type
-	435, // [435:435] is the sub-list for extension type_name
-	435, // [435:435] is the sub-list for extension extendee
-	0,   // [0:435] is the sub-list for field type_name
+	219, // 399: plan.v1.TaskServiceCleanFinishedResponse.kept:type_name -> plan.v1.KeptWorktree
+	357, // 400: plan.v1.TaskServiceDependRequest.also:type_name -> plan.v1.TaskAfter
+	82,  // 401: plan.v1.TaskServiceDependResponse.task:type_name -> plan.v1.Task
+	82,  // 402: plan.v1.TaskServiceDependResponse.also:type_name -> plan.v1.Task
+	82,  // 403: plan.v1.TaskServiceGroupResponse.task:type_name -> plan.v1.Task
+	82,  // 404: plan.v1.TaskServiceDeleteResponse.task:type_name -> plan.v1.Task
+	32,  // 405: plan.v1.TaskServiceDoneRequest.by:type_name -> plan.v1.Closer
+	82,  // 406: plan.v1.TaskServiceDoneResponse.task:type_name -> plan.v1.Task
+	32,  // 407: plan.v1.TaskServiceCancelRequest.by:type_name -> plan.v1.Closer
+	82,  // 408: plan.v1.TaskServiceCancelResponse.task:type_name -> plan.v1.Task
+	32,  // 409: plan.v1.TaskServiceContinueRequest.by:type_name -> plan.v1.Closer
+	82,  // 410: plan.v1.TaskServiceContinueResponse.task:type_name -> plan.v1.Task
+	21,  // 411: plan.v1.TaskServiceUpdateRequest.provider:type_name -> plan.v1.Provider
+	82,  // 412: plan.v1.TaskServiceUpdateResponse.task:type_name -> plan.v1.Task
+	82,  // 413: plan.v1.TaskServiceDescribeResponse.task:type_name -> plan.v1.Task
+	82,  // 414: plan.v1.TaskServiceOpenResponse.task:type_name -> plan.v1.Task
+	82,  // 415: plan.v1.TaskServiceMoveResponse.task:type_name -> plan.v1.Task
+	82,  // 416: plan.v1.TaskServiceRankResponse.azimas:type_name -> plan.v1.Task
+	88,  // 417: plan.v1.TaskServiceCommentResponse.comment:type_name -> plan.v1.TaskComment
+	82,  // 418: plan.v1.TaskServiceCommentResponse.task:type_name -> plan.v1.Task
+	32,  // 419: plan.v1.TaskServiceTurnCommentsRequest.by:type_name -> plan.v1.Closer
+	82,  // 420: plan.v1.TaskServiceTurnCommentsResponse.task:type_name -> plan.v1.Task
+	21,  // 421: plan.v1.TaskServiceUpdateModelsRequest.provider:type_name -> plan.v1.Provider
+	21,  // 422: plan.v1.TaskServiceUpdateModelsResponse.provider:type_name -> plan.v1.Provider
+	82,  // 423: plan.v1.TaskServiceUpdateModelsResponse.tasks:type_name -> plan.v1.Task
+	82,  // 424: plan.v1.TaskServiceUpdateModelsResponse.skipped:type_name -> plan.v1.Task
+	77,  // 425: plan.v1.TaskServiceUpdateModelsResponse.circle:type_name -> plan.v1.WorkerSeat
+	97,  // 426: plan.v1.ServeServiceRunResponse.serve:type_name -> plan.v1.Serve
+	97,  // 427: plan.v1.ServeServiceListResponse.serves:type_name -> plan.v1.Serve
+	97,  // 428: plan.v1.ServeServiceStopResponse.serve:type_name -> plan.v1.Serve
+	82,  // 429: plan.v1.PlanServiceSyncResponse.azimas:type_name -> plan.v1.Task
+	46,  // 430: plan.v1.LeadServiceAccountModeRequest.mode:type_name -> plan.v1.AccountMode
+	46,  // 431: plan.v1.LeadServiceAccountModeResponse.mode:type_name -> plan.v1.AccountMode
+	47,  // 432: plan.v1.LeadServiceUnlimitedRequest.unlimited:type_name -> plan.v1.UnlimitedSetting
+	47,  // 433: plan.v1.LeadServiceUnlimitedResponse.unlimited:type_name -> plan.v1.UnlimitedSetting
+	64,  // 434: plan.v1.WishPush.HoldsEntry.value:type_name -> plan.v1.PushHold
+	402, // 435: plan.v1.GateWait.AskedEntry.value:type_name -> google.protobuf.Timestamp
+	128, // 436: plan.v1.QuestionService.Ask:input_type -> plan.v1.QuestionServiceAskRequest
+	130, // 437: plan.v1.QuestionService.Answer:input_type -> plan.v1.QuestionServiceAnswerRequest
+	132, // 438: plan.v1.QuestionService.List:input_type -> plan.v1.QuestionServiceListRequest
+	134, // 439: plan.v1.QuestionService.Get:input_type -> plan.v1.QuestionServiceGetRequest
+	124, // 440: plan.v1.QuestionService.Enlighten:input_type -> plan.v1.QuestionServiceEnlightenRequest
+	126, // 441: plan.v1.QuestionService.Revise:input_type -> plan.v1.QuestionServiceReviseRequest
+	136, // 442: plan.v1.QuestionService.Move:input_type -> plan.v1.QuestionServiceMoveRequest
+	138, // 443: plan.v1.QuestionService.Withdraw:input_type -> plan.v1.QuestionServiceWithdrawRequest
+	141, // 444: plan.v1.QuestionService.Sleep:input_type -> plan.v1.QuestionServiceSleepRequest
+	122, // 445: plan.v1.QuestionService.Launch:input_type -> plan.v1.QuestionServiceLaunchRequest
+	143, // 446: plan.v1.ProjectService.Add:input_type -> plan.v1.ProjectServiceAddRequest
+	145, // 447: plan.v1.ProjectService.List:input_type -> plan.v1.ProjectServiceListRequest
+	147, // 448: plan.v1.ProjectService.Show:input_type -> plan.v1.ProjectServiceShowRequest
+	149, // 449: plan.v1.ProjectService.Push:input_type -> plan.v1.ProjectServicePushRequest
+	151, // 450: plan.v1.ProjectService.SetPush:input_type -> plan.v1.ProjectServiceSetPushRequest
+	153, // 451: plan.v1.ProjectService.Instructions:input_type -> plan.v1.ProjectServiceInstructionsRequest
+	155, // 452: plan.v1.ProjectService.PushStrategy:input_type -> plan.v1.ProjectServicePushStrategyRequest
+	157, // 453: plan.v1.ProjectService.Allow:input_type -> plan.v1.ProjectServiceAllowRequest
+	159, // 454: plan.v1.ProjectService.Gates:input_type -> plan.v1.ProjectServiceGatesRequest
+	161, // 455: plan.v1.ProjectService.ForgetSync:input_type -> plan.v1.ProjectServiceForgetSyncRequest
+	163, // 456: plan.v1.ProjectService.Pull:input_type -> plan.v1.ProjectServicePullRequest
+	166, // 457: plan.v1.ProjectService.Branches:input_type -> plan.v1.ProjectServiceBranchesRequest
+	168, // 458: plan.v1.ProjectService.SetBranch:input_type -> plan.v1.ProjectServiceSetBranchRequest
+	169, // 459: plan.v1.ProjectService.Acknowledge:input_type -> plan.v1.ProjectServiceAcknowledgeRequest
+	173, // 460: plan.v1.SkillService.Summon:input_type -> plan.v1.SkillServiceSummonRequest
+	175, // 461: plan.v1.SkillService.List:input_type -> plan.v1.SkillServiceListRequest
+	177, // 462: plan.v1.SkillService.Unsummon:input_type -> plan.v1.SkillServiceUnsummonRequest
+	190, // 463: plan.v1.InboxService.List:input_type -> plan.v1.InboxServiceListRequest
+	192, // 464: plan.v1.InboxService.Dismiss:input_type -> plan.v1.InboxServiceDismissRequest
+	194, // 465: plan.v1.InboxService.Route:input_type -> plan.v1.InboxServiceRouteRequest
+	184, // 466: plan.v1.InboxService.Sources:input_type -> plan.v1.InboxServiceSourcesRequest
+	186, // 467: plan.v1.InboxService.Plug:input_type -> plan.v1.InboxServicePlugRequest
+	188, // 468: plan.v1.InboxService.Unplug:input_type -> plan.v1.InboxServiceUnplugRequest
+	224, // 469: plan.v1.WishService.Make:input_type -> plan.v1.WishServiceMakeRequest
+	226, // 470: plan.v1.WishService.List:input_type -> plan.v1.WishServiceListRequest
+	228, // 471: plan.v1.WishService.Export:input_type -> plan.v1.WishServiceExportRequest
+	230, // 472: plan.v1.WishService.Import:input_type -> plan.v1.WishServiceImportRequest
+	232, // 473: plan.v1.WishService.ImportData:input_type -> plan.v1.WishServiceImportDataRequest
+	234, // 474: plan.v1.WishService.Describe:input_type -> plan.v1.WishServiceDescribeRequest
+	236, // 475: plan.v1.WishService.Rename:input_type -> plan.v1.WishServiceRenameRequest
+	238, // 476: plan.v1.WishService.Icon:input_type -> plan.v1.WishServiceIconRequest
+	240, // 477: plan.v1.WishService.Icons:input_type -> plan.v1.WishServiceIconsRequest
+	243, // 478: plan.v1.WishService.AddProject:input_type -> plan.v1.WishServiceAddProjectRequest
+	245, // 479: plan.v1.WishService.Brief:input_type -> plan.v1.WishServiceBriefRequest
+	247, // 480: plan.v1.WishService.Snapshot:input_type -> plan.v1.WishServiceSnapshotRequest
+	205, // 481: plan.v1.WishService.Allow:input_type -> plan.v1.WishServiceAllowRequest
+	207, // 482: plan.v1.WishService.SetIntegration:input_type -> plan.v1.WishServiceSetIntegrationRequest
+	209, // 483: plan.v1.WishService.PushStrategy:input_type -> plan.v1.WishServicePushStrategyRequest
+	211, // 484: plan.v1.WishService.Grant:input_type -> plan.v1.WishServiceGrantRequest
+	213, // 485: plan.v1.WishService.Pause:input_type -> plan.v1.WishServicePauseRequest
+	215, // 486: plan.v1.WishService.Activate:input_type -> plan.v1.WishServiceActivateRequest
+	217, // 487: plan.v1.WishService.Delete:input_type -> plan.v1.WishServiceDeleteRequest
+	220, // 488: plan.v1.WishService.Move:input_type -> plan.v1.WishServiceMoveRequest
+	222, // 489: plan.v1.WishService.Reorder:input_type -> plan.v1.WishServiceReorderRequest
+	201, // 490: plan.v1.WishService.Render:input_type -> plan.v1.WishServiceRenderRequest
+	203, // 491: plan.v1.WishService.Sync:input_type -> plan.v1.WishServiceSyncRequest
+	196, // 492: plan.v1.WishService.Route:input_type -> plan.v1.WishServiceRouteRequest
+	198, // 493: plan.v1.WishService.Watch:input_type -> plan.v1.WishServiceWatchRequest
+	254, // 494: plan.v1.LeadService.Set:input_type -> plan.v1.LeadServiceSetRequest
+	256, // 495: plan.v1.LeadService.Resume:input_type -> plan.v1.LeadServiceResumeRequest
+	258, // 496: plan.v1.LeadService.Get:input_type -> plan.v1.LeadServiceGetRequest
+	305, // 497: plan.v1.LeadService.Brief:input_type -> plan.v1.LeadServiceBriefRequest
+	307, // 498: plan.v1.LeadService.Notes:input_type -> plan.v1.LeadServiceNotesRequest
+	261, // 499: plan.v1.LeadService.Watch:input_type -> plan.v1.LeadServiceWatchRequest
+	263, // 500: plan.v1.LeadService.Event:input_type -> plan.v1.LeadServiceEventRequest
+	265, // 501: plan.v1.LeadService.Tell:input_type -> plan.v1.LeadServiceTellRequest
+	270, // 502: plan.v1.LeadService.Say:input_type -> plan.v1.LeadServiceSayRequest
+	268, // 503: plan.v1.LeadService.Describe:input_type -> plan.v1.LeadServiceDescribeRequest
+	272, // 504: plan.v1.LeadService.Journal:input_type -> plan.v1.LeadServiceJournalRequest
+	275, // 505: plan.v1.LeadService.Sessions:input_type -> plan.v1.LeadServiceSessionsRequest
+	277, // 506: plan.v1.LeadService.Show:input_type -> plan.v1.LeadServiceShowRequest
+	279, // 507: plan.v1.LeadService.Move:input_type -> plan.v1.LeadServiceMoveRequest
+	289, // 508: plan.v1.LeadService.Accounts:input_type -> plan.v1.LeadServiceAccountsRequest
+	295, // 509: plan.v1.LeadService.AddAccount:input_type -> plan.v1.LeadServiceAddAccountRequest
+	297, // 510: plan.v1.LeadService.RemoveAccount:input_type -> plan.v1.LeadServiceRemoveAccountRequest
+	299, // 511: plan.v1.LeadService.PauseAccount:input_type -> plan.v1.LeadServicePauseAccountRequest
+	301, // 512: plan.v1.LeadService.ResumeAccount:input_type -> plan.v1.LeadServiceResumeAccountRequest
+	291, // 513: plan.v1.LeadService.Order:input_type -> plan.v1.LeadServiceOrderRequest
+	293, // 514: plan.v1.LeadService.Pin:input_type -> plan.v1.LeadServicePinRequest
+	303, // 515: plan.v1.LeadService.Choose:input_type -> plan.v1.LeadServiceChooseRequest
+	395, // 516: plan.v1.LeadService.AccountMode:input_type -> plan.v1.LeadServiceAccountModeRequest
+	397, // 517: plan.v1.LeadService.Unlimited:input_type -> plan.v1.LeadServiceUnlimitedRequest
+	283, // 518: plan.v1.LeadService.GetCircle:input_type -> plan.v1.LeadServiceGetCircleRequest
+	287, // 519: plan.v1.LeadService.SetCircle:input_type -> plan.v1.LeadServiceSetCircleRequest
+	285, // 520: plan.v1.LeadService.Instructions:input_type -> plan.v1.LeadServiceInstructionsRequest
+	310, // 521: plan.v1.BlockService.Put:input_type -> plan.v1.BlockServicePutRequest
+	312, // 522: plan.v1.BlockService.List:input_type -> plan.v1.BlockServiceListRequest
+	314, // 523: plan.v1.BlockService.Delete:input_type -> plan.v1.BlockServiceDeleteRequest
+	318, // 524: plan.v1.MarkService.Put:input_type -> plan.v1.MarkServicePutRequest
+	320, // 525: plan.v1.MarkService.List:input_type -> plan.v1.MarkServiceListRequest
+	322, // 526: plan.v1.TaskService.Spawn:input_type -> plan.v1.TaskServiceSpawnRequest
+	324, // 527: plan.v1.TaskService.List:input_type -> plan.v1.TaskServiceListRequest
+	326, // 528: plan.v1.TaskService.Overlaps:input_type -> plan.v1.TaskServiceOverlapsRequest
+	330, // 529: plan.v1.TaskService.Get:input_type -> plan.v1.TaskServiceGetRequest
+	338, // 530: plan.v1.TaskService.Diff:input_type -> plan.v1.TaskServiceDiffRequest
+	340, // 531: plan.v1.TaskService.Stop:input_type -> plan.v1.TaskServiceStopRequest
+	344, // 532: plan.v1.TaskService.Pause:input_type -> plan.v1.TaskServicePauseRequest
+	346, // 533: plan.v1.TaskService.Resume:input_type -> plan.v1.TaskServiceResumeRequest
+	348, // 534: plan.v1.TaskService.Start:input_type -> plan.v1.TaskServiceStartRequest
+	350, // 535: plan.v1.TaskService.Watch:input_type -> plan.v1.TaskServiceWatchRequest
+	352, // 536: plan.v1.TaskService.Clean:input_type -> plan.v1.TaskServiceCleanRequest
+	354, // 537: plan.v1.TaskService.CleanFinished:input_type -> plan.v1.TaskServiceCleanFinishedRequest
+	356, // 538: plan.v1.TaskService.Depend:input_type -> plan.v1.TaskServiceDependRequest
+	359, // 539: plan.v1.TaskService.Group:input_type -> plan.v1.TaskServiceGroupRequest
+	361, // 540: plan.v1.TaskService.Delete:input_type -> plan.v1.TaskServiceDeleteRequest
+	363, // 541: plan.v1.TaskService.Done:input_type -> plan.v1.TaskServiceDoneRequest
+	365, // 542: plan.v1.TaskService.Cancel:input_type -> plan.v1.TaskServiceCancelRequest
+	367, // 543: plan.v1.TaskService.Continue:input_type -> plan.v1.TaskServiceContinueRequest
+	342, // 544: plan.v1.TaskService.Send:input_type -> plan.v1.TaskServiceSendRequest
+	369, // 545: plan.v1.TaskService.Update:input_type -> plan.v1.TaskServiceUpdateRequest
+	371, // 546: plan.v1.TaskService.Describe:input_type -> plan.v1.TaskServiceDescribeRequest
+	373, // 547: plan.v1.TaskService.Open:input_type -> plan.v1.TaskServiceOpenRequest
+	375, // 548: plan.v1.TaskService.Move:input_type -> plan.v1.TaskServiceMoveRequest
+	377, // 549: plan.v1.TaskService.Rank:input_type -> plan.v1.TaskServiceRankRequest
+	379, // 550: plan.v1.TaskService.Comment:input_type -> plan.v1.TaskServiceCommentRequest
+	381, // 551: plan.v1.TaskService.TurnComments:input_type -> plan.v1.TaskServiceTurnCommentsRequest
+	383, // 552: plan.v1.TaskService.UpdateModels:input_type -> plan.v1.TaskServiceUpdateModelsRequest
+	385, // 553: plan.v1.ServeService.Run:input_type -> plan.v1.ServeServiceRunRequest
+	387, // 554: plan.v1.ServeService.List:input_type -> plan.v1.ServeServiceListRequest
+	389, // 555: plan.v1.ServeService.Stop:input_type -> plan.v1.ServeServiceStopRequest
+	391, // 556: plan.v1.ServeService.Logs:input_type -> plan.v1.ServeServiceLogsRequest
+	393, // 557: plan.v1.PlanService.Sync:input_type -> plan.v1.PlanServiceSyncRequest
+	129, // 558: plan.v1.QuestionService.Ask:output_type -> plan.v1.QuestionServiceAskResponse
+	131, // 559: plan.v1.QuestionService.Answer:output_type -> plan.v1.QuestionServiceAnswerResponse
+	133, // 560: plan.v1.QuestionService.List:output_type -> plan.v1.QuestionServiceListResponse
+	135, // 561: plan.v1.QuestionService.Get:output_type -> plan.v1.QuestionServiceGetResponse
+	125, // 562: plan.v1.QuestionService.Enlighten:output_type -> plan.v1.QuestionServiceEnlightenResponse
+	127, // 563: plan.v1.QuestionService.Revise:output_type -> plan.v1.QuestionServiceReviseResponse
+	137, // 564: plan.v1.QuestionService.Move:output_type -> plan.v1.QuestionServiceMoveResponse
+	139, // 565: plan.v1.QuestionService.Withdraw:output_type -> plan.v1.QuestionServiceWithdrawResponse
+	142, // 566: plan.v1.QuestionService.Sleep:output_type -> plan.v1.QuestionServiceSleepResponse
+	123, // 567: plan.v1.QuestionService.Launch:output_type -> plan.v1.QuestionServiceLaunchResponse
+	144, // 568: plan.v1.ProjectService.Add:output_type -> plan.v1.ProjectServiceAddResponse
+	146, // 569: plan.v1.ProjectService.List:output_type -> plan.v1.ProjectServiceListResponse
+	148, // 570: plan.v1.ProjectService.Show:output_type -> plan.v1.ProjectServiceShowResponse
+	150, // 571: plan.v1.ProjectService.Push:output_type -> plan.v1.ProjectServicePushResponse
+	152, // 572: plan.v1.ProjectService.SetPush:output_type -> plan.v1.ProjectServiceSetPushResponse
+	154, // 573: plan.v1.ProjectService.Instructions:output_type -> plan.v1.ProjectServiceInstructionsResponse
+	156, // 574: plan.v1.ProjectService.PushStrategy:output_type -> plan.v1.ProjectServicePushStrategyResponse
+	158, // 575: plan.v1.ProjectService.Allow:output_type -> plan.v1.ProjectServiceAllowResponse
+	160, // 576: plan.v1.ProjectService.Gates:output_type -> plan.v1.ProjectServiceGatesResponse
+	162, // 577: plan.v1.ProjectService.ForgetSync:output_type -> plan.v1.ProjectServiceForgetSyncResponse
+	164, // 578: plan.v1.ProjectService.Pull:output_type -> plan.v1.ProjectServicePullResponse
+	167, // 579: plan.v1.ProjectService.Branches:output_type -> plan.v1.ProjectServiceBranchesResponse
+	171, // 580: plan.v1.ProjectService.SetBranch:output_type -> plan.v1.ProjectServiceSetBranchResponse
+	170, // 581: plan.v1.ProjectService.Acknowledge:output_type -> plan.v1.ProjectServiceAcknowledgeResponse
+	174, // 582: plan.v1.SkillService.Summon:output_type -> plan.v1.SkillServiceSummonResponse
+	176, // 583: plan.v1.SkillService.List:output_type -> plan.v1.SkillServiceListResponse
+	178, // 584: plan.v1.SkillService.Unsummon:output_type -> plan.v1.SkillServiceUnsummonResponse
+	191, // 585: plan.v1.InboxService.List:output_type -> plan.v1.InboxServiceListResponse
+	193, // 586: plan.v1.InboxService.Dismiss:output_type -> plan.v1.InboxServiceDismissResponse
+	195, // 587: plan.v1.InboxService.Route:output_type -> plan.v1.InboxServiceRouteResponse
+	185, // 588: plan.v1.InboxService.Sources:output_type -> plan.v1.InboxServiceSourcesResponse
+	187, // 589: plan.v1.InboxService.Plug:output_type -> plan.v1.InboxServicePlugResponse
+	189, // 590: plan.v1.InboxService.Unplug:output_type -> plan.v1.InboxServiceUnplugResponse
+	225, // 591: plan.v1.WishService.Make:output_type -> plan.v1.WishServiceMakeResponse
+	227, // 592: plan.v1.WishService.List:output_type -> plan.v1.WishServiceListResponse
+	229, // 593: plan.v1.WishService.Export:output_type -> plan.v1.WishServiceExportResponse
+	231, // 594: plan.v1.WishService.Import:output_type -> plan.v1.WishServiceImportResponse
+	233, // 595: plan.v1.WishService.ImportData:output_type -> plan.v1.WishServiceImportDataResponse
+	235, // 596: plan.v1.WishService.Describe:output_type -> plan.v1.WishServiceDescribeResponse
+	237, // 597: plan.v1.WishService.Rename:output_type -> plan.v1.WishServiceRenameResponse
+	239, // 598: plan.v1.WishService.Icon:output_type -> plan.v1.WishServiceIconResponse
+	241, // 599: plan.v1.WishService.Icons:output_type -> plan.v1.WishServiceIconsResponse
+	244, // 600: plan.v1.WishService.AddProject:output_type -> plan.v1.WishServiceAddProjectResponse
+	246, // 601: plan.v1.WishService.Brief:output_type -> plan.v1.WishServiceBriefResponse
+	248, // 602: plan.v1.WishService.Snapshot:output_type -> plan.v1.WishServiceSnapshotResponse
+	206, // 603: plan.v1.WishService.Allow:output_type -> plan.v1.WishServiceAllowResponse
+	208, // 604: plan.v1.WishService.SetIntegration:output_type -> plan.v1.WishServiceSetIntegrationResponse
+	210, // 605: plan.v1.WishService.PushStrategy:output_type -> plan.v1.WishServicePushStrategyResponse
+	212, // 606: plan.v1.WishService.Grant:output_type -> plan.v1.WishServiceGrantResponse
+	214, // 607: plan.v1.WishService.Pause:output_type -> plan.v1.WishServicePauseResponse
+	216, // 608: plan.v1.WishService.Activate:output_type -> plan.v1.WishServiceActivateResponse
+	218, // 609: plan.v1.WishService.Delete:output_type -> plan.v1.WishServiceDeleteResponse
+	221, // 610: plan.v1.WishService.Move:output_type -> plan.v1.WishServiceMoveResponse
+	223, // 611: plan.v1.WishService.Reorder:output_type -> plan.v1.WishServiceReorderResponse
+	202, // 612: plan.v1.WishService.Render:output_type -> plan.v1.WishServiceRenderResponse
+	204, // 613: plan.v1.WishService.Sync:output_type -> plan.v1.WishServiceSyncResponse
+	197, // 614: plan.v1.WishService.Route:output_type -> plan.v1.WishServiceRouteResponse
+	199, // 615: plan.v1.WishService.Watch:output_type -> plan.v1.WishServiceWatchResponse
+	255, // 616: plan.v1.LeadService.Set:output_type -> plan.v1.LeadServiceSetResponse
+	257, // 617: plan.v1.LeadService.Resume:output_type -> plan.v1.LeadServiceResumeResponse
+	259, // 618: plan.v1.LeadService.Get:output_type -> plan.v1.LeadServiceGetResponse
+	306, // 619: plan.v1.LeadService.Brief:output_type -> plan.v1.LeadServiceBriefResponse
+	308, // 620: plan.v1.LeadService.Notes:output_type -> plan.v1.LeadServiceNotesResponse
+	262, // 621: plan.v1.LeadService.Watch:output_type -> plan.v1.LeadServiceWatchResponse
+	264, // 622: plan.v1.LeadService.Event:output_type -> plan.v1.LeadServiceEventResponse
+	267, // 623: plan.v1.LeadService.Tell:output_type -> plan.v1.LeadServiceTellResponse
+	271, // 624: plan.v1.LeadService.Say:output_type -> plan.v1.LeadServiceSayResponse
+	269, // 625: plan.v1.LeadService.Describe:output_type -> plan.v1.LeadServiceDescribeResponse
+	273, // 626: plan.v1.LeadService.Journal:output_type -> plan.v1.LeadServiceJournalResponse
+	276, // 627: plan.v1.LeadService.Sessions:output_type -> plan.v1.LeadServiceSessionsResponse
+	278, // 628: plan.v1.LeadService.Show:output_type -> plan.v1.LeadServiceShowResponse
+	280, // 629: plan.v1.LeadService.Move:output_type -> plan.v1.LeadServiceMoveResponse
+	290, // 630: plan.v1.LeadService.Accounts:output_type -> plan.v1.LeadServiceAccountsResponse
+	296, // 631: plan.v1.LeadService.AddAccount:output_type -> plan.v1.LeadServiceAddAccountResponse
+	298, // 632: plan.v1.LeadService.RemoveAccount:output_type -> plan.v1.LeadServiceRemoveAccountResponse
+	300, // 633: plan.v1.LeadService.PauseAccount:output_type -> plan.v1.LeadServicePauseAccountResponse
+	302, // 634: plan.v1.LeadService.ResumeAccount:output_type -> plan.v1.LeadServiceResumeAccountResponse
+	292, // 635: plan.v1.LeadService.Order:output_type -> plan.v1.LeadServiceOrderResponse
+	294, // 636: plan.v1.LeadService.Pin:output_type -> plan.v1.LeadServicePinResponse
+	304, // 637: plan.v1.LeadService.Choose:output_type -> plan.v1.LeadServiceChooseResponse
+	396, // 638: plan.v1.LeadService.AccountMode:output_type -> plan.v1.LeadServiceAccountModeResponse
+	398, // 639: plan.v1.LeadService.Unlimited:output_type -> plan.v1.LeadServiceUnlimitedResponse
+	284, // 640: plan.v1.LeadService.GetCircle:output_type -> plan.v1.LeadServiceGetCircleResponse
+	288, // 641: plan.v1.LeadService.SetCircle:output_type -> plan.v1.LeadServiceSetCircleResponse
+	286, // 642: plan.v1.LeadService.Instructions:output_type -> plan.v1.LeadServiceInstructionsResponse
+	311, // 643: plan.v1.BlockService.Put:output_type -> plan.v1.BlockServicePutResponse
+	313, // 644: plan.v1.BlockService.List:output_type -> plan.v1.BlockServiceListResponse
+	315, // 645: plan.v1.BlockService.Delete:output_type -> plan.v1.BlockServiceDeleteResponse
+	319, // 646: plan.v1.MarkService.Put:output_type -> plan.v1.MarkServicePutResponse
+	321, // 647: plan.v1.MarkService.List:output_type -> plan.v1.MarkServiceListResponse
+	323, // 648: plan.v1.TaskService.Spawn:output_type -> plan.v1.TaskServiceSpawnResponse
+	325, // 649: plan.v1.TaskService.List:output_type -> plan.v1.TaskServiceListResponse
+	327, // 650: plan.v1.TaskService.Overlaps:output_type -> plan.v1.TaskServiceOverlapsResponse
+	331, // 651: plan.v1.TaskService.Get:output_type -> plan.v1.TaskServiceGetResponse
+	339, // 652: plan.v1.TaskService.Diff:output_type -> plan.v1.TaskServiceDiffResponse
+	341, // 653: plan.v1.TaskService.Stop:output_type -> plan.v1.TaskServiceStopResponse
+	345, // 654: plan.v1.TaskService.Pause:output_type -> plan.v1.TaskServicePauseResponse
+	347, // 655: plan.v1.TaskService.Resume:output_type -> plan.v1.TaskServiceResumeResponse
+	349, // 656: plan.v1.TaskService.Start:output_type -> plan.v1.TaskServiceStartResponse
+	351, // 657: plan.v1.TaskService.Watch:output_type -> plan.v1.TaskServiceWatchResponse
+	353, // 658: plan.v1.TaskService.Clean:output_type -> plan.v1.TaskServiceCleanResponse
+	355, // 659: plan.v1.TaskService.CleanFinished:output_type -> plan.v1.TaskServiceCleanFinishedResponse
+	358, // 660: plan.v1.TaskService.Depend:output_type -> plan.v1.TaskServiceDependResponse
+	360, // 661: plan.v1.TaskService.Group:output_type -> plan.v1.TaskServiceGroupResponse
+	362, // 662: plan.v1.TaskService.Delete:output_type -> plan.v1.TaskServiceDeleteResponse
+	364, // 663: plan.v1.TaskService.Done:output_type -> plan.v1.TaskServiceDoneResponse
+	366, // 664: plan.v1.TaskService.Cancel:output_type -> plan.v1.TaskServiceCancelResponse
+	368, // 665: plan.v1.TaskService.Continue:output_type -> plan.v1.TaskServiceContinueResponse
+	343, // 666: plan.v1.TaskService.Send:output_type -> plan.v1.TaskServiceSendResponse
+	370, // 667: plan.v1.TaskService.Update:output_type -> plan.v1.TaskServiceUpdateResponse
+	372, // 668: plan.v1.TaskService.Describe:output_type -> plan.v1.TaskServiceDescribeResponse
+	374, // 669: plan.v1.TaskService.Open:output_type -> plan.v1.TaskServiceOpenResponse
+	376, // 670: plan.v1.TaskService.Move:output_type -> plan.v1.TaskServiceMoveResponse
+	378, // 671: plan.v1.TaskService.Rank:output_type -> plan.v1.TaskServiceRankResponse
+	380, // 672: plan.v1.TaskService.Comment:output_type -> plan.v1.TaskServiceCommentResponse
+	382, // 673: plan.v1.TaskService.TurnComments:output_type -> plan.v1.TaskServiceTurnCommentsResponse
+	384, // 674: plan.v1.TaskService.UpdateModels:output_type -> plan.v1.TaskServiceUpdateModelsResponse
+	386, // 675: plan.v1.ServeService.Run:output_type -> plan.v1.ServeServiceRunResponse
+	388, // 676: plan.v1.ServeService.List:output_type -> plan.v1.ServeServiceListResponse
+	390, // 677: plan.v1.ServeService.Stop:output_type -> plan.v1.ServeServiceStopResponse
+	392, // 678: plan.v1.ServeService.Logs:output_type -> plan.v1.ServeServiceLogsResponse
+	394, // 679: plan.v1.PlanService.Sync:output_type -> plan.v1.PlanServiceSyncResponse
+	558, // [558:680] is the sub-list for method output_type
+	436, // [436:558] is the sub-list for method input_type
+	436, // [436:436] is the sub-list for extension type_name
+	436, // [436:436] is the sub-list for extension extendee
+	0,   // [0:436] is the sub-list for field type_name
 }
 
 func init() { file_plan_v1_plan_proto_init() }
@@ -32968,18 +33141,18 @@ func file_plan_v1_plan_proto_init() {
 		(*TaskRef_Code)(nil),
 		(*TaskRef_Id)(nil),
 	}
-	file_plan_v1_plan_proto_msgTypes[313].OneofWrappers = []any{}
-	file_plan_v1_plan_proto_msgTypes[317].OneofWrappers = []any{}
+	file_plan_v1_plan_proto_msgTypes[315].OneofWrappers = []any{}
 	file_plan_v1_plan_proto_msgTypes[319].OneofWrappers = []any{}
-	file_plan_v1_plan_proto_msgTypes[327].OneofWrappers = []any{}
-	file_plan_v1_plan_proto_msgTypes[333].OneofWrappers = []any{}
+	file_plan_v1_plan_proto_msgTypes[321].OneofWrappers = []any{}
+	file_plan_v1_plan_proto_msgTypes[329].OneofWrappers = []any{}
+	file_plan_v1_plan_proto_msgTypes[335].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_plan_v1_plan_proto_rawDesc), len(file_plan_v1_plan_proto_rawDesc)),
 			NumEnums:      48,
-			NumMessages:   352,
+			NumMessages:   354,
 			NumExtensions: 0,
 			NumServices:   11,
 		},

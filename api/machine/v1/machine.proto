@@ -137,7 +137,8 @@ message Disk {
 }
 
 // DiskFreeing is how far a pass that frees the worktrees, scratch and local branches of finished tasks is (Q75): a
-// task done 30 days ago with its work integrated (Q81), one of an azima validated, one of a wish granted. A window bar follows it.
+// task done with its work settled (Q957), one of an azima validated, one of a wish granted, or the finished tasks of
+// every wish cleaned on request (djinn task clean-finished). A window bar follows it.
 message DiskFreeing {
   // The tasks the pass frees, and how many of them it has looked at, freed or kept.
   int32 total = 1;
@@ -230,8 +231,9 @@ message DiskFolder {
   string kind = 4;
   // Name of the project whose worktrees or scratch these are.
   string project = 5;
-  // Of the worktrees or scratch, the folders of tasks done with their work integrated, in bytes: what the freeing pass
-  // frees by itself 30 days after their end (Q81), by the same predicate.
+  // Of the worktrees or scratch, the folders of tasks done with their work settled (merged, nothing to merge, dropped),
+  // in bytes: what the freeing pass frees by itself at once (Q957), by the same predicate; what is left of them holds
+  // changes not committed, or commits saved nowhere else.
   uint64 integrated_bytes = 6;
   // How many task folders the worktrees or scratch hold; how many entries the "~" row of kind home sums.
   int32 count = 7;
@@ -239,8 +241,8 @@ message DiskFolder {
   int32 integrated_count = 8;
   // When the folder was last walked.
   google.protobuf.Timestamp measure_time = 9;
-  // Of the worktrees or scratch, the folders of the other tasks finished (cancelled, failed, stopped, done with their
-  // work dropped or not integrated), in bytes: what the freeing pass frees on top once their azima is validated or
+  // Of the worktrees or scratch, the folders of the other tasks finished (cancelled, failed, stopped, done with its
+  // work not merged yet or its merge failed), in bytes: what the freeing pass frees on top once their azima is validated or
   // their wish granted. A task Djinn no longer knows counts in neither: Djinn never frees its folder.
   uint64 cascade_bytes = 10;
   // How many of them are those tasks'.

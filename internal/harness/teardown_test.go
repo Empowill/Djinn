@@ -187,14 +187,14 @@ func TestTeardownDoors(t *testing.T) {
 	}
 }
 
-// TestTeardownFreed (L154): freeing the disk of an old task's worktree runs the teardown, told it was freed.
+// TestTeardownFreed (L154, Q957): freeing the disk of a task done runs the teardown, told it was freed.
 func TestTeardownFreed(t *testing.T) {
 	teardownTest(t)
 	e := newFreeEnv(t, planv1.WishState_WISH_STATE_ACTIVE)
 	out := t.TempDir()
 	writeFile(t, e.home, filepath.Join("projects", e.project.GetId(), "settings.txtpb"),
 		"teardown: "+strconv.Quote(teardownSays(out))+"\n")
-	old := e.task(t, "W2", planv1.TaskStatus_TASK_STATUS_DONE, 31*24*time.Hour, committed)
+	old := e.task(t, "W2", planv1.TaskStatus_TASK_STATUS_DONE, time.Minute, committed)
 	e.h.freePass(t.Context())
 	if exists(old.GetWorktree()) {
 		t.Fatal("W2 keeps its worktree")

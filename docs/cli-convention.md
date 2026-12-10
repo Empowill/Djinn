@@ -32,7 +32,7 @@ Every public method that answers once says what it changes, in its proto:
   `wish brief`.
 - `option (djinn.v1.writes) = WRITES_CHANGE;` when it adds or changes something, in Djinn or on the machine.
 - `option (djinn.v1.writes) = WRITES_DELETE;` when it deletes something, or may overwrite a file it is given:
-  `task delete`, `task clean` (a worktree), `block delete`, `skill unsummon`, `wish export` and `wish render`
+  `task delete`, `task clean` (a worktree), `task clean-finished` (the worktrees of every wish), `block delete`, `skill unsummon`, `wish export` and `wish render`
   (`--file`).
 
 `TestEveryMethodSaysWhatItChanges` fails on a method that says neither, or both. The streams (`gate hold`, `wish

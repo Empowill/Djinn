@@ -23,19 +23,20 @@ import (
 	"github.com/empowill/djinn/internal/store"
 )
 
-// Djinn frees by itself the worktrees and scratch of finished tasks, by the rules of Q75 (Task.freed):
-//   - a task done 30 days ago whose work is integrated, or that had nothing to merge (Q81, Q84 B): its worktree and
-//     scratch go, its branch stays; a task cancelled, done with its work dropped, failed or stopped is not freed by its
-//     age, only by its azima or wish;
+// Djinn frees by itself the worktrees and scratch of finished tasks, by the rules of Q75 and Q957 (Task.freed):
+//   - a task done whose work is settled: merged, with nothing to merge (an investigation, a mockup, a worker that
+//     committed nothing of its own), or closed by hand, its work dropped: at once (Q957, which ends Q81's 30 days, for
+//     508 such worktrees held ~150 GB); its branch stays. Merged, its worktree went with its merge already
+//     (dropWorktree): the pass takes the rest. A task cancelled lost its worktree when it was cancelled (Cancel);
 //   - a task of an azima validated, its request merged (Azima.merged, its pull request merged) or closed as done by the
 //     developer or the lead: at once, its local branch too;
-//   - a task of a wish granted, which validates all its azimas: the same, at once, in cascade.
-// Never lose work: a worktree holding changes not committed, or commits found neither in the integration branch nor on
-// the remote, stays, and so do its scratch and its branch; a local branch with such commits stays. Each is logged with
-// why, on the task and on its azima. A remote branch is never touched. A task freed resumes by a fork (forkInstead).
-
-// freeAfter is how long after its end a task done and integrated keeps its worktree and scratch (Q75, Q81).
-const freeAfter = 30 * 24 * time.Hour
+//   - a task of a wish granted, which validates all its azimas: the same, at once, in cascade; the worktree of a task
+//     done or cancelled goes even when it holds changes not committed (Q957).
+// Otherwise never lose work: a worktree holding changes not committed, or commits found neither in the integration
+// branch nor on the remote, stays, and so do its scratch and its branch; a local branch with such commits stays. Each
+// is logged with why, on the task and on its azima. A remote branch is never touched. A task freed resumes by a fork
+// (forkInstead). djinn task clean-finished does the same for every finished task of every wish, on request
+// (CleanFinished).
 
 // freeEvery is how often the freeing pass runs without being kicked: the age of a task passes without telling anyone.
 const freeEvery = 10 * time.Minute
@@ -52,6 +53,9 @@ type freeing struct {
 	every time.Duration // 0: no loop (WithFreeEvery)
 	kick  chan struct{} // asks for a pass at once: an azima validated, a wish granted
 	done  chan struct{} // closed when the loop has stopped; nil until Schedule starts it
+
+	// pass is held by a freeing pass, and by djinn task clean-finished applied: one frees at a time.
+	pass sync.Mutex
 
 	mu     sync.Mutex
 	last   *machinev1.DiskFreeing // the last pass that found something to do; guarded by mu
@@ -112,11 +116,23 @@ func (h *Harness) Freeing() *machinev1.DiskFreeing {
 }
 
 // freeJob is a task the pass frees, by rule, with its project (nil outside any) and its nearest azima (nil for none).
+// force removes its worktree though it holds changes not committed (forceFree).
 type freeJob struct {
 	task    *planv1.Task
 	rule    planv1.FreeRule
 	project *planv1.Project
 	azima   *planv1.Task
+	force   bool
+}
+
+// forceFree tells whether the pass removes t's worktree by rule though it holds work: a task done or cancelled of a wish
+// granted (Q957). A failed or stopped one may be continued: never.
+func forceFree(t *planv1.Task, rule planv1.FreeRule) bool {
+	switch t.GetStatus() {
+	case planv1.TaskStatus_TASK_STATUS_DONE, planv1.TaskStatus_TASK_STATUS_CANCELLED:
+		return rule == planv1.FreeRule_FREE_RULE_GRANT
+	}
+	return false
 }
 
 // freed is what the pass did of one task: the bytes it freed, what it removed, and why it kept the rest.
@@ -202,6 +218,8 @@ func (h *Harness) freePass(ctx context.Context) {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
+	h.free.pass.Lock()
+	defer h.free.pass.Unlock()
 	jobs, err := h.freeJobs(ctx)
 	if err != nil {
 		logx.L().Error("read what to free", "loop", "free", "err", err)
@@ -275,7 +293,7 @@ func (h *Harness) freePass(ctx context.Context) {
 // granted part of no azima, its wish's. A task freed by its age is part of no cascade.
 func cascadeKey(j freeJob) (string, bool) {
 	switch {
-	case j.rule == planv1.FreeRule_FREE_RULE_AGE:
+	case !cascade(j.rule):
 		return "", false
 	case j.azima != nil:
 		return j.azima.GetId(), true
@@ -293,8 +311,8 @@ func (h *Harness) setFreeing(p *machinev1.DiskFreeing) {
 }
 
 // freeJobs are the tasks the rules of Q75 free now: those of the wishes granted and the azimas validated first, then
-// those done and integrated 30 days ago; each with something on disk, or a local branch to look at, and not looked at
-// lately by the same rule.
+// those done with their work settled (Q957); each with something on disk, or a local branch to look at, and not looked
+// at lately by the same rule, or a weaker one.
 func (h *Harness) freeJobs(ctx context.Context) ([]freeJob, error) {
 	tasks, err := store.List[*planv1.Task](ctx, h.store, nil)
 	if err != nil {
@@ -337,7 +355,7 @@ func (h *Harness) freeJobs(ctx context.Context) ([]freeJob, error) {
 		if a := byID[t.GetPartOf()]; a != nil && plan.IsAzima(a) {
 			azima = a
 		}
-		rule := freeRuleOf(t, granted[t.GetWishId()], byID, now)
+		rule := freeRuleOf(t, granted[t.GetWishId()], byID)
 		if rule == planv1.FreeRule_FREE_RULE_UNSPECIFIED {
 			continue
 		}
@@ -347,7 +365,7 @@ func (h *Harness) freeJobs(ctx context.Context) ([]freeJob, error) {
 		}
 		look, seen := h.free.looked[t.GetId()]
 		h.free.mu.Unlock()
-		if seen && look.rule >= rule && (!look.kept || now.Sub(look.at) < freeKeptAgain) {
+		if seen && freeRank(look.rule) >= freeRank(rule) && (!look.kept || now.Sub(look.at) < freeKeptAgain) {
 			continue
 		}
 		project := byProject[t.GetProjectId()]
@@ -357,7 +375,7 @@ func (h *Harness) freeJobs(ctx context.Context) ([]freeJob, error) {
 			h.free.mu.Unlock()
 			continue
 		}
-		jobs = append(jobs, freeJob{task: t, rule: rule, project: project, azima: azima})
+		jobs = append(jobs, freeJob{task: t, rule: rule, project: project, azima: azima, force: forceFree(t, rule)})
 	}
 	// The cascades of a grant and of an azima validated go first, by azima, then the old tasks; each by code.
 	slices.SortStableFunc(jobs, func(a, b freeJob) int {
@@ -370,18 +388,36 @@ func (h *Harness) freeJobs(ctx context.Context) ([]freeJob, error) {
 	return jobs, nil
 }
 
-// freeOrder puts the cascades, which the developer waits for, before the old tasks.
+// freeOrder puts the cascades, which the developer waits for, before the tasks done.
 func freeOrder(r planv1.FreeRule) int {
-	if r == planv1.FreeRule_FREE_RULE_AGE {
-		return 1
+	if cascade(r) {
+		return 0
 	}
-	return 0
+	return 1
 }
 
-// freeRuleOf is the rule of Q75 that frees t now, unspecified for none: its wish granted, an azima it is part of
-// validated, or done 30 days ago with its work integrated or nothing to merge (Q81, Q84 B: freeIntegrated). A
-// cascade frees only a task finished whose work is not merging.
-func freeRuleOf(t *planv1.Task, granted bool, byID map[string]*planv1.Task, now time.Time) planv1.FreeRule {
+// cascade tells a rule that frees the tasks of an azima validated or a wish granted: their local branches too.
+func cascade(r planv1.FreeRule) bool {
+	return r == planv1.FreeRule_FREE_RULE_AZIMA || r == planv1.FreeRule_FREE_RULE_GRANT
+}
+
+// freeRank orders the rules by what they free: a task looked at by one is looked at again by a stronger one at once.
+func freeRank(r planv1.FreeRule) int {
+	switch r {
+	case planv1.FreeRule_FREE_RULE_GRANT:
+		return 3
+	case planv1.FreeRule_FREE_RULE_AZIMA:
+		return 2
+	case planv1.FreeRule_FREE_RULE_UNSPECIFIED:
+		return 0
+	}
+	return 1
+}
+
+// freeRuleOf is the rule that frees t now, unspecified for none: its wish granted, an azima it is part of validated
+// (Q75), or done with its work settled (Q957: freeSettled). A cascade frees only a task finished whose work is not
+// merging.
+func freeRuleOf(t *planv1.Task, granted bool, byID map[string]*planv1.Task) planv1.FreeRule {
 	finished := freeFinished(t)
 	if finished && granted {
 		return planv1.FreeRule_FREE_RULE_GRANT
@@ -389,29 +425,23 @@ func freeRuleOf(t *planv1.Task, granted bool, byID map[string]*planv1.Task, now 
 	if finished && validatedAzima(t, byID) != nil {
 		return planv1.FreeRule_FREE_RULE_AZIMA
 	}
-	if freeIntegrated(t) {
-		if end := endedAt(t); !end.IsZero() && !now.Before(end.Add(freeAfter)) {
-			return planv1.FreeRule_FREE_RULE_AGE
-		}
+	if freeSettled(t) {
+		return planv1.FreeRule_FREE_RULE_DONE
 	}
 	return planv1.FreeRule_FREE_RULE_UNSPECIFIED
 }
 
-// freeIntegrated tells a task done whose work is settled: in its integration branch (merged, or committed into it), or
-// with nothing to merge (Q84 B): an investigation, a mockup, or a worker that ended done with no commit of its own.
-// Neither has an integration record; the second one is told apart from a task done with its work dropped (done
-// --drop), which waits for its azima (Q81 A), by its closing: a worker ends done by itself, a drop is closed by hand.
-// A task done by hand with no work to drop is closed the same way, and waits too: nothing tells it from a drop. A task
-// done with problems the lead has not seen is not settled either.
-func freeIntegrated(t *planv1.Task) bool {
-	if t.GetStatus() != planv1.TaskStatus_TASK_STATUS_DONE {
+// freeSettled tells a task done whose work is settled (Q957): in its integration branch (merged, or committed into it),
+// or with no integration record: nothing to merge (an investigation, a mockup, a worker that ended done with no commit
+// of its own), its work dropped (done --drop) or the task closed by hand with no work to merge. Its worktree serves no
+// one any more: a continue forks it. Its work waiting, merging or failed to merge is not settled.
+func freeSettled(t *planv1.Task) bool {
+	if t.GetStatus() != planv1.TaskStatus_TASK_STATUS_DONE || plan.IsAzima(t) {
 		return false
 	}
 	switch t.GetIntegration().GetState() {
-	case planv1.IntegrationState_INTEGRATION_STATE_COMMITTED:
+	case planv1.IntegrationState_INTEGRATION_STATE_COMMITTED, planv1.IntegrationState_INTEGRATION_STATE_UNSPECIFIED:
 		return true
-	case planv1.IntegrationState_INTEGRATION_STATE_UNSPECIFIED:
-		return t.GetClosed() == nil && !plan.DoneWithProblems(t)
 	}
 	return false
 }
@@ -424,6 +454,18 @@ func freeFinished(t *planv1.Task) bool {
 		return false
 	}
 	return plan.Finished(t) || t.GetStatus() == planv1.TaskStatus_TASK_STATUS_FAILED
+}
+
+// stillUnder tells whether t, as stored now, still falls under rule: done with its work settled for the rule of a task
+// done, also cancelled for a clean (cleanable); any finished task for a cascade, judged by freeFinished.
+func stillUnder(t *planv1.Task, rule planv1.FreeRule) bool {
+	switch rule {
+	case planv1.FreeRule_FREE_RULE_DONE:
+		return freeSettled(t)
+	case planv1.FreeRule_FREE_RULE_CLEAN:
+		return cleanable(t)
+	}
+	return true
 }
 
 // validatedAzima is the azima t is part of, or one that azima is part of, that is validated; nil for none.
@@ -457,21 +499,10 @@ func azimaValidated(a *planv1.Task) bool {
 	return false
 }
 
-// endedAt is when t ended: the latest of its worker's end, its cancellation and its closing.
-func endedAt(t *planv1.Task) time.Time {
-	var end time.Time
-	for _, at := range []*timestamppb.Timestamp{t.GetEndTime(), t.GetCancelled().GetCreateTime(), t.GetClosed().GetCreateTime()} {
-		if at != nil && at.AsTime().After(end) {
-			end = at.AsTime()
-		}
-	}
-	return end
-}
-
 // freeBranchRule tells whether rule frees t's local branch too, and whether there may be one to look at: a branch named
 // in a Git project, not deleted by an earlier pass.
 func freeBranchRule(rule planv1.FreeRule, t *planv1.Task, project *planv1.Project) bool {
-	return rule != planv1.FreeRule_FREE_RULE_AGE && t.GetBranch() != "" && project.GetGit() &&
+	return cascade(rule) && t.GetBranch() != "" && project.GetGit() &&
 		!t.GetFreed().GetBranchDeleted() && t.GetReview() == nil
 }
 
@@ -541,7 +572,7 @@ func (h *Harness) freeTask(ctx context.Context, j freeJob) freed {
 			why: keepErr("its task could not be read: ", err)})
 		return got
 	}
-	if h.running(t.GetId()) || !freeFinished(t) {
+	if h.running(t.GetId()) || !freeFinished(t) || !stillUnder(t, j.rule) {
 		got.kept = append(got.kept, kept{part: machinev1.DiskFreeingPart_DISK_FREEING_PART_TASK,
 			why: keepWhy{reason: machinev1.DiskFreeingReason_DISK_FREEING_REASON_RUNNING}})
 		return got
@@ -555,16 +586,21 @@ func (h *Harness) freeTask(ctx context.Context, j freeJob) freed {
 	safe := h.safeTips(ctx, t, !branchCut)
 	treeKept := len(got.kept) > 0
 	var saved []string // The heads of the worktrees removed, none of their commits unsaved.
+	// Forced by a grant, it is forced still as stored now; djinn task clean-finished --force forces any it cleans.
+	force := j.force && (j.rule == planv1.FreeRule_FREE_RULE_CLEAN || forceFree(t, j.rule))
 	for _, wt := range trees {
 		if treeKept {
 			break
 		}
 		why, head := holdsWork(ctx, dir, wt, safe)
-		if !why.none() {
+		if !why.none() && !force {
 			got.kept, treeKept = append(got.kept, kept{part: machinev1.DiskFreeingPart_DISK_FREEING_PART_WORKTREE, why: why}), true
 			break
 		}
-		left, err := h.leaveWorktree(ctx, j.project, t, wt, false, teardownFreed)
+		if !why.none() {
+			head = "" // Forced: its commits are counted again before its branch goes, if it goes.
+		}
+		left, err := h.leaveWorktree(ctx, j.project, t, wt, force, teardownFreed)
 		if err != nil {
 			got.kept, treeKept = append(got.kept, kept{part: machinev1.DiskFreeingPart_DISK_FREEING_PART_WORKTREE,
 				why: keepErr("", err)}), true
@@ -572,7 +608,9 @@ func (h *Harness) freeTask(ctx context.Context, j freeJob) freed {
 		}
 		got.worktree, got.bytes = true, got.bytes+sizes[wt]
 		got.unqueued = got.unqueued || left != ""
-		saved = append(saved, head)
+		if head != "" {
+			saved = append(saved, head)
+		}
 	}
 	if treeKept {
 		return got // Its scratch and its branch stay with it.
@@ -697,11 +735,16 @@ func freeWhy(j freeJob) string {
 		}
 		return "its azima was validated"
 	}
-	settled := "its work integrated"
-	if j.task.GetIntegration().GetState() != planv1.IntegrationState_INTEGRATION_STATE_COMMITTED {
-		settled = "nothing to merge"
+	if j.rule == planv1.FreeRule_FREE_RULE_CLEAN {
+		return "the finished tasks were cleaned"
 	}
-	return fmt.Sprintf("it ended %d days ago, %s", int(freeAfter.Hours()/24), settled)
+	switch {
+	case j.task.GetIntegration().GetState() == planv1.IntegrationState_INTEGRATION_STATE_COMMITTED:
+		return "it ended done, its work integrated"
+	case j.task.GetClosed() != nil:
+		return "it was closed as done, nothing to merge"
+	}
+	return "it ended done, nothing to merge"
 }
 
 // freeText is the event of the task j freed: what went and what stayed, and why.
@@ -827,6 +870,10 @@ func freedWhy(r planv1.FreeRule) string {
 		return "its wish being granted"
 	case planv1.FreeRule_FREE_RULE_AZIMA:
 		return "its azima being validated"
+	case planv1.FreeRule_FREE_RULE_AGE:
+		return "30 days after it ended"
+	case planv1.FreeRule_FREE_RULE_CLEAN:
+		return "with the other finished tasks"
 	}
-	return fmt.Sprintf("%d days after it ended", int(freeAfter.Hours()/24))
+	return "its work settled"
 }
