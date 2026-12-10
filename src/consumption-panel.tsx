@@ -13,12 +13,13 @@ import {
   useState,
 } from "react";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import { ChevronDown, ChevronRight, Eye, RotateCw } from "lucide-react";
+import { ChevronDown, ChevronRight, Eye, RotateCw, Trash2 } from "lucide-react";
 
 import {
   type Project,
   Provider,
   type Task,
+  type TaskServiceCleanFinishedResponse,
   type Wish,
 } from "../gen/ts/plan/v1/plan_pb";
 import {
@@ -822,10 +823,10 @@ function DiskFolderRow({
   );
 }
 
-// freedResidues sums what the tasks the freeing pass frees leave in the projects' worktrees and scratch folders: those
-// done with their work integrated, freed 30 days after their end (Q81), how many folders, how many of them worktrees
-// and scratch, what they take; those it frees on top once their azima is validated or their wish granted; and whether
-// a walk ran out of time, the sizes then a floor.
+// freedResidues sums what finished tasks leave in the projects' worktrees and scratch folders: those done with their work
+// settled, which the freeing pass frees as they end (Q957), so what is left of them holds changes not committed or
+// commits saved nowhere else, how many folders, how many of them worktrees and scratch, what they take; those it frees
+// once their azima is validated or their wish granted; and whether a walk ran out of time, the sizes then a floor.
 export function freedResidues(folders: readonly DiskFolder[]): {
   count: number;
   worktrees: number;
@@ -860,16 +861,138 @@ export function freedResidues(folders: readonly DiskFolder[]): {
   return out;
 }
 
+// The clean of the finished workers (Q957 A): the worktrees and scratch of every wish's tasks done or cancelled, through
+// TaskService.CleanFinished. A dry run first says how many go and how much, a one-line confirm removes them, then it says
+// how many went and the space freed. Never forced: a worktree holding changes not committed or commits saved nowhere
+// else stays, counted; a running, paused, planned, failed or stopped task is never offered (the server's cleanable).
+type CleanStep =
+  | { step: "idle" }
+  | { step: "counting" }
+  | { step: "asked"; found: TaskServiceCleanFinishedResponse }
+  | { step: "cleaning"; found: TaskServiceCleanFinishedResponse }
+  | { step: "done"; done: TaskServiceCleanFinishedResponse }
+  | { step: "failed"; error: string };
+
+export function CleanFinished({
+  onClean,
+}: {
+  // Calls TaskService.CleanFinished: a dry run without yes, the removal with it.
+  onClean: (yes: boolean) => Promise<TaskServiceCleanFinishedResponse>;
+}) {
+  const [state, setState] = useState<CleanStep>({ step: "idle" });
+  const failed = (error: unknown) =>
+    setState({
+      step: "failed",
+      error: error instanceof Error ? error.message : String(error),
+    });
+  const count = () => {
+    setState({ step: "counting" });
+    onClean(false).then((found) => setState({ step: "asked", found }), failed);
+  };
+  const clean = (found: TaskServiceCleanFinishedResponse) => {
+    setState({ step: "cleaning", found });
+    onClean(true).then((done) => setState({ step: "done", done }), failed);
+  };
+  const cancel = () => setState({ step: "idle" });
+  const kept = (resp: TaskServiceCleanFinishedResponse) =>
+    resp.kept.length > 0 && (
+      <span className="muted-text">
+        {" "}
+        {t("consumption.clean_finished_kept", { count: resp.kept.length })}
+      </span>
+    );
+  const start = (
+    <button
+      type="button"
+      className="button secondary small resource-clean-start"
+      onClick={count}
+      disabled={state.step === "counting"}
+    >
+      <Trash2 size={14} aria-hidden="true" />
+      {t("consumption.clean_finished")}
+    </button>
+  );
+  let line: ReactNode = null;
+  switch (state.step) {
+    case "counting":
+      line = t("consumption.clean_finished_counting");
+      break;
+    case "asked":
+      if (state.found.cleaned === 0) {
+        line = (
+          <>
+            {t("consumption.clean_finished_none")}
+            {kept(state.found)}
+          </>
+        );
+        break;
+      }
+      return (
+        <p className="resource-clean" role="group">
+          <span>
+            {t("consumption.clean_finished_ask", {
+              count: state.found.cleaned,
+              size: formatValue("memory", Number(state.found.freedBytes)),
+            })}
+            {kept(state.found)}
+          </span>
+          <button
+            type="button"
+            className="button danger-button small resource-clean-confirm"
+            onClick={() => clean(state.found)}
+          >
+            {t("consumption.clean_finished_confirm")}
+          </button>
+          <button
+            type="button"
+            className="button secondary small resource-clean-cancel"
+            onClick={cancel}
+          >
+            {t("common.cancel")}
+          </button>
+        </p>
+      );
+    case "cleaning":
+      line = t("consumption.clean_finished_cleaning", {
+        count: state.found.cleaned,
+      });
+      break;
+    case "done":
+      line = (
+        <>
+          {t("consumption.clean_finished_done", {
+            count: state.done.cleaned,
+            size: formatValue("memory", Number(state.done.freedBytes)),
+          })}
+          {kept(state.done)}
+        </>
+      );
+      break;
+    case "failed":
+      line = t("consumption.clean_finished_failed", { error: state.error });
+      break;
+  }
+  return (
+    <p className="resource-clean" role="status">
+      {state.step !== "cleaning" && start}
+      {line && <span>{line}</span>}
+    </p>
+  );
+}
+
 // The whole disk bar, Djinn's folders and isolated Go caches, and the machine's caches grouped by cleanup risk (L48).
 export const DiskSection = memo(function DiskSection({
   disk,
   initialView,
   onMeasure,
+  onCleanFinished,
 }: {
   disk?: Disk;
   initialView?: "djinn" | "machine" | "rest";
   // Measures the folders and caches again now (MachineService.MeasureDisk); without it, no button.
   onMeasure?: () => void;
+  // Cleans the finished workers of every wish (TaskService.CleanFinished); without it, no button.
+  onCleanFinished?: (yes: boolean) => Promise<TaskServiceCleanFinishedResponse>;
 }) {
   // Asked is the button's click until the next read says the measure goes.
   const [asked, setAsked] = useState(false);
@@ -1275,6 +1398,7 @@ export const DiskSection = memo(function DiskSection({
           )}
           {activeView === "djinn" ? (
             <div className="resource-disk-djinn">
+              {onCleanFinished && <CleanFinished onClean={onCleanFinished} />}
               {residues.count > 0 && (
                 <p className="resource-disk-residues">
                   {t("consumption.disk_residues", {
@@ -1424,6 +1548,17 @@ export function ConsumptionPanel({
   const measureDisk = useCallback(() => {
     void djinn?.clients.machine.measureDisk({}).catch(() => null);
   }, [djinn]);
+
+  // The clean of the finished workers; once it removed, the disk is measured again to show what came back.
+  const cleanFinished = useCallback(
+    async (yes: boolean) => {
+      if (!djinn) throw new Error(t("consumption.clean_finished_offline"));
+      const res = await djinn.clients.tasks.cleanFinished({ yes });
+      if (yes) measureDisk();
+      return res;
+    },
+    [djinn, measureDisk],
+  );
 
   const open = useCallback(
     (wishId: string, taskId: string) =>
@@ -1666,7 +1801,11 @@ export function ConsumptionPanel({
             )}
 
             {tab === "disk" && (
-              <DiskSection disk={data?.disk} onMeasure={measureDisk} />
+              <DiskSection
+                disk={data?.disk}
+                onMeasure={measureDisk}
+                onCleanFinished={cleanFinished}
+              />
             )}
           </div>
         </>

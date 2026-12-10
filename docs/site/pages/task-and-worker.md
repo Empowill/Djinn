@@ -104,7 +104,8 @@ may still be continued, and what it left looked at.
 **Clean the finished tasks of every wish at once.** The clean-finished command of the tasks, with every wish at once,
 says how many finished tasks, done or cancelled, still hold a worktree or a scratch folder, and how much they take; asked
 to apply, it removes them, their branches kept, and says the space freed. A worktree with changes not committed stays,
-named, unless you force it. A task running, planned, paused, failed or stopped is never touched.
+named, unless you force it. A task running, planned, paused, failed or stopped is never touched. The window does the same from
+the Hourglass, Disk tab: **Clean finished workers**, never forced.
 
 A task of a wish without a project runs outside any project: read only, in an empty folder of its own. That suits
 research.
