@@ -27,7 +27,8 @@ where it pushes only when you ask.
 
 **An azima ends** when it is done or to validate, every part of it committed. A part that never commits does not
 count: a [watcher](#watcher), such as the one that babysits the azima's pull request until the merge, an
-[investigation](#investigation) or a mockup, running or planned, does not hold the push. The azima still shows them.
+[investigation](#investigation) or a mockup, running or planned, does not hold the push, nor does an azima part of it whose parts all never commit. The azima
+still shows them.
 
 **Three tasks and an hour**: three tasks committed since the last push, and more than an hour since it, or since the
 wish was made before its first push. Djinn looks after each task's work is committed, and every minute. Paused and
