@@ -2722,6 +2722,9 @@ func (h *Harness) end(r *run, res Result) {
 	if integrate || t.GetCorrection() != nil || t.GetReview() != nil {
 		h.kickIntegrate()
 	}
+	if t.GetStatus() == planv1.TaskStatus_TASK_STATUS_DONE && !integrate {
+		h.Free() // Its work settled, nothing to merge, its worktree goes at once (Q957).
+	}
 	if decision != nil {
 		h.decideLater(t, decision)
 	}

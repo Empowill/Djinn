@@ -678,10 +678,12 @@ a wish's work lands in that branch; per azima, an azima's work lands in main thr
 ## When a worktree leaves
 
 A task's worktree leaves by one of six doors: its work merged into its wish's branch (or found there already), its task
-cancelled, `djinn task clean`, the disk freed (Q75), its wish deleted, or gone without Djinn (removed by hand, or while
+cancelled, `djinn task clean`, the disk freed (Q75: its task done, its azima validated or its wish granted, or
+`djinn task clean-finished`), its wish deleted, or gone without Djinn (removed by hand, or while
 Djinn was stopped: the next `djinn up` finds it, whether its task ended done, cancelled, failed, stopped or
-interrupted). A worktree that holds changes not committed stays, whatever the door (but a cancellation's, which forces
-it), and leaves later by another.
+interrupted). A worktree that holds changes not committed stays, whatever the door (but a cancellation's, a wish
+granted's for a task done or cancelled, and `djinn task clean-finished --force`, which force it), and leaves later by
+another.
 
 Without any setting, Djinn already cleans up behind a worker:
 

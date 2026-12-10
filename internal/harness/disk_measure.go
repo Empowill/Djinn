@@ -272,8 +272,9 @@ func (d *disk) foldersOut() []*machinev1.DiskFolder {
 
 // toDiskFolders makes the rows of the measured folders, biggest first. A folder whose walk ran out of time keeps its
 // previous whole size when that was bigger, said partial; one that measured nothing is left out. With ctx, the
-// worktrees and scratch are split, read in the store, when split: the folders of tasks the freeing pass frees by their
-// age (freeIntegrated, Q81), those it frees only by the cascade of their azima or wish (freeFinished), and the rest.
+// worktrees and scratch are split, read in the store, when split: the folders of tasks done with their work settled,
+// which the freeing pass frees at once (freeSettled, Q957), those it frees only by the cascade of their azima or wish
+// (freeFinished), and the rest.
 func (h *Harness) toDiskFolders(
 	ctx context.Context, split bool, dirs []diskDir, walks map[string]walked, previous []*machinev1.DiskFolder, at time.Time,
 ) []*machinev1.DiskFolder {
@@ -310,7 +311,7 @@ func (h *Harness) toDiskFolders(
 				f.Count++
 				switch t := tasks[id]; {
 				case t == nil: // Djinn never frees the folder of a task it no longer knows.
-				case freeIntegrated(t):
+				case freeSettled(t):
 					f.IntegratedCount++
 					f.IntegratedBytes += bytes
 				case freeFinished(t):
@@ -942,7 +943,7 @@ func (h *Harness) saveRest(rest []*machinev1.DiskFolder, at time.Time) {
 type diskSource struct {
 	name       string
 	bytes      uint64
-	integrated uint64 // of worktrees or scratch, what tasks done and integrated take: freed 30 days after their end
+	integrated uint64 // of worktrees or scratch, what tasks done with their work settled hold still (freeSettled)
 	partial    bool
 }
 

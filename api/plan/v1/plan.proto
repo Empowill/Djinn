@@ -1635,9 +1635,9 @@ message Task {
   Freed freed = 83;
 }
 
-// Freed says when and why Djinn freed a finished task's worktree and scratch by itself (Q75). It never frees a worktree
-// holding changes not committed, nor a branch with commits found neither in the integration branch nor on the remote,
-// and never touches a remote branch.
+// Freed says when and why Djinn freed a finished task's worktree and scratch (Q75, Q957). It frees a worktree holding
+// changes not committed only for a task done or cancelled of a wish granted, or cleaned with --force; never a branch
+// with commits found neither in the integration branch nor on the remote, and never a remote branch.
 message Freed {
   google.protobuf.Timestamp time = 1;
   FreeRule rule = 2;
@@ -1648,14 +1648,20 @@ message Freed {
 // FreeRule is the rule of Q75 that freed a task's worktree and scratch.
 enum FreeRule {
   FREE_RULE_UNSPECIFIED = 0;
-  // Done 30 days ago with its work integrated (Q81): its branch stays. A task cancelled, dropped, failed or stopped
-  // is never freed by its age.
+  // Done 30 days ago with its work integrated (Q81): its branch stays. Recorded before Q957, which frees such a task
+  // at once (FREE_RULE_DONE).
   FREE_RULE_AGE = 1;
   // Its azima was validated, its request merged or closed as done by the developer or the lead: its local branch goes
   // too.
   FREE_RULE_AZIMA = 2;
-  // Its wish was granted, which validates all its azimas: its local branch goes too.
+  // Its wish was granted, which validates all its azimas: its local branch goes too. The worktree of a task done or
+  // cancelled goes even when it holds changes not committed (Q957).
   FREE_RULE_GRANT = 3;
+  // Done, its work settled (Q957): merged, nothing to merge (an investigation, a mockup, no commit of its own), or
+  // closed by hand, its work dropped. At once: its branch stays.
+  FREE_RULE_DONE = 4;
+  // Cleaned with the other finished tasks of every wish (djinn task clean-finished): its branch stays.
+  FREE_RULE_CLEAN = 5;
 }
 
 // TaskHold is what holds a planned task that waits (Task.hold).
@@ -5798,6 +5804,14 @@ service TaskService {
     option (djinn.v1.visibility) = VISIBILITY_PUBLIC;
     option (djinn.v1.writes) = WRITES_DELETE;
   }
+  // Remove the worktrees and scratch folders of the finished tasks of every wish, done or cancelled: their branches stay.
+  // A worktree holding changes not committed stays, unless --force. A running task's worktree, or a planned, paused,
+  // failed or stopped one's, is never touched. Dry run by default: it says how many and how much; pass --yes to remove
+  // them.
+  rpc CleanFinished(TaskServiceCleanFinishedRequest) returns (TaskServiceCleanFinishedResponse) {
+    option (djinn.v1.visibility) = VISIBILITY_PUBLIC;
+    option (djinn.v1.writes) = WRITES_DELETE;
+  }
   // Set what a task waits for: the tasks of its wish that must be done first (--after), in place of those it had; with
   // --also, several tasks at once, all or none. The tasks of a wish form a graph without cycle: a dependency that
   // would close one is refused, naming it, and nothing changes. A task not started yet waits for its new
@@ -6479,6 +6493,28 @@ message TaskServiceCleanRequest {
 message TaskServiceCleanResponse {
   // The task, without its worktree.
   Task task = 1;
+}
+
+message TaskServiceCleanFinishedRequest {
+  // Remove them; by default false: a dry run that says what would go.
+  bool yes = 1;
+  // Remove a worktree holding changes not committed too: they are lost.
+  bool force = 2;
+}
+
+message TaskServiceCleanFinishedResponse {
+  // What went, or would go, and what stayed, in a few lines.
+  string text = 1;
+  // True when yes was not passed and nothing was removed.
+  bool dry_run = 2;
+  // How many finished tasks hold a worktree or a scratch folder on disk.
+  int32 found = 3;
+  // How many lost their folders (or would, in a dry run).
+  int32 cleaned = 4;
+  // The bytes freed (or that would be, in a dry run): a floor when a folder took too long to measure.
+  uint64 freed_bytes = 5;
+  // The tasks whose worktree stayed, or would stay, and why.
+  repeated KeptWorktree kept = 6;
 }
 
 message TaskServiceDependRequest {
