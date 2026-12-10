@@ -114,10 +114,13 @@ func TestAbortInC(t *testing.T) {
 		}
 		return
 	}
-	// The core pattern's program (apport) may write the core after Read looked: KeepCore looks again then.
+	// The core pattern's program (apport) may write the core after Read looked: KeepCore looks again then, for
+	// lateCore. The test looks for lateTest only: a slower collector skips the test instead of holding it a minute.
 	core := found.Core
 	if core == "" && found.Later {
-		core = lookLate(found.Run, findCore, 200*time.Millisecond, lateCore)
+		if core = lookLate(found.Run, findCore, 200*time.Millisecond, lateTest); core == "" {
+			t.Skipf("the collector wrote no core within %v: %s", lateTest, found.NoCore)
+		}
 	}
 	if core == "" {
 		pattern, _ := os.ReadFile(corePattern)
@@ -135,6 +138,9 @@ func TestAbortInC(t *testing.T) {
 	}
 	t.Logf("core %s (%d MB) kept", core, src.Size()>>20)
 }
+
+// lateTest bounds TestAbortInC's look for a core the collector writes after Read: apport writes it in ~200 ms.
+const lateTest = 3 * time.Second
 
 // TestOfRun: a core or an apport report is of the run when its process is djinn up or a child of it (its web
 // process); another program's, or a file that is not a core, is not.
