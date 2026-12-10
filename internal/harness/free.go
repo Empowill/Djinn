@@ -592,13 +592,13 @@ func (h *Harness) freeTask(ctx context.Context, j freeJob) freed {
 		if treeKept {
 			break
 		}
-		why, head := holdsWork(ctx, dir, wt, safe)
-		if !why.none() && !force {
+		why, head := holdsWork(ctx, dir, wt, safe, force)
+		if !why.none() && !(force && onBranch(ctx, dir, head, t.GetBranch())) {
 			got.kept, treeKept = append(got.kept, kept{part: machinev1.DiskFreeingPart_DISK_FREEING_PART_WORKTREE, why: why}), true
 			break
 		}
 		if !why.none() {
-			head = "" // Forced: its commits are counted again before its branch goes, if it goes.
+			head = "" // Forced, on its branch: its commits are counted again before its branch goes, if it goes.
 		}
 		left, err := h.leaveWorktree(ctx, j.project, t, wt, force, teardownFreed)
 		if err != nil {
@@ -675,14 +675,15 @@ func (h *Harness) safeTips(ctx context.Context, t *planv1.Task, keepBranch bool)
 	return tips
 }
 
-// holdsWork says why the worktree wt holds work, none when it holds none: changes not committed, or a HEAD with
-// commits found neither in the safe tips (safeTips) nor on the remote; and its head, "" for none.
-func holdsWork(ctx context.Context, dir, wt string, safe []string) (keepWhy, string) {
+// holdsWork says why the worktree wt holds work, none when it holds none: changes not committed, unless forced, or a
+// HEAD with commits found neither in the safe tips (safeTips) nor on the remote; and its head, "" for none. Forced, it
+// still counts the commits: a grant or --force gives up changes not committed, never commits.
+func holdsWork(ctx context.Context, dir, wt string, safe []string, force bool) (keepWhy, string) {
 	status, err := gitRaw(ctx, wt, "status", "--porcelain")
 	if err != nil {
 		return keepErr("its status could not be read: ", err), ""
 	}
-	if strings.TrimSpace(status) != "" {
+	if strings.TrimSpace(status) != "" && !force {
 		return keepWhy{reason: machinev1.DiskFreeingReason_DISK_FREEING_REASON_UNCOMMITTED, detail: wt}, ""
 	}
 	head, err := git(ctx, wt, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
@@ -690,6 +691,17 @@ func holdsWork(ctx context.Context, dir, wt string, safe []string) (keepWhy, str
 		return keepWhy{}, "" // A worktree without a commit holds none.
 	}
 	return unsaved(ctx, dir, head, safe), head
+}
+
+// onBranch tells whether head, a worktree's commit, is on the task's branch: its commits stay as long as the branch
+// does, and the branch goes only once they are saved elsewhere (unsaved). A detached head, or one on another branch,
+// is not.
+func onBranch(ctx context.Context, dir, head, branch string) bool {
+	if head == "" || branch == "" {
+		return false
+	}
+	_, err := git(ctx, dir, "merge-base", "--is-ancestor", head, "refs/heads/"+branch)
+	return err == nil
 }
 
 // unsaved says how many commits of tip are found neither in the safe tips nor on any remote of the repository of dir,

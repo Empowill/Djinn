@@ -114,14 +114,18 @@ func (b *bar) move(h *Harness, n djinnv1.LoadNotch, slots int) {
 	h.SetPolicy(machine.Policy{Notch: n})
 }
 
-// spawnWork spawns n work tasks that wait for a message, each in a write scope of its own, oldest first.
+// spawnWork spawns n work tasks that wait for a message, each in a write scope of its own, oldest first: each is
+// started, or told why it waits, before the next is spawned, so their start times follow their codes.
 func (e *env) spawnWork(t *testing.T, wishID string, n int) []*planv1.Task {
 	t.Helper()
 	var out []*planv1.Task
 	for i := range n {
-		out = append(out, e.mustSpawn(t, wishID, fmt.Sprintf("Work %d", i+1), "wait",
-			&planv1.TaskServiceSpawnRequest{WriteScopes: []string{fmt.Sprintf("s%d", i+1)}}))
-		time.Sleep(5 * time.Millisecond) // Their start times order them.
+		task := e.mustSpawn(t, wishID, fmt.Sprintf("Work %d", i+1), "wait",
+			&planv1.TaskServiceSpawnRequest{WriteScopes: []string{fmt.Sprintf("s%d", i+1)}})
+		e.until(t, task.GetId(), waking(e.h, func(got *planv1.Task) bool {
+			return got.GetStartTime() != nil || got.GetMachineWait() || got.GetWaitReason() != ""
+		}))
+		out = append(out, task)
 	}
 	return out
 }

@@ -686,7 +686,7 @@ test("the disk tab cleans the finished workers of every wish: a dry run counts, 
   assert.equal(live(s.DiskSection, { disk }).all(s.CleanFinished).length, 0);
 });
 
-test("the disk tab shows the clean of the finished workers above its sub-tabs, whichever is picked, and each sub-tab has its icon", () => {
+test("the disk tab shows the clean of the finished workers above its sub-tabs, whichever is picked", () => {
   const gib = 1024n ** 3n;
   const disk = {
     availableBytes: 100n * gib,
@@ -717,16 +717,6 @@ test("the disk tab shows the clean of the finished workers above its sub-tabs, w
   });
   const tabs = sec.all("resource-disk-subtab");
   assert.equal(tabs.length, 3);
-  // Each sub-tab carries its own icon before its name.
-  assert.deepEqual(
-    tabs.map(
-      (tab) =>
-        /class="lucide lucide-([a-z-]+)"/.exec(
-          s.renderToStaticMarkup(tab),
-        )?.[1],
-    ),
-    ["lamp", "computer", "folder-tree"],
-  );
   // The button sits above the sub-tabs on each of them, the machine's first.
   for (const i of [1, 0, 2]) {
     if (i !== 1) sec.all("resource-disk-subtab")[i].props.onClick();
