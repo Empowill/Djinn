@@ -295,3 +295,82 @@ func TestPushApart(t *testing.T) {
 		}
 	})
 }
+
+func TestPushBeside(t *testing.T) {
+	testx.Portable(t)
+	t.Parallel()
+
+	// W1864: a push holds only its own push worktree, one per project and wish: another project's push, held in its
+	// push checks, no longer keeps this one waiting; another push in the same worktree does.
+	t.Run("another project's push held in its checks", func(t *testing.T) {
+		t.Parallel()
+		in := integrating(t)
+		bare := in.remote(t)
+		letters := in.azima(t, in.wishID, "Letters")
+		in.finished(t, "W1", map[string]string{"app/src/a.txt": "a\n"}, func(task *planv1.Task) { task.PartOf = letters.GetId() })
+		unlock := in.h.lockPushDir(pushDir(in.home, "other-project", in.wishID))
+		defer unlock()
+		pushed := make(chan struct{})
+		go func() {
+			defer close(pushed)
+			in.passApart(t, 0)
+			in.h.waitPushes()
+		}()
+		select {
+		case <-pushed:
+		case <-time.After(time.Minute):
+			unlock()
+			t.Fatal("the push waited for another project's")
+		}
+		if tip := in.tip(t); in.remoteTip(t, bare) != tip {
+			t.Errorf("origin is at %s; want the branch's tip %s", in.remoteTip(t, bare), tip)
+		}
+	})
+
+	t.Run("a push in the same worktree", func(t *testing.T) {
+		t.Parallel()
+		in := integrating(t)
+		bare := in.remote(t)
+		old := in.remoteTip(t, bare)
+		letters := in.azima(t, in.wishID, "Letters")
+		in.finished(t, "W1", map[string]string{"app/src/a.txt": "a\n"}, func(task *planv1.Task) { task.PartOf = letters.GetId() })
+		unlock := in.h.lockPushDir(pushDir(in.home, in.projectID, in.wishID))
+		pushed := make(chan struct{})
+		go func() {
+			defer close(pushed)
+			in.passApart(t, 0)
+			in.h.waitPushes()
+		}()
+		select {
+		case <-pushed:
+			t.Error("the push ran while its push worktree was held")
+		case <-time.After(300 * time.Millisecond):
+		}
+		if got := in.remoteTip(t, bare); got != old {
+			t.Errorf("origin moved to %s while the push worktree was held", got)
+		}
+		unlock()
+		<-pushed
+		if tip := in.tip(t); in.remoteTip(t, bare) != tip {
+			t.Errorf("origin is at %s; want the branch's tip %s", in.remoteTip(t, bare), tip)
+		}
+	})
+
+	// W1864: an investigation part of an azima never commits: running, it holds no push; the push is due as the
+	// azima's last work part is committed.
+	t.Run("an azima with an investigation running", func(t *testing.T) {
+		t.Parallel()
+		in := integrating(t)
+		bare := in.remote(t)
+		letters := in.azima(t, in.wishID, "Letters")
+		partOf := func(task *planv1.Task) { task.PartOf = letters.GetId() }
+		in.finished(t, "W2", nil, partOf, func(task *planv1.Task) {
+			task.Kind, task.Status, task.Integration = planv1.TaskKind_TASK_KIND_INVESTIGATION, planv1.TaskStatus_TASK_STATUS_RUNNING, nil
+		})
+		in.finished(t, "W1", map[string]string{"app/src/a.txt": "a\n"}, partOf)
+		in.pass(t, 0)
+		if tip := in.tip(t); in.remoteTip(t, bare) != tip {
+			t.Errorf("origin is at %s; want the branch's tip %s, the azima's work pushed", in.remoteTip(t, bare), tip)
+		}
+	})
+}
