@@ -281,14 +281,15 @@ live metrics, as time goes by; **Gates**, what the gates do now and what the com
   task in its wish; the gate it holds, or held, opens the **Gates** tab on that gate.
 - **Disk.** At its top, in grey, when the disk was last measured (a measure holds 5 minutes), and a button to measure
   again now. A bar of the whole disk (Go, Docker, Djinn, other caches, home, system, unmeasured and free space, with
-  the 30 GB and 10 GB disk-guard marks), above three tabs: **Djinn and its workers** (worktrees and scratch per
+  the 30 GB and 10 GB disk-guard marks). Below it, whichever tab is open, **Clean finished workers**: one click counts
+  the worktrees and scratch folders of every wish's tasks done or cancelled and what they take, one line asks to
+  confirm, then it says how many went and how much space came back. Their branches stay; a worktree holding work not
+  committed or not pushed stays, counted, and a running, paused, planned, failed or stopped task is never offered.
+  Then three tabs, each with its icon and its size: **Djinn and its workers** (worktrees and scratch per
   project, with what tasks done still hold, the folders Djinn frees as they end but kept for changes not committed or
   commits saved nowhere else, and what it frees once their azima is validated or their wish granted, those of the other finished
   tasks, both summed above the list,
-  Playwright, tilasms, logs, and any isolated Go build caches; on top, **Clean finished workers**: one click counts
-  the worktrees and scratch folders of every wish's tasks done or cancelled and what they take, one line asks to
-  confirm, then it says how many went and how much space came back. Their branches stay; a worktree holding work not
-  committed or not pushed stays, counted, and a running, paused, planned, failed or stopped task is never offered),
+  Playwright, tilasms, logs, and any isolated Go build caches),
   **Machine** (Go build cache, Go module and download caches, golangci-lint, Docker build cache, images and volumes
   when Docker is present, pnpm, uv, pip, npm, and JetBrains), grouped by risk (**Safe**, **Rebuilds**, **Data loss**)
   with each item's size, reclaimable space, and cleanup command to copy—plus **All “safe” at once** at the bottom—and
