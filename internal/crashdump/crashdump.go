@@ -1,10 +1,11 @@
-package main
-
-// What djinn up leaves to find what ended it when it stops without a clean stop (W1817, tilasm L162). On 09/12 a glibc
-// abort ("corrupted double-linked list") ended a djinn up and its window: no core, no Go crash file, a line in the user
-// journal only. Now each djinn up notes how to find its standard error (RunFile), and on Linux asks for a core of itself
-// (and of what it starts, the window's web process first: armCores). The next start after a stop that was not clean
-// copies the last lines of that standard error into the crash file, with the time, and the core into CoresDir.
+// Package crashdump keeps what ended a djinn up that stopped without a clean stop, when Go's own crash output has
+// nothing to say: a C heap crash (W1817, tilasm L162). On 09/12 a glibc abort ("corrupted double-linked list") ended a
+// djinn up and its window: no core, no Go crash file, a line in the user journal only. Now each djinn up notes how to
+// find its standard error (RunFile, NoteRun), and on Linux asks for a core of itself and of what it starts, the
+// window's web process first (ArmCores). The next start after a stop that was not clean copies the last lines of that
+// standard error into the crash file, with the time (Read), and the core into CoresDir (KeepCore). README.md says it
+// in full, with its limits.
+package crashdump
 
 import (
 	"bufio"
@@ -33,15 +34,8 @@ const (
 	stderrRead = 5000
 )
 
-// coresWanted is set off by the tests but the one that crashes a djinn up on purpose: a core per panic of a test djinn
-// fills the system's folder of cores.
-var coresWanted = true
-
-// afterServe, set by a test, runs once djinn up serves: the test that crashes it aborts there.
-var afterServe func()
-
-// lastRun is what RunFile holds.
-type lastRun struct {
+// Run is what RunFile holds.
+type Run struct {
 	Pid   int       `json:"pid"`
 	Start time.Time `json:"start"`
 	// Unit is the systemd unit djinn up ran in (app-gnome-djinn-734154.scope, started from the desktop menu): the
@@ -54,15 +48,15 @@ type lastRun struct {
 	ConsoleID uint64 `json:"console_id,omitempty"`
 }
 
-// consoleOffset is where this djinn up's output starts in the console log of home, when its standard error is that
-// file (a djinn up started in the background: startDetached); -1 otherwise. It is read before djinn up writes there.
-// id knows the file again after a rename (fileID).
-func consoleOffset(home string) (off int64, id uint64) {
+// ConsoleOffset is where this djinn up's output starts in the console log at console, when its standard error is that
+// file (a djinn up started in the background); -1 otherwise. It is read before djinn up writes there. id knows the
+// file again after a rename (fileID).
+func ConsoleOffset(console string) (off int64, id uint64) {
 	out, err := os.Stderr.Stat()
 	if err != nil {
 		return -1, 0
 	}
-	if in, err := os.Stat(filepath.Join(home, LogFile)); err != nil || !os.SameFile(out, in) {
+	if in, err := os.Stat(console); err != nil || !os.SameFile(out, in) {
 		return -1, 0
 	}
 	// The background start opened it to append, at its end, and handed the same open file over.
@@ -73,89 +67,97 @@ func consoleOffset(home string) (off int64, id uint64) {
 	return off, fileID(os.Stderr)
 }
 
-// noteRun writes the RunFile of this djinn up, started at start, its output at console in the console log, which
+// NoteRun writes the RunFile of this djinn up, started at start, its output at console in the console log, which
 // consoleID knows again.
-func noteRun(home string, start time.Time, console int64, consoleID uint64) {
-	run := lastRun{Pid: os.Getpid(), Start: start, Unit: ownUnit(), Console: console, ConsoleID: consoleID}
+func NoteRun(home string, start time.Time, console int64, consoleID uint64) {
+	run := Run{Pid: os.Getpid(), Start: start, Unit: ownUnit(), Console: console, ConsoleID: consoleID}
 	b, _ := json.Marshal(run)
 	if err := os.WriteFile(filepath.Join(logx.Folder(home), RunFile), b, 0o600); err != nil {
 		logx.L().Warn("note the run: the next start after a crash will not find its standard error", "err", err)
 	}
 }
 
-// readRun reads the RunFile the last djinn up of home left.
-func readRun(home string) (lastRun, bool) {
+// ReadRun reads the RunFile the last djinn up of home left.
+func ReadRun(home string) (Run, bool) {
 	b, err := os.ReadFile(filepath.Join(logx.Folder(home), RunFile))
 	if err != nil {
-		return lastRun{}, false
+		return Run{}, false
 	}
-	var run lastRun
+	var run Run
 	if json.Unmarshal(b, &run) != nil || run.Pid <= 0 {
-		return lastRun{}, false
+		return Run{}, false
 	}
 	return run, true
 }
 
-// crashFound is what the start after a stop that was not clean found of it.
-type crashFound struct {
-	run    lastRun
-	source string   // where the lines come from: the journal, the console log
-	lines  []string // the last lines of its standard error
-	core   string   // the core found, in the system's folder; empty when none
-	noCore string   // why there is none
-	later  bool     // a core may still come: keepCore looks for it again
+// Found is what the start after a stop that was not clean found of it.
+type Found struct {
+	Run    Run
+	Source string   // where the lines come from: the journal, the console log
+	Lines  []string // the last lines of its standard error
+	Core   string   // the core found, in the system's folder; empty when none
+	NoCore string   // why there is none
+	Later  bool     // a core may still come: KeepCore looks for it again
 }
 
-// readCrash, at a start after a stop that was not clean, finds the last lines of the standard error of the djinn up
+// Read, at a start after a stop that was not clean, finds the last lines of the standard error of the djinn up
 // that ended, and its core, and writes them into the crash file of the log folder before logx.Start keeps it. Go's
 // own report of a panic or a fatal error, when it wrote one, comes first in it. It returns what it found, to log once
-// the log is open; ok is false when the last djinn up left no RunFile.
-func readCrash(home string) (found crashFound, ok bool) {
-	run, ok := readRun(home)
+// the log is open; ok is false when the last djinn up left no RunFile. console is the console log: where a djinn up
+// started in the background writes its output.
+func Read(home, console string) (found Found, ok bool) {
+	run, ok := ReadRun(home)
 	if !ok {
-		return crashFound{}, false
+		return Found{}, false
 	}
-	found.run = run
+	found.Run = run
 	crashFile := filepath.Join(logx.Folder(home), logx.CrashFile)
 	if run.Console >= 0 {
-		found.source, found.lines = "logs/"+logx.Console, consoleTail(filepath.Join(home, LogFile), run.Console,
-			run.ConsoleID)
+		found.Source, found.Lines = consoleName(home, console), consoleTail(console, run.Console, run.ConsoleID)
 	}
-	if len(found.lines) == 0 {
-		found.source, found.lines = journalTail(run)
+	if len(found.Lines) == 0 {
+		found.Source, found.Lines = journalTail(run)
 	}
-	found.core, found.noCore, found.later = findCore(run)
-	if found.later {
-		found.noCore += fmt.Sprintf("; looked for again for %s after this start, and added below when found",
+	found.Core, found.NoCore, found.Later = findCore(run)
+	if found.Later {
+		found.NoCore += fmt.Sprintf("; looked for again for %s after this start, and added below when found",
 			lateCore)
 	}
-	found.lines = beforeReport(found.lines, crashFile)
+	found.Lines = beforeReport(found.Lines, crashFile)
 	if err := writeCrash(crashFile, home, found); err != nil {
-		found.noCore += "; the crash file: " + err.Error()
+		found.NoCore += "; the crash file: " + err.Error()
 	}
 	return found, true
 }
 
+// consoleName is console as the crash file names it: under home when it is there.
+func consoleName(home, console string) string {
+	if rel, err := filepath.Rel(home, console); err == nil && !strings.HasPrefix(rel, "..") {
+		return filepath.ToSlash(rel)
+	}
+	return console
+}
+
 // writeCrash adds what found says to the crash file at path: after Go's report when there is one, its time kept,
 // which names it at the start (logx.keepCrash); else in a new one, at the time of its last line.
-func writeCrash(path, home string, found crashFound) error {
+func writeCrash(path, home string, found Found) error {
 	var b strings.Builder
 	last := "nothing"
-	if n := len(found.lines); n > 0 {
-		last = found.lines[n-1]
+	if n := len(found.Lines); n > 0 {
+		last = found.Lines[n-1]
 	}
 	fmt.Fprintf(&b, "djinn up %d, started %s, stopped without a clean stop; its last line on its standard error: %s\n",
-		found.run.Pid, found.run.Start.Format(time.RFC3339), last)
-	if len(found.lines) > 0 {
-		fmt.Fprintf(&b, "\nIts last %d lines of standard error (%s):\n%s\n", len(found.lines), found.source,
-			strings.Join(found.lines, "\n"))
+		found.Run.Pid, found.Run.Start.Format(time.RFC3339), last)
+	if len(found.Lines) > 0 {
+		fmt.Fprintf(&b, "\nIts last %d lines of standard error (%s):\n%s\n", len(found.Lines), found.Source,
+			strings.Join(found.Lines, "\n"))
 	} else {
-		fmt.Fprintf(&b, "\nNone of its standard error found (%s).\n", found.source)
+		fmt.Fprintf(&b, "\nNone of its standard error found (%s).\n", found.Source)
 	}
-	if found.core != "" {
-		fmt.Fprintf(&b, "\nCore: %s, copied to %s\n", found.core, keptCore(home, found.core))
+	if found.Core != "" {
+		fmt.Fprintf(&b, "\nCore: %s, copied to %s\n", found.Core, KeptCore(home, found.Core))
 	} else {
-		fmt.Fprintf(&b, "\nNo core: %s\n", found.noCore)
+		fmt.Fprintf(&b, "\nNo core: %s\n", found.NoCore)
 	}
 	when := time.Now()
 	if t, ok := lineTime(last); ok {
@@ -274,22 +276,22 @@ func sameFile(id uint64, paths ...string) string {
 	return ""
 }
 
-// lateCore is how long keepCore looks for a core the start did not find: the system may write it after the start.
+// lateCore is how long KeepCore looks for a core the start did not find: the system may write it after the start.
 const lateCore = time.Minute
 
-// keepCore, in its own goroutine once the log is open, copies the core found of the last djinn up into CoresDir.
+// KeepCore, in its own goroutine once the log is open, copies the core found of the last djinn up into CoresDir.
 // When the start found none but one may still come, it looks again every 2 s for lateCore (lookLate), then names the
 // core in the crash file the start wrote: logx.Start kept it by then, the latest of logx.Crashes.
-func keepCore(home string, found crashFound) {
+func KeepCore(home string, found Found) {
 	defer logx.Crash("keep the last core")
-	core := found.core
-	if core == "" && found.later {
-		if core = lookLate(found.run, findCore, 2*time.Second, lateCore); core == "" {
-			logx.L().Info("no late core", "pid", found.run.Pid, "waited", lateCore)
+	core := found.Core
+	if core == "" && found.Later {
+		if core = lookLate(found.Run, findCore, 2*time.Second, lateCore); core == "" {
+			logx.L().Info("no late core", "pid", found.Run.Pid, "waited", lateCore)
 			return
 		}
 		if crashes := logx.Crashes(logx.Folder(home)); len(crashes) > 0 {
-			line := fmt.Sprintf("\nCore, found after the start: %s, copied to %s\n", core, keptCore(home, core))
+			line := fmt.Sprintf("\nCore, found after the start: %s, copied to %s\n", core, KeptCore(home, core))
 			if err := appendLine(crashes[len(crashes)-1], line); err != nil {
 				logx.L().Warn("name the late core in the crash file", "err", err)
 			}
@@ -302,11 +304,11 @@ func keepCore(home string, found crashFound) {
 		logx.L().Warn("keep the last core", "core", core, "err", err)
 		return
 	}
-	logx.L().Info("kept the last core", "core", keptCore(home, core))
+	logx.L().Info("kept the last core", "core", KeptCore(home, core))
 }
 
 // lookLate looks for the core of run with find every tick, within within, and returns it, or "" when none came.
-func lookLate(run lastRun, find func(lastRun) (string, string, bool), every, within time.Duration) string {
+func lookLate(run Run, find func(Run) (string, string, bool), every, within time.Duration) string {
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for deadline := time.Now().Add(within); time.Now().Before(deadline); {
@@ -356,7 +358,7 @@ func copyCore(home, src string) error {
 		size = info.Size()
 		time.Sleep(2 * time.Second)
 	}
-	dst := keptCore(home, src)
+	dst := KeptCore(home, src)
 	dir := filepath.Dir(dst)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -377,9 +379,9 @@ func copyCore(home, src string) error {
 	return nil
 }
 
-// keptCore is where copyCore keeps the core at src: under its name, its end only past 100 bytes (apport's names hold
+// KeptCore is where copyCore keeps the core at src: under its name, its end only past 100 bytes (apport's names hold
 // the program's path; eCryptfs takes 143 bytes): the end names the user, the boot, the process and its start.
-func keptCore(home, src string) string {
+func KeptCore(home, src string) string {
 	name := filepath.Base(src)
 	if len(name) > 100 {
 		name = "core." + strings.TrimLeft(name[len(name)-95:], "._")

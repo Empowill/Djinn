@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/empowill/djinn/internal/crashdump"
 	"github.com/empowill/djinn/internal/logx"
 	"github.com/empowill/djinn/internal/server"
 	"github.com/empowill/djinn/internal/testx/cabort"
@@ -66,7 +67,7 @@ func TestUpAbortLeavesItsStderrAndCore(t *testing.T) {
 		b, _ := os.ReadFile(filepath.Join(home, LogFile))
 		t.Fatalf("djinn up ended with %v, want the abort signal (or the fault abort ends on); its output:\n%s", crashing.ProcessState, b)
 	}
-	run, ok := readRun(home)
+	run, ok := crashdump.ReadRun(home)
 	if !ok || run.Pid != crashing.Process.Pid || run.Console <= 0 {
 		t.Fatalf("the run noted: %+v, %v; want pid %d, its output in the console log after the older line", run, ok,
 			crashing.Process.Pid)
@@ -139,39 +140,8 @@ func TestUpAbortLeavesItsStderrAndCore(t *testing.T) {
 		}
 	}
 	src, _ := os.Stat(core)
-	dst, _ := os.Stat(keptCore(home, core))
+	dst, _ := os.Stat(crashdump.KeptCore(home, core))
 	if src == nil || dst == nil || src.Size() != dst.Size() {
 		t.Errorf("the core kept is not a whole copy: %v, %v", src, dst)
-	}
-}
-
-// TestOfRun: a core or an apport report is of the run when its process is djinn up or a child of it (its web
-// process); another program's, or a file that is not a core, is not.
-func TestOfRun(t *testing.T) {
-	t.Parallel()
-	report := func(pid, ppid int) string {
-		return fmt.Sprintf("ProblemType: Crash\nExecutablePath: /usr/lib/WebKitWebProcess\nProcStatus:\n Name:\t"+
-			"WebKitWebProcess\n Pid:\t%d\n PPid:\t%d\nCoreDump: base64\n PPid:\t4242\n", pid, ppid)
-	}
-	for _, c := range []struct {
-		name, file, text string
-		want             bool
-	}{
-		{name: "the web process of the run", file: "_usr_lib_WebKitWebProcess.1000.crash", text: report(77, 4242),
-			want: true},
-		{name: "another program's web process", file: "_usr_lib_WebKitWebProcess.1000.crash", text: report(77, 99)},
-		{name: "past the core: not read", file: "_usr_lib_WebKitWebProcess.1000.crash", text: report(77, 98)},
-		{name: "not a core", file: "core.djinn.1000.4242", text: "process memory"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			path := filepath.Join(t.TempDir(), c.file)
-			if err := os.WriteFile(path, []byte(c.text), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if got := ofRun(path, 4242); got != c.want {
-				t.Errorf("ofRun = %v, want %v", got, c.want)
-			}
-		})
 	}
 }
