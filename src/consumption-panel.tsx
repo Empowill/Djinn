@@ -13,7 +13,16 @@ import {
   useState,
 } from "react";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import { ChevronDown, ChevronRight, Eye, RotateCw, Trash2 } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Computer,
+  Eye,
+  FolderTree,
+  Lamp,
+  RotateCw,
+  Trash2,
+} from "lucide-react";
 
 import {
   type Project,
@@ -1266,42 +1275,44 @@ export const DiskSection = memo(function DiskSection({
 
   return (
     <section className="resource-disk" aria-label={t("consumption.disk_title")}>
-      <h4 className="resource-section-title">
-        {t("consumption.disk_title")}
-        {total > 0 && (
-          <span className="resource-section-detail">
-            {t("consumption.disk_free", {
-              available: formatValue("memory", free),
-              total: formatValue("memory", total),
-            })}
-          </span>
-        )}
-      </h4>
-      {disk && (
-        <div className="resource-disk-measure">
-          <span>
-            {measuring
-              ? t("consumption.disk_measuring")
-              : disk.measureTime
-                ? t("consumption.disk_measured", {
-                    when: when(disk.measureTime),
-                  })
-                : t("consumption.disk_not_measured")}
-          </span>
-          {onMeasure && (
-            <TooltipButton
-              className="icon-button"
-              label={t("consumption.disk_measure_again")}
-              onClick={measure}
-              disabled={measuring}
-            >
-              <RotateCw size={14} aria-hidden="true" />
-            </TooltipButton>
+      <header className="resource-disk-head">
+        <h4 className="resource-section-title">
+          {t("consumption.disk_title")}
+          {total > 0 && (
+            <span className="resource-section-detail">
+              {t("consumption.disk_free", {
+                available: formatValue("memory", free),
+                total: formatValue("memory", total),
+              })}
+            </span>
           )}
-        </div>
-      )}
+        </h4>
+        {disk && (
+          <div className="resource-disk-measure">
+            <span>
+              {measuring
+                ? t("consumption.disk_measuring")
+                : disk.measureTime
+                  ? t("consumption.disk_measured", {
+                      when: when(disk.measureTime),
+                    })
+                  : t("consumption.disk_not_measured")}
+            </span>
+            {onMeasure && (
+              <TooltipButton
+                className="icon-button"
+                label={t("consumption.disk_measure_again")}
+                onClick={measure}
+                disabled={measuring}
+              >
+                <RotateCw size={14} aria-hidden="true" />
+              </TooltipButton>
+            )}
+          </div>
+        )}
+      </header>
       {total > 0 && (
-        <>
+        <div className="resource-disk-overview">
           <div
             className="resource-disk-bar"
             role="img"
@@ -1352,12 +1363,13 @@ export const DiskSection = memo(function DiskSection({
               </span>
             ))}
           </div>
-        </>
+        </div>
       )}
       {empty ? (
         <p className="muted-text">{t("consumption.no_disk")}</p>
       ) : (
         <>
+          {onCleanFinished && <CleanFinished onClean={onCleanFinished} />}
           {tabs && (
             <div className="resource-disk-subtabs" role="tablist">
               <button
@@ -1367,7 +1379,8 @@ export const DiskSection = memo(function DiskSection({
                 aria-selected={activeView === "djinn"}
                 onClick={() => setView("djinn")}
               >
-                {t("consumption.disk_tab_djinn")}{" "}
+                <Lamp size={14} aria-hidden="true" />
+                <span>{t("consumption.disk_tab_djinn")}</span>
                 <b>{formatValue("memory", djinnTotal)}</b>
               </button>
               {machineItems.length > 0 && (
@@ -1378,7 +1391,8 @@ export const DiskSection = memo(function DiskSection({
                   aria-selected={activeView === "machine"}
                   onClick={() => setView("machine")}
                 >
-                  {t("consumption.disk_tab_machine")}{" "}
+                  <Computer size={14} aria-hidden="true" />
+                  <span>{t("consumption.disk_tab_machine")}</span>
                   <b>{formatValue("memory", machineTotal)}</b>
                 </button>
               )}
@@ -1390,7 +1404,8 @@ export const DiskSection = memo(function DiskSection({
                   aria-selected={activeView === "rest"}
                   onClick={() => setView("rest")}
                 >
-                  {t("consumption.disk_tab_rest")}{" "}
+                  <FolderTree size={14} aria-hidden="true" />
+                  <span>{t("consumption.disk_tab_rest")}</span>
                   <b>{formatValue("memory", homeBytes + systemBytes)}</b>
                 </button>
               )}
@@ -1398,7 +1413,6 @@ export const DiskSection = memo(function DiskSection({
           )}
           {activeView === "djinn" ? (
             <div className="resource-disk-djinn">
-              {onCleanFinished && <CleanFinished onClean={onCleanFinished} />}
               {residues.count > 0 && (
                 <p className="resource-disk-residues">
                   {t("consumption.disk_residues", {

@@ -56,7 +56,8 @@ percent you chose holds.
 **The disk.** The **Disk** tab of the Hourglass says at its top, in grey, when it last measured the disk, or that a
 measure is going, with a button to measure again now. It draws a bar of the whole disk (with the 30 GB and 10 GB guard marks),
 split into its sources: Go, Docker, Djinn, other caches, the home, the system, and what is left unmeasured. Below it,
-three tabs: **Djinn and its workers** (each project's worktrees and scratch, with the share Djinn frees by itself by
+whichever tab is open, the **Clean finished workers** button, then three tabs, each with its icon and its size:
+**Djinn and its workers** (each project's worktrees and scratch, with the share Djinn frees by itself by
 the rules of [Task and worker](#task-and-worker): that of the tasks done, freed as they end, what is left of it kept
 for changes not committed, and apart what the other finished tasks take, freed once their azima is
 validated or their wish granted; both summed above the list, how many folders and what they take; a folder Djinn no

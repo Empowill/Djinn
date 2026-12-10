@@ -385,8 +385,8 @@ test("the disk tab: whole-machine bar with guard marks, Machine items grouped by
   assert.match(html, /Free 394 GB/);
 
   // Sub-tabs with their totals (Djinn 17 GB folders + 33 GB isolated Go caches = 50 GB; Machine = 165 GB).
-  assert.match(html, /Djinn and its workers\s*<b>50 GB<\/b>/);
-  assert.match(html, /Machine\s*<b>165 GB<\/b>/);
+  assert.match(html, /Djinn and its workers<\/span><b>50 GB<\/b>/);
+  assert.match(html, /Machine<\/span><b>165 GB<\/b>/);
 
   // Machine tab: three risk groups (Safe, Rebuilds, Data loss) with totals and cleanup commands, plus all-safe row.
   assert.match(
@@ -479,7 +479,7 @@ test("the disk tab names what fills the disk: worktrees split by what Djinn free
   assert.match(html, /System 23 GB/);
   assert.match(html, /Unmeasured 42 GB/);
   assert.match(html, /title="What no pass reads: folders only root reads/);
-  assert.match(html, /Rest of the disk\s*<b>373 GB<\/b>/);
+  assert.match(html, /Rest of the disk<\/span><b>373 GB<\/b>/);
 
   // Djinn's tab: the worktrees named by their project, with what the freeing pass frees by age, and on top by cascade.
   sec.all("resource-disk-subtab")[0].props.onClick();
@@ -684,4 +684,62 @@ test("the disk tab cleans the finished workers of every wish: a dry run counts, 
   const withClean = live(s.DiskSection, { disk, onCleanFinished: onClean });
   assert.equal(withClean.all(s.CleanFinished).length, 1);
   assert.equal(live(s.DiskSection, { disk }).all(s.CleanFinished).length, 0);
+});
+
+test("the disk tab shows the clean of the finished workers above its sub-tabs, whichever is picked, and each sub-tab has its icon", () => {
+  const gib = 1024n ** 3n;
+  const disk = {
+    availableBytes: 100n * gib,
+    totalBytes: 500n * gib,
+    folders: [
+      {
+        path: "/home/dev/.config/djinn/projects/p1/worktrees",
+        kind: "worktrees",
+        project: "dolmen",
+        sizeBytes: 20n * gib,
+      },
+      { path: "/home/dev", kind: "home", sizeBytes: 90n * gib },
+    ],
+    items: [
+      {
+        kind: "go-build",
+        path: "~/.cache/go-build",
+        sizeBytes: 60n * gib,
+        reclaimableBytes: 40n * gib,
+        risk: s.DiskRisk.REBUILD,
+        command: "go clean -cache",
+      },
+    ],
+  };
+  const sec = live(s.DiskSection, {
+    disk,
+    onCleanFinished: async () => ({ cleaned: 0, freedBytes: 0n, kept: [] }),
+  });
+  const tabs = sec.all("resource-disk-subtab");
+  assert.equal(tabs.length, 3);
+  // Each sub-tab carries its own icon before its name.
+  assert.deepEqual(
+    tabs.map(
+      (tab) =>
+        /class="lucide lucide-([a-z-]+)"/.exec(
+          s.renderToStaticMarkup(tab),
+        )?.[1],
+    ),
+    ["lamp", "computer", "folder-tree"],
+  );
+  // The button sits above the sub-tabs on each of them, the machine's first.
+  for (const i of [1, 0, 2]) {
+    if (i !== 1) sec.all("resource-disk-subtab")[i].props.onClick();
+    assert.equal(
+      sec.all("resource-disk-subtab")[i].props["aria-selected"],
+      true,
+    );
+    assert.equal(sec.all(s.CleanFinished).length, 1);
+    const html = sec.html();
+    assert.ok(
+      html.indexOf("resource-clean-start") <
+        html.indexOf("resource-disk-subtabs"),
+      "the button comes before the sub-tabs",
+    );
+  }
 });
