@@ -1,4 +1,4 @@
-package main
+package crashdump
 
 import (
 	"os"
@@ -72,13 +72,13 @@ func TestLookLate(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			var looks atomic.Int32
-			find := func(lastRun) (string, string, bool) {
+			find := func(Run) (string, string, bool) {
 				if n := looks.Add(1); c.after != 0 && n >= c.after {
 					return "/var/crash/core", "", false
 				}
 				return "", "none yet", c.later
 			}
-			if got := lookLate(lastRun{Pid: 1}, find, time.Millisecond, 100*time.Millisecond); got != c.want {
+			if got := lookLate(Run{Pid: 1}, find, time.Millisecond, 100*time.Millisecond); got != c.want {
 				t.Errorf("lookLate = %q, want %q", got, c.want)
 			}
 			if !c.later && looks.Load() != 1 {

@@ -1,4 +1,4 @@
-package main
+package crashdump
 
 import (
 	"bufio"
@@ -31,16 +31,13 @@ const (
 	coreLimit = 2 << 30
 )
 
-// armCores asks the kernel for a core of djinn up when it crashes, and of what it starts, which inherits the limit: the
+// ArmCores asks the kernel for a core of djinn up when it crashes, and of what it starts, which inherits the limit: the
 // window's web process, where the glibc aborts of 27/11, 08/12 and 09/12 happened (tilasm L162). A fatal signal Go
 // catches (an abort in C code, a segmentation fault) then raises it again, which writes the core, rather than exit 2.
 // When the core pattern names a folder relative to the process, it sets the limit to 0 instead, for djinn up and what
 // it starts: a crash would leave a core of process memory in the folder it ran in, a worker's worktree. It returns
 // what it did, for the log.
-func armCores() (string, error) {
-	if !coresWanted {
-		return "", errors.New("off in this test")
-	}
+func ArmCores() (string, error) {
 	// Raised again, the signal says what ended djinn up to whatever waits on it; a core follows only where the limit
 	// below lets one be written.
 	defer debug.SetTraceback("crash")
@@ -98,7 +95,7 @@ func ownUnit() string {
 // journalTail is the last lines the journal kept of the standard error of the djinn up run: under its unit when the
 // unit is its own (the desktop menu's, which its web process shares: on 09/12 the abort was the web process's), else
 // under its process. Each line starts with its time.
-func journalTail(run lastRun) (source string, lines []string) {
+func journalTail(run Run) (source string, lines []string) {
 	match := "_PID=" + strconv.Itoa(run.Pid)
 	if strings.Contains(run.Unit, "djinn") {
 		match = "_SYSTEMD_USER_UNIT=" + run.Unit
@@ -119,7 +116,7 @@ func journalTail(run lastRun) (source string, lines []string) {
 // or the folder an absolute pattern names; the latest of them all that a process of the run wrote (ofRun). With
 // systemd-coredump, it says how to get it. Else it says why none, and later says whether one may still come: the
 // system may write it after this start looks.
-func findCore(run lastRun) (core, why string, later bool) {
+func findCore(run Run) (core, why string, later bool) {
 	b, err := os.ReadFile(corePattern)
 	if err != nil {
 		return "", err.Error(), false
@@ -158,7 +155,7 @@ type candidate struct {
 }
 
 // coresIn lists the files of dir that keep says may be a core of the run, written since it started and readable.
-func coresIn(run lastRun, dir string, keep func(string) bool) []candidate {
+func coresIn(run Run, dir string, keep func(string) bool) []candidate {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
