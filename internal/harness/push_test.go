@@ -251,6 +251,13 @@ func TestPushDue(t *testing.T) {
 		{"an azima with an investigation running", []*planv1.Task{w1}, []*planv1.Task{t1, w1, study("W8", investigation, running, "a")}, 0, "the azima T1 ends"},
 		{"an azima with an investigation planned", []*planv1.Task{w1}, []*planv1.Task{t1, w1, study("W8", investigation, planv1.TaskStatus_TASK_STATUS_PENDING, "a")}, 0, "the azima T1 ends"},
 		{"an azima with a mockup running", []*planv1.Task{w1}, []*planv1.Task{t1, w1, study("W8", mockup, running, "a")}, 0, "the azima T1 ends"},
+		// An azima part whose only parts never commit holds no push: without them it would read open (W1873).
+		{"an azima whose azima part has only an investigation done", []*planv1.Task{w1}, []*planv1.Task{t1, w1, t2, study("W8", investigation, done, "b")}, 0, "the azima T1 ends"},
+		{"an azima whose azima part has only an investigation running", []*planv1.Task{w1}, []*planv1.Task{t1, w1, t2, study("W8", investigation, running, "b")}, 0, "the azima T1 ends"},
+		{"an azima whose nested azimas have only a mockup", []*planv1.Task{w1}, []*planv1.Task{t1, w1, t2, {Id: "c", Code: "T3", Kind: planv1.TaskKind_TASK_KIND_AZIMA, PartOf: "b"}, study("W8", mockup, done, "c")}, 0, "the azima T1 ends"},
+		{"an azima whose azima part has an investigation and a part running", []*planv1.Task{w1}, []*planv1.Task{t1, w1, t2, study("W8", investigation, done, "b"), task("W6", running, none, "b")}, 0, ""},
+		// An azima part with no part yet is work still to plan: it holds the push.
+		{"an azima whose azima part is empty", []*planv1.Task{w1}, []*planv1.Task{t1, w1, t2}, 0, ""},
 		{"an azima with an investigation and a part running", []*planv1.Task{w1}, []*planv1.Task{t1, w1, study("W8", investigation, running, "a"), task("W4", running, none, "a")}, 0, ""},
 		{"three tasks, 59 minutes", []*planv1.Task{w2, w3, task("W5", done, committed, "")}, nil, 59 * time.Minute, ""},
 		{"three tasks, an hour", []*planv1.Task{w2, w3, task("W5", done, committed, "")}, nil, time.Hour, ""},

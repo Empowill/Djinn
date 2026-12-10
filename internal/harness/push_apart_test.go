@@ -319,7 +319,6 @@ func TestPushBeside(t *testing.T) {
 		select {
 		case <-pushed:
 		case <-time.After(time.Minute):
-			unlock()
 			t.Fatal("the push waited for another project's")
 		}
 		if tip := in.tip(t); in.remoteTip(t, bare) != tip {

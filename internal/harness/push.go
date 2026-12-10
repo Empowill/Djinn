@@ -296,12 +296,40 @@ func azimaEnded(id string, tasks []*planv1.Task) bool {
 // withoutNoCommitParts is tasks without the parts that never commit, so never hold an azima's push: its watchers (one,
 // such as the babysit of an azima's pull request, runs until the merge; the azima shows watching while it runs:
 // plan.FillAzimas), and its investigations and mockups (dispatch.ChangesNoCode), whose commits are never merged (W1864:
-// a running investigation kept committed work unpushed for 39 minutes).
+// a running investigation kept committed work unpushed for 39 minutes). An azima whose parts all never commit goes too:
+// left without parts, it would read open and keep the azima it is part of from ending (W1873). One without any part yet
+// stays: its work is still to plan.
 func withoutNoCommitParts(tasks []*planv1.Task) []*planv1.Task {
 	if !slices.ContainsFunc(tasks, neverCommits) {
 		return tasks
 	}
-	return slices.DeleteFunc(slices.Clone(tasks), neverCommits)
+	parts := map[string][]*planv1.Task{}
+	for _, t := range tasks {
+		if p := t.GetPartOf(); p != "" {
+			parts[p] = append(parts[p], t)
+		}
+	}
+	// noCode tells whether t never commits: a part that never does, or an azima with parts that all never do; seen
+	// guards a cycle the store refuses.
+	noCode := map[string]bool{}
+	var never func(t *planv1.Task, seen map[string]bool) bool
+	never = func(t *planv1.Task, seen map[string]bool) bool {
+		if neverCommits(t) {
+			return true
+		}
+		if !plan.IsAzima(t) || seen[t.GetId()] {
+			return false
+		}
+		if v, ok := noCode[t.GetId()]; ok {
+			return v
+		}
+		seen[t.GetId()] = true
+		ps := parts[t.GetId()]
+		v := len(ps) > 0 && !slices.ContainsFunc(ps, func(p *planv1.Task) bool { return !never(p, seen) })
+		noCode[t.GetId()] = v
+		return v
+	}
+	return slices.DeleteFunc(slices.Clone(tasks), func(t *planv1.Task) bool { return never(t, map[string]bool{}) })
 }
 
 // neverCommits tells whether the task's work never reaches its project's branch: a watcher, an investigation or a mockup.
