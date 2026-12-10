@@ -121,7 +121,7 @@ func (e *env) spawnWork(t *testing.T, wishID string, n int) []*planv1.Task {
 	for i := range n {
 		out = append(out, e.mustSpawn(t, wishID, fmt.Sprintf("Work %d", i+1), "wait",
 			&planv1.TaskServiceSpawnRequest{WriteScopes: []string{fmt.Sprintf("s%d", i+1)}}))
-		time.Sleep(2 * time.Millisecond) // Their start times order them.
+		time.Sleep(5 * time.Millisecond) // Their start times order them.
 	}
 	return out
 }
@@ -479,11 +479,13 @@ func TestLoadBarGateHolderPausesLater(t *testing.T) {
 			e.statuses(t, tasks)[planv1.TaskStatus_TASK_STATUS_RUNNING] == 2
 	})
 	holding.Store(false)
+	e.h.wake()
 	settle(t, "the newest paused", func() bool {
 		st := e.statuses(t, tasks)
 		return e.h.Running() == 1 && e.h.Paused() == 1 &&
 			st[planv1.TaskStatus_TASK_STATUS_RUNNING] == 1 &&
-			st[planv1.TaskStatus_TASK_STATUS_PAUSED] == 1
+			st[planv1.TaskStatus_TASK_STATUS_PAUSED] == 1 &&
+			e.get(t, tasks[1].GetId()).GetStatus() == planv1.TaskStatus_TASK_STATUS_PAUSED
 	})
 	if got := e.get(t, tasks[1].GetId()).GetStatus(); got != planv1.TaskStatus_TASK_STATUS_PAUSED {
 		t.Errorf("the newest is %v, want paused", got)
