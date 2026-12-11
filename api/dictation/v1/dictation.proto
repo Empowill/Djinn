@@ -1,0 +1,102 @@
+syntax = "proto3";
+
+// Package dictation.v1 turns the machine's microphone into text for a field of the window, locally: Parakeet TDT on
+// sherpa-onnx, in djinn up's process. The model is downloaded once into Djinn's data folder; dictation needs no
+// network after.
+package dictation.v1;
+
+import "buf/validate/validate.proto";
+import "djinn/v1/options.proto";
+
+// DictationService runs one dictation at a time, for the field that asked: its text comes as partials (the utterance
+// so far, to show grey), then one final per utterance (settled, to show white).
+service DictationService {
+  // Whether dictation can run: its model installed, a microphone program found, a dictation under way.
+  rpc Status(DictationServiceStatusRequest) returns (DictationServiceStatusResponse) {
+    option (djinn.v1.visibility) = VISIBILITY_INTERNAL;
+  }
+  // Download the model and the speech engine (about 700 MB) into the data folder, checking every file's SHA-256;
+  // what is in place already is not downloaded again. The stream tells the progress, and ends once installed.
+  rpc Install(DictationServiceInstallRequest) returns (stream DictationServiceInstallResponse) {
+    option (djinn.v1.visibility) = VISIBILITY_INTERNAL;
+  }
+  // Open the microphone and dictate into a field until Stop, or until the stream is closed. A dictation under way
+  // in another field ends first, its last final sent. The first message says the microphone listens; the stream
+  // ends once the last final is sent. Fails with FAILED_PRECONDITION before the model is installed or when no
+  // microphone sends sound, UNIMPLEMENTED on a system without a speech engine.
+  rpc Start(DictationServiceStartRequest) returns (stream DictationServiceStartResponse) {
+    option (djinn.v1.visibility) = VISIBILITY_INTERNAL;
+  }
+  // Stop the dictation of a field: the microphone closes, the utterance under way gets its final, then the stream
+  // of Start ends. A field that does not dictate is left as it is.
+  rpc Stop(DictationServiceStopRequest) returns (DictationServiceStopResponse) {
+    option (djinn.v1.visibility) = VISIBILITY_INTERNAL;
+  }
+}
+
+message DictationServiceStatusRequest {}
+
+message DictationServiceStatusResponse {
+  // The model and the engine are in the data folder.
+  bool installed = 1;
+  // This system has a speech engine; without one, dictation cannot be installed.
+  bool supported = 2;
+  // The program that records the microphone (pw-record, parec, arecord, ffmpeg); empty when none is installed.
+  string microphone = 3;
+  // The field that dictates; empty when none does.
+  string active_field = 4;
+}
+
+message DictationServiceInstallRequest {}
+
+message DictationServiceInstallResponse {
+  // Bytes downloaded and checked so far, of the total to download.
+  int64 done_bytes = 1;
+  int64 total_bytes = 2;
+}
+
+message DictationServiceStartRequest {
+  // The field that dictates: an identifier the window chooses, that Stop names again.
+  string field = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+}
+
+// DictationEventKind says what a DictationServiceStartResponse carries.
+enum DictationEventKind {
+  DICTATION_EVENT_KIND_UNSPECIFIED = 0;
+  // The microphone listens: the first message.
+  DICTATION_EVENT_KIND_LISTENING = 1;
+  // The text so far of the utterance under way, to show grey: the next partial or the final replaces it.
+  DICTATION_EVENT_KIND_PARTIAL = 2;
+  // The settled text of an utterance, to show white. An empty text drops the utterance's partial: it was noise.
+  DICTATION_EVENT_KIND_FINAL = 3;
+  // Something failed, said in error: a computation, the microphone, the model. The dictation goes on if it can.
+  DICTATION_EVENT_KIND_FAILED = 4;
+}
+
+message DictationServiceStartResponse {
+  DictationEventKind kind = 1;
+  // Counts the utterances of the dictation from 0: a partial and the final of the same utterance share it.
+  int32 utterance = 2;
+  string text = 3;
+  // For a partial, milliseconds since its utterance's speech started; for a final, since it ended.
+  int64 latency_ms = 4;
+  // Milliseconds the speech engine took on this text.
+  int64 compute_ms = 5;
+  // Why it failed (FAILED).
+  string error = 6;
+}
+
+message DictationServiceStopRequest {
+  string field = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+}
+
+message DictationServiceStopResponse {
+  // A dictation of this field was under way, and stops.
+  bool stopped = 1;
+}
