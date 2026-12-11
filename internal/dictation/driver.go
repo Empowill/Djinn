@@ -1,0 +1,285 @@
+// Package dictation turns the machine's microphone into text for a field of the window, locally: Parakeet TDT on
+// sherpa-onnx, loaded in Djinn's process, with no network once its model is installed. One field dictates at a
+// time. Its text comes as partials (the utterance so far, grey) then one final per utterance (white).
+package dictation
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// Driver runs the dictations of the window, one at a time.
+type Driver struct {
+	// Mic opens the microphone; nil is SystemMicrophone.
+	Mic Microphone
+	// Open loads the recognizer; nil loads Parakeet from Paths.
+	Open  func() (Recognizer, error)
+	Paths Paths
+	// FirstSound is how long a microphone may take to send its first sound before it counts as none: 3 s if zero.
+	FirstSound time.Duration
+	// Idle is how long the model stays loaded after the last dictation: 5 minutes if zero.
+	Idle time.Duration
+
+	mu     sync.Mutex
+	active *Dictation
+	rec    Recognizer
+	loaded chan struct{} // closed once rec is loaded or failed; nil before the first load
+	recErr error
+	idle   *time.Timer
+}
+
+// Dictation is the dictation of one field.
+type Dictation struct {
+	Field string
+	// Events carries the dictation's text; it is closed once the dictation is over, its finals out.
+	Events <-chan Event
+
+	mic     io.ReadCloser
+	sess    *session
+	stop    sync.Once
+	stopped atomic.Bool
+}
+
+// Start opens the microphone and dictates into field until Stop, or until ctx ends. A dictation under way in
+// another field is stopped first: its last final still comes. It fails with ErrNoModel before the model is
+// installed, ErrNoMicrophone when no sound comes.
+func (d *Driver) Start(ctx context.Context, field string) (*Dictation, error) {
+	if d.Open == nil {
+		ok, err := d.Paths.Installed()
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, ErrNoModel
+		}
+	}
+	d.mu.Lock()
+	if prev := d.active; prev != nil {
+		d.active = nil
+		prev.end()
+	}
+	d.mu.Unlock()
+
+	mic := d.Mic
+	if mic == nil {
+		mic = SystemMicrophone
+	}
+	sound, err := mic(context.WithoutCancel(ctx))
+	if err != nil {
+		return nil, err
+	}
+	first, err := d.firstSound(sound)
+	if err != nil {
+		_ = sound.Close()
+		return nil, err
+	}
+
+	events := make(chan Event, 256)
+	dict := &Dictation{Field: field, Events: events, mic: sound}
+	dict.sess = newSession(func(ev Event) {
+		select {
+		case events <- ev:
+		case <-ctx.Done():
+		}
+	})
+	d.mu.Lock()
+	if d.idle != nil {
+		d.idle.Stop()
+	}
+	d.active = dict
+	d.mu.Unlock()
+
+	dict.sess.start()
+	go func() {
+		rec, err := d.recognizer()
+		if err != nil {
+			dict.sess.fail(err.Error())
+			dict.end()
+			dict.sess.close()
+			return
+		}
+		dict.sess.setRecognizer(rec)
+	}()
+	go dict.listen(first)
+	go func() {
+		select {
+		case <-ctx.Done():
+			dict.end()
+			dict.sess.close()
+		case <-dict.sess.done:
+		}
+		<-dict.sess.done
+		close(events)
+		d.mu.Lock()
+		if d.active == dict {
+			d.active = nil
+		}
+		d.release()
+		d.mu.Unlock()
+	}()
+	return dict, nil
+}
+
+// Stop ends the dictation of field, if it is the one under way: the microphone closes, the last utterance gets its
+// final, then Events closes.
+func (d *Driver) Stop(field string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.active == nil || d.active.Field != field {
+		return false
+	}
+	d.active.end()
+	d.active = nil
+	return true
+}
+
+// Active is the field that dictates, or "".
+func (d *Driver) Active() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.active == nil {
+		return ""
+	}
+	return d.active.Field
+}
+
+// end closes the microphone: listen sees its end and finishes the session.
+func (dict *Dictation) end() {
+	dict.stop.Do(func() {
+		dict.stopped.Store(true)
+		_ = dict.mic.Close()
+	})
+}
+
+// listen hands the microphone's sound to the session until it ends.
+func (dict *Dictation) listen(first []float32) {
+	dict.sess.push(first)
+	buf := make([]byte, 4*sampleRate/50) // 20 ms
+	var carry []byte
+	for {
+		n, err := dict.mic.Read(buf)
+		if n > 0 {
+			carry = append(carry, buf[:n]...)
+			whole := len(carry) / 4 * 4
+			dict.sess.push(floats(carry[:whole]))
+			carry = append(carry[:0], carry[whole:]...)
+		}
+		if err != nil {
+			// A microphone closed by end fails as it can; one that ends by itself says why.
+			if !errors.Is(err, io.EOF) && !dict.stopped.Load() {
+				dict.sess.fail("microphone: " + err.Error())
+			}
+			dict.end()
+			dict.sess.finish()
+			return
+		}
+	}
+}
+
+// firstSound waits for the microphone's first sound: a capture program without a device waits, or ends.
+func (d *Driver) firstSound(sound io.Reader) ([]float32, error) {
+	limit := d.FirstSound
+	if limit == 0 {
+		limit = 3 * time.Second
+	}
+	type read struct {
+		b   []byte
+		err error
+	}
+	got := make(chan read, 1)
+	go func() {
+		b := make([]byte, 4*sampleRate/50)
+		n, err := io.ReadAtLeast(sound, b, 4)
+		got <- read{b[:n/4*4], err}
+	}()
+	select {
+	case r := <-got:
+		if r.err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrNoMicrophone, r.err)
+		}
+		return floats(r.b), nil
+	case <-time.After(limit):
+		return nil, fmt.Errorf("%w: no sound in %v", ErrNoMicrophone, limit)
+	}
+}
+
+// recognizer loads the model once, and waits for a load under way.
+func (d *Driver) recognizer() (Recognizer, error) {
+	d.mu.Lock()
+	if d.loaded == nil {
+		loaded := make(chan struct{})
+		d.loaded = loaded
+		go func() {
+			var rec Recognizer
+			var err error
+			if d.Open != nil {
+				rec, err = d.Open()
+			} else {
+				rec, err = d.openSherpa()
+			}
+			d.mu.Lock()
+			d.rec, d.recErr = rec, err
+			if err != nil {
+				d.loaded = nil // The next dictation tries again.
+			}
+			d.release() // The dictation may be over already.
+			d.mu.Unlock()
+			close(loaded)
+		}()
+	}
+	loaded := d.loaded
+	d.mu.Unlock()
+	<-loaded
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.rec, d.recErr
+}
+
+func (d *Driver) openSherpa() (Recognizer, error) {
+	r, err := openSherpa(d.Paths.Engine, d.Paths.Model)
+	if err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// release unloads the model after Idle without a dictation: it takes about a gigabyte. Under d.mu.
+func (d *Driver) release() {
+	if d.active != nil || d.rec == nil {
+		return
+	}
+	idle := d.Idle
+	if idle == 0 {
+		idle = 5 * time.Minute
+	}
+	if d.idle != nil {
+		d.idle.Stop()
+	}
+	d.idle = time.AfterFunc(idle, func() {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if d.active != nil || d.rec == nil {
+			return
+		}
+		if c, ok := d.rec.(interface{ Close() }); ok {
+			c.Close()
+		}
+		d.rec, d.loaded = nil, nil
+	})
+}
+
+// floats reads float32 little-endian samples.
+func floats(b []byte) []float32 {
+	out := make([]float32, len(b)/4)
+	for i := range out {
+		out[i] = math.Float32frombits(binary.LittleEndian.Uint32(b[i*4:]))
+	}
+	return out
+}

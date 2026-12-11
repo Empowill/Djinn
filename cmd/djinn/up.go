@@ -31,6 +31,7 @@ import (
 	"github.com/empowill/djinn/internal/backup"
 	"github.com/empowill/djinn/internal/cli"
 	"github.com/empowill/djinn/internal/demo"
+	"github.com/empowill/djinn/internal/dictation"
 	"github.com/empowill/djinn/internal/fsx"
 	"github.com/empowill/djinn/internal/gate"
 	"github.com/empowill/djinn/internal/harness"
@@ -890,6 +891,9 @@ func services(
 	out[servePrefix] = serveHandler
 	terminalPrefix, terminalHandler := terminal.Handler(terminals)
 	out[terminalPrefix] = terminalHandler
+	// Dictation into the window's fields: the model is in the data folder, loaded at the first dictation.
+	dictationPrefix, dictationHandler := dictation.Handler(&dictation.Driver{Paths: dictation.PathsIn(home)})
+	out[dictationPrefix] = dictationHandler
 	return out
 }
 

@@ -1,0 +1,92 @@
+package dictation
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+
+	dictationv1 "github.com/empowill/djinn/gen/go/dictation/v1"
+	"github.com/empowill/djinn/gen/go/dictation/v1/dictationv1connect"
+)
+
+// serve serves d through Connect, as djinn up does.
+func serve(t *testing.T, d *Driver) dictationv1connect.DictationServiceClient {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.Handle(Handler(d))
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return dictationv1connect.NewDictationServiceClient(srv.Client(), srv.URL)
+}
+
+// TestServiceDictates drives a dictation through Connect, as the window does: listening, partials, finals, then the
+// end of the stream once stopped.
+func TestServiceDictates(t *testing.T) {
+	c := serve(t, fakeDriver(recording(speech(30, [2]float64{0.3, 1.5}, [2]float64{2.5, 30}), 1)))
+	ctx := t.Context()
+	stream, err := c.Start(ctx, connect.NewRequest(&dictationv1.DictationServiceStartRequest{Field: "wish-note"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []dictationv1.DictationEventKind
+	stopped := false
+	for stream.Receive() {
+		msg := stream.Msg()
+		kinds = append(kinds, msg.GetKind())
+		if msg.GetKind() == dictationv1.DictationEventKind_DICTATION_EVENT_KIND_FINAL && !stopped {
+			status, err := c.Status(ctx, connect.NewRequest(&dictationv1.DictationServiceStatusRequest{}))
+			if err != nil || status.Msg.GetActiveField() != "wish-note" {
+				t.Errorf("status during dictation: %v %v", status, err)
+			}
+			stop, err := c.Stop(ctx, connect.NewRequest(&dictationv1.DictationServiceStopRequest{Field: "wish-note"}))
+			if err != nil || !stop.Msg.GetStopped() {
+				t.Fatalf("stop: %v %v", stop, err)
+			}
+			stopped = true
+		}
+	}
+	if err := stream.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(kinds) < 4 || kinds[0] != dictationv1.DictationEventKind_DICTATION_EVENT_KIND_LISTENING ||
+		kinds[len(kinds)-1] != dictationv1.DictationEventKind_DICTATION_EVENT_KIND_FINAL {
+		t.Errorf("events %v: want listening, partials and finals, the last a final", kinds)
+	}
+}
+
+func TestServiceErrors(t *testing.T) {
+	d := &Driver{Mic: silentMic, Paths: PathsIn(t.TempDir()), FirstSound: 50 * time.Millisecond}
+	c := serve(t, d)
+	ctx := t.Context()
+	start := func(field string) error {
+		stream, err := c.Start(ctx, connect.NewRequest(&dictationv1.DictationServiceStartRequest{Field: field}))
+		if err != nil {
+			return err
+		}
+		for stream.Receive() {
+			t.Errorf("event %v", stream.Msg())
+		}
+		return stream.Err()
+	}
+	if err := start("f"); connect.CodeOf(err) != connect.CodeFailedPrecondition && connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Errorf("start without a model: %v, want failed precondition", err)
+	}
+	d.Open = func() (Recognizer, error) { return &words{}, nil }
+	if err := start("f"); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Errorf("start without a microphone: %v, want failed precondition", err)
+	}
+	if err := start(""); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("start without a field: %v, want invalid argument", err)
+	}
+	stop, err := c.Stop(ctx, connect.NewRequest(&dictationv1.DictationServiceStopRequest{Field: "f"}))
+	if err != nil || stop.Msg.GetStopped() {
+		t.Errorf("stop of a field that does not dictate: %v %v", stop, err)
+	}
+	status, err := c.Status(ctx, connect.NewRequest(&dictationv1.DictationServiceStatusRequest{}))
+	if err != nil || status.Msg.GetInstalled() || status.Msg.GetActiveField() != "" {
+		t.Errorf("status: %v %v", status, err)
+	}
+}
