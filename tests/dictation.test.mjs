@@ -478,6 +478,46 @@ test("a click on Send sends the words still grey, and their final is not written
   }
 });
 
+test("two clicks while it stops write the grown partial once, never its words twice", async () => {
+  const fake = fakeDictation();
+  const m = await mount(fake);
+  try {
+    assert.equal(await m.press(" "), true);
+    fake.send({ kind: K.FINAL, utterance: 0, text: "Hello." });
+    fake.send({ kind: K.PARTIAL, utterance: 1, text: "send thi" });
+    await settle();
+    // The first click settles the partial and stops; the stream goes on until its final.
+    fake.stop = async (req) => {
+      fake.calls.push(`stop ${req.field}`);
+      return { stopped: true };
+    };
+    await m.click();
+    assert.equal(m.el.value, "Hello. send thi");
+    fake.send({ kind: K.PARTIAL, utterance: 1, text: "send this" });
+    await settle();
+    await m.click();
+    assert.equal(
+      m.el.value,
+      "Hello. send this",
+      "the grown partial replaces the first",
+    );
+    assert.equal(m.seen.typed.read(), "Hello. send this");
+    // A third click, no new partial: the field keeps what it has.
+    await m.click();
+    assert.equal(m.el.value, "Hello. send this");
+    fake.send({ kind: K.FINAL, utterance: 1, text: "Send this." });
+    await settle();
+    assert.equal(
+      m.el.value,
+      "Hello. Send this.",
+      "the final replaces the words settled",
+    );
+    await m.press("Escape");
+  } finally {
+    await m.end();
+  }
+});
+
 test("dictated text keeps the field's maxLength", async () => {
   const fake = fakeDictation();
   const m = await mount(fake, s.TextField, { maxLength: 10 });

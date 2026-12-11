@@ -254,12 +254,20 @@ export class FieldDictation {
   }
 
   // settle writes the partial shown into the field now, as if it were final: a click on Send reads the field at once
-  // and sends the words seen grey with it.
+  // and sends the words seen grey with it. A second click on the same utterance, its partial grown meanwhile, replaces
+  // what the first wrote while the field still holds it, never appends after it: ignoring it would lose the newer
+  // words a click on Send must carry.
   settle() {
     if (this.phase !== "listening" && this.phase !== "stopping") return;
-    const before = this.env.field()?.value ?? "";
+    if (!this.view.partial) return;
+    const value = this.env.field()?.value ?? "";
+    const settled = this.settled;
+    const before =
+      settled && settled.utterance === this.heard && value === settled.after
+        ? settled.before
+        : value;
     const after = joinFinal(before, this.view.partial);
-    if (after === before) return;
+    if (after === value) return;
     this.env.write(after);
     this.settled = {
       utterance: this.heard,
