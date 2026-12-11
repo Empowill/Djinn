@@ -15,7 +15,7 @@ export type BatchMood = "thinking" | "done" | "failed";
 // The eye's moods: waking (closed in the seal before the stream answers for the first time), asleep (the lead is
 // stopped), restarting (Djinn's stream is cut), resting (home, awake), reading (the questions' reading line, or a
 // question that has the focus), watching (a tab has it), listening (Write to the Djinn), thinking (a batch of the
-// driven lead runs), failed (its batch failed).
+// driven lead runs), failed (its batch failed), dictating (it holds a microphone while a field dictates).
 export type Mood =
   | "waking"
   | "asleep"
@@ -25,7 +25,8 @@ export type Mood =
   | "reading"
   | "listening"
   | "thinking"
-  | "failed";
+  | "failed"
+  | "dictating";
 
 export interface EyeSignals {
   presence: Presence;
@@ -47,7 +48,9 @@ export interface EyeSignals {
   speaking?: boolean;
   // The state of the driven lead's batch: thinking while it runs, done as it finishes, failed when it stops on error.
   batch?: BatchMood;
-  // The places shown now: "home" (the seal), "reading" (the questions' reading line), "pill" (Write to the Djinn), "q:<question id>", "tab:<view>".
+  // A field of the window dictates: the eye holds a microphone, by the field.
+  dictating?: boolean;
+  // The places shown now: "home" (the seal), "reading" (the questions' reading line), "pill" (Write to the Djinn), "q:<question id>", "tab:<view>", "dictation" (by the field that dictates).
   perches: ReadonlySet<string>;
   // The place of the element that has the focus, if it has one: its question, Write to the Djinn, its tab.
   focus?: string;
@@ -65,13 +68,17 @@ export interface EyeTarget {
 
 export const questionPerch = (id: string) => `q:${id}`;
 export const tabPerch = (view: string) => `tab:${view}`;
+// The perch by the field that dictates, when the field has no place of its own (dictation.tsx).
+export const DICTATION_PERCH = "dictation";
 
 // eyeTarget is where the eye rests and how: home while the stream wakes, is cut, the lead is stopped, or the wishes read;
 // in the socket of Write to the Djinn while the lead speaks in its bubble or runs a batch; else by the element that has
 // the focus, and only there (W259): its question, Write to the Djinn, its tab. While questions read for more than 150 ms
 // without focus, it reads the questions' reading line ("reading"); with the focus on nothing that has a place, it
 // listens on Write to the Djinn, the Djinn's own place; with that not shown, home. When a batch runs or failed, its
-// color overrides the mood; when a batch just finished, end="done" plays the gold flame burst.
+// color overrides the mood; when a batch just finished, end="done" plays the gold flame burst. While a field dictates,
+// it holds a microphone: at the place of the field, if it has one, else by the field itself ("dictation"); with a
+// discreet presence, home.
 export function eyeTarget(s: EyeSignals): EyeTarget {
   if (s.presence === "none")
     return { perch: "", mood: "resting", shine: false };
@@ -89,6 +96,15 @@ export function eyeTarget(s: EyeSignals): EyeTarget {
     s.batch === "thinking" || s.batch === "failed" ? s.batch : undefined;
   const end = s.batch === "done" ? { end: "done" as const } : undefined;
   if (s.presence === "alive") {
+    if (s.dictating) {
+      const at =
+        s.focus && s.perches.has(s.focus)
+          ? s.focus
+          : s.perches.has(DICTATION_PERCH)
+            ? DICTATION_PERCH
+            : "";
+      if (at) return { perch: at, mood: "dictating", shine };
+    }
     if (s.speaking && s.perches.has("pill"))
       return { perch: "pill", mood: batchMood ?? "listening", shine, ...end };
     if (s.focus && s.perches.has(s.focus) && s.focus !== "pill")
@@ -106,7 +122,9 @@ export function eyeTarget(s: EyeSignals): EyeTarget {
   }
   return {
     perch: home,
-    mood: batchMood ?? (s.perches.has("reading") ? "reading" : "resting"),
+    mood: s.dictating
+      ? "dictating"
+      : (batchMood ?? (s.perches.has("reading") ? "reading" : "resting")),
     shine,
     ...end,
   };
@@ -123,7 +141,7 @@ const moodAt = (perch: string): Mood =>
 
 // eyeLook is where the iris turns while a region reads: down at the menu from the seal while wishes read, right towards
 // What runs from a question or the seal while tasks still read. Undefined when everything it glances at is read, or when
-// a batch drives the iris itself (thinking wanders, failed drops).
+// a batch drives the iris itself (thinking wanders, failed drops), or the microphone holds it (dictating).
 export function eyeLook(s: EyeSignals, target: EyeTarget): Point | undefined {
   if (
     !s.live ||
@@ -131,7 +149,8 @@ export function eyeLook(s: EyeSignals, target: EyeTarget): Point | undefined {
     !target.perch ||
     target.perch === "reading" ||
     target.mood === "thinking" ||
-    target.mood === "failed"
+    target.mood === "failed" ||
+    target.mood === "dictating"
   )
     return undefined;
   if (s.wishesReading && target.perch === "home") return { x: 1, y: 1.5 };

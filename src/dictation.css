@@ -1,0 +1,59 @@
+/* Dictation in a field (dictation.tsx): a ghost laid over the field, taking no pointer, above the dialogs. Its copy of
+   the field's text is invisible, so the words heard fall grey right after it; its note sits under the field. */
+.dictation-ghost {
+  position: fixed;
+  z-index: 1001;
+  pointer-events: none;
+}
+.dictation-mirror {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-style: solid;
+  border-color: transparent;
+  background: transparent;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.dictation-mirror.is-line {
+  display: flex;
+  align-items: center;
+  white-space: pre;
+}
+.dictation-said {
+  color: transparent;
+}
+.dictation-partial,
+.dictation-listening {
+  color: var(--muted);
+}
+.dictation-listening {
+  font-style: italic;
+}
+/* The field's placeholder hides under the words heard. */
+[data-dictating]::placeholder {
+  color: transparent;
+}
+/* By the field's left, by its first line: the eye holds its microphone there when the field has no place of its own. */
+.dictation-ghost > .djinn-eye-perch {
+  left: -0.875rem;
+  top: 0.875rem;
+}
+.dictation-note {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 0.25rem);
+  width: max-content;
+  max-width: max(100%, 18rem);
+  padding: 0.3125rem 0.625rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 0.5rem;
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: var(--font-size-body);
+  line-height: 1.35;
+  box-shadow: 0 0.375rem 1rem rgba(15, 23, 42, 0.14);
+}
+.dictation-ghost[data-phase="failed"] .dictation-note {
+  border-color: var(--st-failed);
+}

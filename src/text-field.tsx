@@ -8,9 +8,11 @@
 // The text it renders with is written into the field when it differs from it: cleared once sent, another wish's.
 // A textarea fits its height to its text, up to its CSS max-height, at the next frame after keys, once for all of
 // them. A field with max shows its count from 80 % of it, warming at 95 %, the count kept out of the reader's place
-// (scroll-anchor.ts).
+// (scroll-anchor.ts). Both dictate (dictation.tsx): Space in an empty field opens the microphone, and the settled
+// words reach the owner as typed text.
 import {
   type InputHTMLAttributes,
+  type KeyboardEvent,
   type Ref,
   type RefObject,
   type TextareaHTMLAttributes,
@@ -23,6 +25,7 @@ import {
 } from "react";
 
 import { NOTE_MAX } from "./data/format";
+import { useDictation } from "./dictation";
 import { onTextSize } from "./text-size";
 
 // grow fits a textarea to its text, up to its CSS max-height, then lets it scroll inside: one forced layout, the
@@ -199,7 +202,8 @@ type Own<E> = {
 };
 
 // useField writes the owner's text into the field when it differs, and keeps the count shown: the count renders this
-// field alone, and only while it shows.
+// field alone, and only while it shows. It gives the field its dictation: keyDown hands dictation each key before the
+// owner's handler, and ghost renders beside the field.
 function useField<E extends HTMLTextAreaElement | HTMLInputElement>(
   field: RefObject<E | null>,
   text: string,
@@ -233,7 +237,34 @@ function useField<E extends HTMLTextAreaElement | HTMLInputElement>(
     setCount(countOf(value.length, max));
     onText(value);
   };
-  return { count: countState, change };
+  const dictation = useDictation(field, (value) => {
+    const el = field.current;
+    if (!el) return;
+    el.value = value;
+    change(value);
+    written?.();
+  });
+  const keyDown = (
+    event: KeyboardEvent<E>,
+    own?: (event: KeyboardEvent<E>) => void,
+  ) => {
+    if (
+      dictation.key({
+        key: event.key,
+        ctrlKey: event.ctrlKey,
+        altKey: event.altKey,
+        metaKey: event.metaKey,
+        shiftKey: event.shiftKey,
+        isComposing: event.nativeEvent?.isComposing,
+      })
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    own?.(event);
+  };
+  return { count: countState, change, keyDown, ghost: dictation.ghost };
 }
 
 export type TextFieldProps = Own<HTMLTextAreaElement> &
@@ -258,11 +289,12 @@ export function TextField({
   fitKey,
   fit = true,
   maxLength,
+  onKeyDown,
   ...rest
 }: TextFieldProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   const { soon: growSoon, fit: fitNow } = useGrowSoon(field);
-  const { count, change } = useField(
+  const { count, change, keyDown, ghost } = useField(
     field,
     text,
     onText,
@@ -278,12 +310,14 @@ export function TextField({
         ref={field}
         maxLength={maxLength}
         defaultValue={text}
+        onKeyDown={(event) => keyDown(event, onKeyDown)}
         onChange={(event) => {
           change(event.target.value);
           if (grows) growSoon();
         }}
       />
       {count >= 0 && <NoteCounter length={count} max={maxLength} />}
+      {ghost}
     </>
   );
 }
@@ -295,17 +329,33 @@ export type TextLineProps = Own<HTMLInputElement> &
   >;
 
 // TextLine is the free-text line: see the top of the file.
-export function TextLine({ text, onText, fieldRef, ...rest }: TextLineProps) {
+export function TextLine({
+  text,
+  onText,
+  fieldRef,
+  onKeyDown,
+  ...rest
+}: TextLineProps) {
   const field = useRef<HTMLInputElement>(null);
-  const { change } = useField(field, text, onText, fieldRef, undefined);
+  const { change, keyDown, ghost } = useField(
+    field,
+    text,
+    onText,
+    fieldRef,
+    undefined,
+  );
   return (
-    <input
-      {...rest}
-      ref={field}
-      type="text"
-      defaultValue={text}
-      onChange={(event) => change(event.target.value)}
-    />
+    <>
+      <input
+        {...rest}
+        ref={field}
+        type="text"
+        defaultValue={text}
+        onKeyDown={(event) => keyDown(event, onKeyDown)}
+        onChange={(event) => change(event.target.value)}
+      />
+      {ghost}
+    </>
   );
 }
 

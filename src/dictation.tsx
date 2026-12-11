@@ -1,0 +1,487 @@
+// Dictation in the window's free-text fields (T168): Space in an empty field opens the microphone of djinn up
+// (DictationService, internal/dictation); the words come grey as they are heard, in a copy of the field laid over it,
+// and are written into the field, white, once settled. Space again, Escape or a click stops it, the utterance under
+// way kept; any other key cancels it and goes on to the field. One field dictates at a time. The Djinn's eye holds a
+// microphone by the field (djinn-eye.tsx) while it listens.
+//
+// Every TextField and TextLine dictates (text-field.tsx): their owners hear the settled text as typed text. A model
+// not installed yet is offered for download first (Space downloads it, about 700 MB, once); a system without a speech
+// engine never takes Space.
+import {
+  type CSSProperties,
+  type RefObject,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
+
+import { DictationEventKind } from "../gen/ts/dictation/v1/dictation_pb";
+import { type Clients, message } from "./data/client";
+import {
+  type DictationPhase,
+  type KeyPress,
+  dictationKey,
+  joinFinal,
+  partialAfter,
+  percentOf,
+} from "./data/dictation";
+import { useDjinn } from "./data/djinn";
+import { DICTATION_PERCH } from "./data/eye";
+import { EyePerch, eyeDictating } from "./djinn-eye";
+import { t } from "./i18n";
+import "./dictation.css";
+
+type Client = Clients["dictation"];
+type Field = HTMLTextAreaElement | HTMLInputElement;
+
+// What a field shows of its dictation: its phase, the partial heard (grey), a note under the field (the model to
+// download, its progress, a failure), the download's percent.
+export interface DictationView {
+  phase: DictationPhase;
+  partial: string;
+  note: string;
+}
+
+const IDLE: DictationView = { phase: "idle", partial: "", note: "" };
+
+// How long a failure stays said under the field, and how long a stopped dictation may take to send its last final.
+const FAILED_MS = 4_000;
+const STOP_MS = 3_000;
+
+// A system without a speech engine, learned once: Space types a space again.
+let unsupported = false;
+// The download of the model, shared by the fields that wait for it, and the fields that show its progress.
+let installing: Promise<void> | undefined;
+const progressListeners = new Set<(percent: number) => void>();
+// The field that dictates: a Space in another one ends it.
+const dictating: { field?: FieldDictation } = {};
+
+// resetDictation forgets what the page learned of dictation, for the tests.
+export function resetDictation() {
+  unsupported = false;
+  installing = undefined;
+  progressListeners.clear();
+  dictating.field?.cancel();
+  dictating.field = undefined;
+}
+
+export interface DictationEnv {
+  client: () => Client | undefined;
+  field: () => Field | null;
+  // Writes the field's whole text, as if typed: its owner hears it.
+  write: (text: string) => void;
+  show: (view: DictationView) => void;
+}
+
+// FieldDictation is one field's dictation, out of React: the hook keeps one per field.
+export class FieldDictation {
+  view: DictationView = IDLE;
+  // Bumped by each start and each end: a stream or a status that answers late, for an older dictation, is dropped.
+  private gen = 0;
+  // Whether finals are written: false once cancelled by another key.
+  private keep = true;
+  private abort?: AbortController;
+  private timer?: ReturnType<typeof setTimeout>;
+  private noteTimer?: ReturnType<typeof setTimeout>;
+  private stopProgress?: () => void;
+
+  constructor(
+    readonly id: string,
+    private readonly env: DictationEnv,
+  ) {}
+
+  get phase() {
+    return this.view.phase;
+  }
+
+  private set(next: Partial<DictationView>) {
+    this.view = { ...this.view, ...next };
+    this.env.show(this.view);
+  }
+
+  // key handles a key of the field: true when dictation took it (the field must not type it).
+  key(e: KeyPress): boolean {
+    const client = this.env.client();
+    const value = this.env.field()?.value ?? "";
+    switch (dictationKey(e, value, this.phase, !!client && !unsupported)) {
+      case "start":
+        void this.start();
+        return true;
+      case "install":
+        this.install();
+        return true;
+      case "stop":
+        this.stop();
+        return true;
+      case "cancel":
+        this.cancel();
+        return false;
+      default:
+        return false;
+    }
+  }
+
+  // start reads whether dictation can run, then listens; a model not installed is offered first.
+  async start() {
+    const client = this.env.client();
+    if (!client) return;
+    if (dictating.field && dictating.field !== this) dictating.field.stop();
+    dictating.field = this;
+    const gen = this.begin();
+    this.set({ phase: "checking", partial: "", note: "" });
+    let status;
+    try {
+      status = await client.status({});
+    } catch (error) {
+      if (gen === this.gen) this.fail(message(error));
+      return;
+    }
+    if (gen !== this.gen) return;
+    if (!status.supported) {
+      unsupported = true;
+      this.fail(t("dictation.unsupported"));
+      return;
+    }
+    if (!status.installed) {
+      this.set({ phase: "absent", note: t("dictation.absent") });
+      return;
+    }
+    if (!status.microphone) {
+      this.fail(t("dictation.no_microphone"));
+      return;
+    }
+    await this.listen(client, gen);
+  }
+
+  // install downloads the model, once for the whole page, then listens if the field still waits for it.
+  install() {
+    const client = this.env.client();
+    if (!client) return;
+    const gen = this.gen;
+    this.set({
+      phase: "installing",
+      note: t("dictation.installing", { percent: 0 }),
+    });
+    const progress = (percent: number) => {
+      if (gen === this.gen && this.phase === "installing")
+        this.set({ note: t("dictation.installing", { percent }) });
+    };
+    progressListeners.add(progress);
+    this.stopProgress = () => progressListeners.delete(progress);
+    installing ??= (async () => {
+      for await (const p of client.install({}))
+        for (const listener of progressListeners)
+          listener(percentOf(p.doneBytes, p.totalBytes));
+    })().finally(() => {
+      installing = undefined;
+    });
+    installing.then(
+      () => {
+        this.stopProgress?.();
+        if (gen === this.gen && this.phase === "installing") void this.start();
+      },
+      (error: unknown) => {
+        this.stopProgress?.();
+        if (gen === this.gen && this.phase === "installing")
+          this.fail(message(error));
+      },
+    );
+  }
+
+  private async listen(client: Client, gen: number) {
+    const abort = new AbortController();
+    this.abort = abort;
+    this.keep = true;
+    this.set({ phase: "listening", partial: "", note: "" });
+    eyeDictating(true);
+    try {
+      for await (const event of client.start(
+        { field: this.id },
+        { signal: abort.signal },
+      )) {
+        if (gen !== this.gen) return;
+        switch (event.kind) {
+          case DictationEventKind.PARTIAL:
+            this.set({ partial: event.text });
+            break;
+          case DictationEventKind.FINAL:
+            if (this.keep)
+              this.env.write(
+                joinFinal(this.env.field()?.value ?? "", event.text),
+              );
+            this.set({ partial: "" });
+            break;
+          case DictationEventKind.FAILED:
+            this.say(event.error);
+            break;
+        }
+      }
+      if (gen === this.gen) this.end();
+    } catch (error) {
+      if (gen !== this.gen) return;
+      if (abort.signal.aborted) this.end();
+      else this.fail(message(error));
+    }
+  }
+
+  // stop closes the microphone: the utterance under way gets its final, written, then the dictation ends. Before it
+  // listens, it simply ends.
+  stop() {
+    if (this.phase === "stopping") return;
+    if (this.phase !== "listening") {
+      this.cancel();
+      return;
+    }
+    this.set({ phase: "stopping" });
+    void this.env
+      .client()
+      ?.stop({ field: this.id })
+      .catch(() => {});
+    clearTimeout(this.timer);
+    const gen = this.gen;
+    // A stream that never ends is cut: its last final is lost, the field freed.
+    this.timer = setTimeout(() => {
+      if (gen !== this.gen) return;
+      this.abort?.abort();
+      this.end();
+    }, STOP_MS);
+  }
+
+  // cancel ends the dictation now: what it still hears is not written.
+  cancel() {
+    if (this.phase === "idle") return;
+    const listening = this.phase === "listening" || this.phase === "stopping";
+    this.keep = false;
+    this.abort?.abort();
+    if (listening)
+      void this.env
+        .client()
+        ?.stop({ field: this.id })
+        .catch(() => {});
+    this.end();
+  }
+
+  private begin() {
+    clearTimeout(this.timer);
+    clearTimeout(this.noteTimer);
+    this.stopProgress?.();
+    return ++this.gen;
+  }
+
+  private end() {
+    this.begin();
+    this.abort = undefined;
+    if (dictating.field === this) {
+      dictating.field = undefined;
+      eyeDictating(false);
+    }
+    this.set(IDLE);
+  }
+
+  private fail(note: string) {
+    const gen = this.begin();
+    if (dictating.field === this) {
+      dictating.field = undefined;
+      eyeDictating(false);
+    }
+    this.set({ phase: "failed", partial: "", note });
+    this.timer = setTimeout(() => {
+      if (gen === this.gen) this.set(IDLE);
+    }, FAILED_MS);
+  }
+
+  // say shows a failure the dictation goes on after, for a moment.
+  private say(note: string) {
+    clearTimeout(this.noteTimer);
+    this.set({ note });
+    this.noteTimer = setTimeout(() => this.set({ note: "" }), FAILED_MS);
+  }
+}
+
+// useDictation gives a field its dictation: key, to call first on each key (true: the key is taken), and ghost, to
+// render beside the field (the grey words and the notes, over the page).
+export function useDictation(
+  field: RefObject<Field | null>,
+  write: (text: string) => void,
+) {
+  const djinn = useDjinn();
+  const id = useId();
+  const [view, setView] = useState(IDLE);
+  const env = useRef<DictationEnv>({
+    client: () => djinn?.clients.dictation,
+    field: () => field.current,
+    write,
+    show: setView,
+  });
+  env.current.client = () => djinn?.clients.dictation;
+  env.current.write = write;
+  const [dictation] = useState(
+    () =>
+      new FieldDictation(`field${id}`, {
+        client: () => env.current.client(),
+        field: () => env.current.field(),
+        write: (text) => env.current.write(text),
+        show: (next) => env.current.show(next),
+      }),
+  );
+  useEffect(() => () => dictation.cancel(), [dictation]);
+
+  const on = view.phase !== "idle";
+  // A click anywhere, or the field losing the focus, stops it.
+  useEffect(() => {
+    if (!on || view.phase === "failed") return;
+    const el = field.current;
+    const stop = () => dictation.stop();
+    window.addEventListener("pointerdown", stop, true);
+    el?.addEventListener("blur", stop);
+    return () => {
+      window.removeEventListener("pointerdown", stop, true);
+      el?.removeEventListener("blur", stop);
+    };
+  }, [on, view.phase, dictation, field]);
+  // Its placeholder hides under the words heard.
+  const listening = view.phase === "listening" || view.phase === "stopping";
+  useLayoutEffect(() => {
+    const el = field.current;
+    if (!el || !listening) return;
+    el.setAttribute("data-dictating", "");
+    return () => el.removeAttribute("data-dictating");
+  }, [listening, field]);
+
+  return {
+    key: (e: KeyPress) => dictation.key(e),
+    ghost: on ? <DictationGhost field={field} view={view} /> : null,
+  };
+}
+
+// The field's text metrics, copied onto the ghost so its words fall where the field's would.
+const COPIED = [
+  "fontFamily",
+  "fontSize",
+  "fontWeight",
+  "fontStyle",
+  "lineHeight",
+  "letterSpacing",
+  "wordSpacing",
+  "textIndent",
+  "textTransform",
+  "tabSize",
+  "boxSizing",
+  "paddingTop",
+  "paddingRight",
+  "paddingBottom",
+  "paddingLeft",
+  "borderTopWidth",
+  "borderRightWidth",
+  "borderBottomWidth",
+  "borderLeftWidth",
+  "direction",
+  "textAlign",
+] as const;
+
+interface Place {
+  box: CSSProperties;
+  text: CSSProperties;
+  value: string;
+  line: boolean;
+}
+
+function placeOf(el: Field): Place {
+  const rect = el.getBoundingClientRect();
+  const box: CSSProperties = {
+    left: rect.left,
+    top: rect.top,
+    width: rect.width,
+    height: rect.height,
+  };
+  const text: CSSProperties = {};
+  if (typeof window.getComputedStyle === "function") {
+    const style = window.getComputedStyle(el);
+    const out = text as Record<string, string>;
+    for (const name of COPIED) out[name] = style[name];
+  }
+  return { box, text, value: el.value, line: el.nodeName === "INPUT" };
+}
+
+// DictationGhost lies over the field, taking no pointer: a copy of its text, invisible, then the partial in grey
+// (or "Listening" while nothing is heard yet), scrolled as the field is; the note under the field; and the place the
+// eye holds its microphone, by the field's left.
+function DictationGhost({
+  field,
+  view,
+}: {
+  field: RefObject<Field | null>;
+  view: DictationView;
+}) {
+  const [place, setPlace] = useState<Place | undefined>(undefined);
+  const mirror = useRef<HTMLDivElement>(null);
+  // Placed again at each view, and after a scroll or a resize, once per frame.
+  useLayoutEffect(() => {
+    const el = field.current;
+    if (el) setPlace(placeOf(el));
+  }, [field, view]);
+  useEffect(() => {
+    let frame = 0;
+    const soon = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        const el = field.current;
+        if (el) setPlace(placeOf(el));
+      });
+    };
+    window.addEventListener("scroll", soon, true);
+    window.addEventListener("resize", soon);
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", soon, true);
+      window.removeEventListener("resize", soon);
+    };
+  }, [field]);
+  useLayoutEffect(() => {
+    const el = field.current;
+    const copy = mirror.current;
+    if (!el || !copy) return;
+    copy.scrollTop = el.scrollTop;
+    copy.scrollLeft = el.scrollLeft;
+  });
+  if (!place || typeof document === "undefined") return null;
+  const listening = view.phase === "listening" || view.phase === "stopping";
+  const heard = partialAfter(place.value, view.partial);
+  const waiting = listening && !heard && place.value === "";
+  return createPortal(
+    <div
+      className="dictation-ghost"
+      style={place.box}
+      data-phase={view.phase}
+      data-anchor-skip=""
+    >
+      {listening && <EyePerch name={DICTATION_PERCH} />}
+      {listening && (
+        <div
+          ref={mirror}
+          className={`dictation-mirror${place.line ? " is-line" : ""}`}
+          style={place.text}
+          aria-hidden="true"
+        >
+          <span className="dictation-said">{place.value}</span>
+          {heard && <span className="dictation-partial">{heard}</span>}
+          {waiting && (
+            <span className="dictation-listening">
+              {t("dictation.listening")}
+            </span>
+          )}
+        </div>
+      )}
+      {view.note && (
+        <div className="dictation-note" role="status">
+          {view.note}
+        </div>
+      )}
+    </div>,
+    document.body,
+  );
+}

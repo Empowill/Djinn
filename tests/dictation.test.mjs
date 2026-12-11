@@ -1,0 +1,444 @@
+// Dictation in the free-text fields (src/dictation.tsx, src/data/dictation.ts, T168): Space in an empty field starts
+// it and only there, the partial shows grey over the field and the final is written into it, Space, Escape or another
+// key end it; the eye holds its microphone. Run with `go tool task test-ui`.
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { bundle } from "./bundle.mjs";
+import { setupMockDom } from "./screens.mjs";
+
+const s = await bundle(
+  "dictation",
+  `export { createElement, act } from "react";
+export { createRoot } from "react-dom/client";
+export { DjinnProvider } from "@/src/data/djinn.tsx";
+export { TextField, TextLine, useTyped, hasText } from "@/src/text-field.tsx";
+export { resetDictation } from "@/src/dictation.tsx";
+export { dictationKey, joinFinal, partialAfter, percentOf } from "@/src/data/dictation.ts";
+export { eyeTarget, DICTATION_PERCH } from "@/src/data/eye.ts";
+export { DictationEventKind } from "@/gen/ts/dictation/v1/dictation_pb.ts";`,
+);
+const h = s.createElement;
+const K = s.DictationEventKind;
+
+test("dictationKey: Space starts only in an empty field, and only a plain Space", () => {
+  const space = { key: " " };
+  assert.equal(s.dictationKey(space, "", "idle", true), "start");
+  assert.equal(s.dictationKey(space, "a", "idle", true), "none");
+  assert.equal(s.dictationKey(space, " ", "idle", true), "none");
+  assert.equal(
+    s.dictationKey(space, "", "idle", false),
+    "none",
+    "a field that cannot dictate types it",
+  );
+  for (const mod of ["ctrlKey", "altKey", "metaKey", "shiftKey", "isComposing"])
+    assert.equal(
+      s.dictationKey({ key: " ", [mod]: true }, "", "idle", true),
+      "none",
+      mod,
+    );
+  assert.equal(s.dictationKey({ key: "a" }, "", "idle", true), "none");
+  assert.equal(s.dictationKey({ key: "Escape" }, "", "idle", true), "none");
+  assert.equal(
+    s.dictationKey(space, "", "failed", true),
+    "start",
+    "after a failure, Space tries again",
+  );
+});
+
+test("dictationKey: while it runs, Space and Escape stop it, another key cancels it, a modifier alone does nothing", () => {
+  for (const phase of ["checking", "listening", "stopping", "installing"]) {
+    assert.equal(
+      s.dictationKey({ key: " " }, "some text", phase, true),
+      "stop",
+      phase,
+    );
+    assert.equal(
+      s.dictationKey({ key: "Escape" }, "", phase, true),
+      "stop",
+      phase,
+    );
+    assert.equal(
+      s.dictationKey({ key: "a" }, "", phase, true),
+      "cancel",
+      phase,
+    );
+    assert.equal(
+      s.dictationKey({ key: "Enter" }, "", phase, true),
+      "cancel",
+      phase,
+    );
+    assert.equal(
+      s.dictationKey({ key: "Shift" }, "", phase, true),
+      "none",
+      phase,
+    );
+  }
+  assert.equal(
+    s.dictationKey({ key: " " }, "", "absent", true),
+    "install",
+    "Space downloads an absent model",
+  );
+  assert.equal(s.dictationKey({ key: "Escape" }, "", "absent", true), "stop");
+});
+
+test("joinFinal and partialAfter join the words to the text with one space", () => {
+  assert.equal(s.joinFinal("", "Hello."), "Hello.");
+  assert.equal(s.joinFinal("Hello.", " Again. "), "Hello. Again.");
+  assert.equal(s.joinFinal("Hello. ", "Again."), "Hello. Again.");
+  assert.equal(s.joinFinal("Line\n", "next"), "Line\nnext");
+  assert.equal(s.joinFinal("Hello.", ""), "Hello.", "an empty final is noise");
+  assert.equal(s.partialAfter("", "hel"), "hel");
+  assert.equal(s.partialAfter("Hello.", "aga"), " aga");
+  assert.equal(s.partialAfter("Hello.", " "), "");
+  assert.equal(s.percentOf(50n, 200n), 25);
+  assert.equal(s.percentOf(5n, 0n), 0);
+});
+
+test("eyeTarget: a field that dictates holds the eye with its microphone, at its place or by the field", () => {
+  const base = {
+    presence: "alive",
+    live: true,
+    blocking: false,
+    needs: false,
+    dictating: true,
+  };
+  assert.deepEqual(
+    s.eyeTarget({
+      ...base,
+      perches: new Set(["home", "pill", "q:1", s.DICTATION_PERCH]),
+      focus: "q:1",
+    }),
+    { perch: "q:1", mood: "dictating", shine: false },
+  );
+  assert.deepEqual(
+    s.eyeTarget({
+      ...base,
+      perches: new Set(["home", "pill", s.DICTATION_PERCH]),
+    }),
+    { perch: s.DICTATION_PERCH, mood: "dictating", shine: false },
+  );
+  assert.equal(
+    s.eyeTarget({
+      ...base,
+      presence: "discreet",
+      perches: new Set(["home", s.DICTATION_PERCH]),
+    }).mood,
+    "dictating",
+    "discreet, it holds it home",
+  );
+  assert.equal(
+    s.eyeTarget({
+      ...base,
+      dictating: false,
+      perches: new Set(["home", s.DICTATION_PERCH]),
+    }).perch,
+    "home",
+  );
+});
+
+// fakeDictation is DictationService as the window calls it: send pushes an event to the open Start stream, close
+// ends it; stop ends it after an optional last final.
+function fakeDictation({
+  installed = true,
+  supported = true,
+  microphone = "pw-record",
+} = {}) {
+  const calls = [];
+  let queue = [];
+  let closed = false;
+  let wake;
+  const poke = () => {
+    wake?.();
+    wake = undefined;
+  };
+  const installDone = { resolve: undefined };
+  const fake = {
+    calls,
+    lastFinal: undefined,
+    status: async () => {
+      calls.push("status");
+      return { installed, supported, microphone, activeField: "" };
+    },
+    install: async function* () {
+      calls.push("install");
+      yield { doneBytes: 1n, totalBytes: 4n };
+      await new Promise((resolve) => (installDone.resolve = resolve));
+      installed = true;
+      yield { doneBytes: 4n, totalBytes: 4n };
+    },
+    finishInstall: () => installDone.resolve?.(),
+    start: async function* (req, { signal }) {
+      calls.push(`start ${req.field}`);
+      queue = [{ kind: K.LISTENING }];
+      closed = false;
+      signal.addEventListener?.("abort", poke);
+      for (;;) {
+        if (signal.aborted)
+          throw Object.assign(new Error("aborted"), { name: "AbortError" });
+        if (queue.length) {
+          yield queue.shift();
+          continue;
+        }
+        if (closed) return;
+        await new Promise((resolve) => (wake = resolve));
+      }
+    },
+    stop: async (req) => {
+      calls.push(`stop ${req.field}`);
+      if (fake.lastFinal !== undefined)
+        queue.push({ kind: K.FINAL, text: fake.lastFinal });
+      closed = true;
+      poke();
+      return { stopped: true };
+    },
+    send: (event) => {
+      queue.push(event);
+      poke();
+    },
+  };
+  return fake;
+}
+
+const below = (el, out = []) => {
+  for (const child of el.childNodes ?? []) {
+    out.push(child);
+    below(child, out);
+  }
+  return out;
+};
+const props = (el) =>
+  el[Object.keys(el).find((k) => k.startsWith("__reactProps$"))];
+// A lone string child is set as the element's textContent; others are text nodes.
+const textOf = (el) =>
+  [el, ...below(el)]
+    .map((n) =>
+      n.nodeType === 3
+        ? (n.nodeValue ?? n.data)
+        : typeof n.textContent === "string"
+          ? n.textContent
+          : "",
+    )
+    .join("");
+const settle = () =>
+  s.act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+
+// mount renders a field inside a Djinn whose DictationService is fake, its owner keeping its text in useTyped.
+async function mount(fake, field = s.TextField) {
+  s.resetDictation();
+  const container = setupMockDom();
+  // The ghost is a portal into the body: its elements are made from the body's document.
+  globalThis.document.body.ownerDocument = globalThis.document;
+  const seen = { typed: undefined, ownKeys: [] };
+  function Owner() {
+    const typed = s.useTyped(s.hasText);
+    seen.typed = typed;
+    return h(field, {
+      text: typed.text,
+      onText: typed.type,
+      onKeyDown: (event) => seen.ownKeys.push(event.key),
+    });
+  }
+  const djinn = {
+    store: { start: () => () => {} },
+    clients: { dictation: fake },
+  };
+  const root = s.createRoot(container);
+  await s.act(async () => root.render(h(s.DjinnProvider, { djinn }, h(Owner))));
+  const el = below(container).find(
+    (n) => n.nodeName === (field === s.TextLine ? "INPUT" : "TEXTAREA"),
+  );
+  const press = async (key) => {
+    const event = {
+      key,
+      prevented: false,
+      preventDefault() {
+        this.prevented = true;
+      },
+      stopPropagation() {},
+      nativeEvent: {},
+    };
+    await s.act(async () => props(el).onKeyDown(event));
+    await settle();
+    return event.prevented;
+  };
+  const type = (value) =>
+    s.act(() => {
+      el.value = value;
+      props(el).onChange({ target: el });
+    });
+  const ghost = (cls) =>
+    below(globalThis.document.body).find((n) =>
+      String(n.attributes?.class ?? "")
+        .split(" ")
+        .includes(cls),
+    );
+  const end = async () => {
+    s.act(() => root.unmount());
+    await new Promise((r) => setTimeout(r, 30));
+    for (const handle of process._getActiveHandles())
+      if (handle?.constructor?.name === "MessagePort") handle.unref();
+  };
+  return { el, seen, press, type, ghost, end };
+}
+
+for (const [name, field] of [
+  ["TextField", () => s.TextField],
+  ["TextLine", () => s.TextLine],
+])
+  test(`${name}: Space in a field with text types a space; in an empty one it dictates, partial grey then final written`, async () => {
+    const fake = fakeDictation();
+    const m = await mount(fake, field());
+    try {
+      await m.type("Hi");
+      assert.equal(await m.press(" "), false, "Space with text types");
+      assert.deepEqual(fake.calls, []);
+      assert.deepEqual(m.seen.ownKeys, [" "], "the owner hears it");
+      await m.type("");
+
+      assert.equal(
+        await m.press(" "),
+        true,
+        "Space in the empty field is taken",
+      );
+      assert.ok(fake.calls.includes("status"));
+      assert.ok(fake.calls.some((c) => c.startsWith("start ")));
+      assert.equal(
+        m.seen.ownKeys.length,
+        1,
+        "the owner never hears the Space taken",
+      );
+      assert.ok(m.ghost("dictation-listening"), "it says it listens");
+      assert.ok(m.ghost("djinn-eye-perch"), "the eye's place by the field");
+
+      fake.send({ kind: K.PARTIAL, utterance: 0, text: "hello wor" });
+      await settle();
+      assert.equal(
+        textOf(m.ghost("dictation-partial")),
+        "hello wor",
+        "the partial shows grey",
+      );
+      assert.equal(m.el.value, "", "a partial is not written into the field");
+      assert.equal(m.ghost("dictation-listening"), undefined);
+
+      fake.send({ kind: K.FINAL, utterance: 0, text: "Hello world." });
+      await settle();
+      assert.equal(m.el.value, "Hello world.", "the final is written, white");
+      assert.equal(
+        m.seen.typed.read(),
+        "Hello world.",
+        "its owner hears it as typed",
+      );
+      assert.equal(m.ghost("dictation-partial"), undefined);
+      assert.equal(
+        textOf(m.ghost("dictation-said")),
+        "Hello world.",
+        "the ghost's copy holds it, invisible",
+      );
+
+      fake.send({ kind: K.PARTIAL, utterance: 1, text: "aga" });
+      await settle();
+      assert.equal(
+        textOf(m.ghost("dictation-partial")),
+        " aga",
+        "past a space",
+      );
+
+      fake.lastFinal = "Again.";
+      assert.equal(
+        await m.press(" "),
+        true,
+        "Space again stops, typing nothing",
+      );
+      await settle();
+      assert.ok(fake.calls.some((c) => c.startsWith("stop ")));
+      assert.equal(
+        m.el.value,
+        "Hello world. Again.",
+        "the utterance under way gets its final",
+      );
+      assert.equal(
+        m.ghost("dictation-ghost"),
+        undefined,
+        "ended, the ghost goes",
+      );
+
+      assert.equal(
+        await m.press(" "),
+        false,
+        "the field holds text: Space types again",
+      );
+    } finally {
+      await m.end();
+    }
+  });
+
+test("Escape stops the dictation and never reaches the owner; another key cancels it and does", async () => {
+  const fake = fakeDictation();
+  const m = await mount(fake);
+  try {
+    assert.equal(await m.press(" "), true);
+    fake.lastFinal = "Kept.";
+    assert.equal(await m.press("Escape"), true);
+    await settle();
+    assert.deepEqual(m.seen.ownKeys, [], "Escape closed nothing else");
+    assert.equal(m.el.value, "Kept.");
+
+    await m.type("");
+    assert.equal(await m.press(" "), true);
+    fake.send({ kind: K.PARTIAL, utterance: 0, text: "lost" });
+    await settle();
+    fake.lastFinal = "Lost.";
+    assert.equal(
+      await m.press("Enter"),
+      false,
+      "another key goes on to the field",
+    );
+    await settle();
+    assert.deepEqual(m.seen.ownKeys, ["Enter"]);
+    assert.equal(m.el.value, "", "what it heard after is not written");
+    assert.equal(m.ghost("dictation-ghost"), undefined);
+  } finally {
+    await m.end();
+  }
+});
+
+test("a model not installed is offered: Space downloads it, its progress shown, then it listens", async () => {
+  const fake = fakeDictation({ installed: false });
+  const m = await mount(fake);
+  try {
+    assert.equal(await m.press(" "), true);
+    assert.match(textOf(m.ghost("dictation-note")), /700 MB/);
+    assert.ok(
+      !fake.calls.some((c) => c.startsWith("start ")),
+      "nothing listens yet",
+    );
+    assert.equal(await m.press(" "), true, "Space downloads it");
+    assert.deepEqual(fake.calls, ["status", "install"]);
+    assert.match(textOf(m.ghost("dictation-note")), /25 %/);
+    fake.finishInstall();
+    await settle();
+    await settle();
+    assert.ok(
+      fake.calls.some((c) => c.startsWith("start ")),
+      "installed, it listens",
+    );
+    assert.equal(m.ghost("dictation-note"), undefined);
+    await m.press("Escape");
+  } finally {
+    await m.end();
+  }
+});
+
+test("a system without a speech engine says so once, then leaves Space to the field", async () => {
+  const fake = fakeDictation({ supported: false });
+  const m = await mount(fake);
+  try {
+    assert.equal(await m.press(" "), true);
+    assert.match(textOf(m.ghost("dictation-note")), /does not run/);
+    assert.equal(await m.press(" "), false, "Space types a space now");
+    assert.deepEqual(fake.calls, ["status"]);
+  } finally {
+    await m.end();
+  }
+});
