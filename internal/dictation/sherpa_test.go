@@ -14,6 +14,7 @@ import (
 // one final per utterance, its text close to the reference. The engine and its model are not in the repository nor
 // in CI: the test runs where DJINN_DICTATION_LIB (sherpa-onnx's libraries), DJINN_DICTATION_MODEL (Parakeet's
 // folder), DJINN_DICTATION_WAV and DJINN_DICTATION_TEXT (its words) are set, and logs its latencies.
+// TestParakeetOnRecording is serial: it loads the real model, about a gigabyte, and measures its pace.
 func TestParakeetOnRecording(t *testing.T) {
 	libDir, modelDir := os.Getenv("DJINN_DICTATION_LIB"), os.Getenv("DJINN_DICTATION_MODEL")
 	wavPath, want := os.Getenv("DJINN_DICTATION_WAV"), os.Getenv("DJINN_DICTATION_TEXT")

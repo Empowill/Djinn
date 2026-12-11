@@ -1,7 +1,8 @@
 // Dictation in the window's free-text fields (T168): Space in an empty field opens the microphone of djinn up
 // (DictationService, internal/dictation); the words come grey as they are heard, in a copy of the field laid over it,
 // and are written into the field, white, once settled. Space again, Escape or a click stops it, the utterance under
-// way kept; any other key cancels it and goes on to the field. One field dictates at a time. The Djinn's eye holds a
+// way kept (a click, which may send the field, writes the grey words first: their final replaces them while the field
+// still holds them); any other key cancels it and goes on to the field. One field dictates at a time. The Djinn's eye holds a
 // microphone by the field (djinn-eye.tsx) while it listens.
 //
 // Every TextField and TextLine dictates (text-field.tsx): their owners hear the settled text as typed text. A model
@@ -87,6 +88,11 @@ export class FieldDictation {
   private timer?: ReturnType<typeof setTimeout>;
   private noteTimer?: ReturnType<typeof setTimeout>;
   private stopProgress?: () => void;
+  // The utterance the partial shown belongs to.
+  private heard = -1;
+  // The partial written into the field by a click (settle), and the text before it: its final replaces it only while
+  // the field still holds it.
+  private settled?: { utterance: number; before: string; after: string };
 
   constructor(
     readonly id: string,
@@ -195,6 +201,8 @@ export class FieldDictation {
     const abort = new AbortController();
     this.abort = abort;
     this.keep = true;
+    this.heard = -1;
+    this.settled = undefined;
     this.set({ phase: "listening", partial: "", note: "" });
     eyeDictating(true);
     try {
@@ -205,13 +213,11 @@ export class FieldDictation {
         if (gen !== this.gen) return;
         switch (event.kind) {
           case DictationEventKind.PARTIAL:
+            this.heard = event.utterance;
             this.set({ partial: event.text });
             break;
           case DictationEventKind.FINAL:
-            if (this.keep)
-              this.env.write(
-                joinFinal(this.env.field()?.value ?? "", event.text),
-              );
+            if (this.keep) this.final(event.utterance, event.text);
             this.set({ partial: "" });
             break;
           case DictationEventKind.FAILED:
@@ -222,9 +228,45 @@ export class FieldDictation {
       if (gen === this.gen) this.end();
     } catch (error) {
       if (gen !== this.gen) return;
-      if (abort.signal.aborted) this.end();
+      // Stopped before its microphone opened, the stream ends cancelled: no failure.
+      if (abort.signal.aborted || this.phase === "stopping") this.end();
       else this.fail(message(error));
     }
+  }
+
+  // final writes an utterance's settled text after the field's. Once a click settled the partial into the field, the
+  // final replaces it while the field still holds what was written; a field sent or changed since keeps what it has.
+  private final(utterance: number, text: string) {
+    const value = this.env.field()?.value ?? "";
+    const settled = this.settled;
+    if (!settled) {
+      this.env.write(joinFinal(value, text));
+      return;
+    }
+    if (value !== settled.after) return;
+    const base = settled.utterance === utterance ? settled.before : value;
+    this.env.write(joinFinal(base, text));
+    this.settled = {
+      utterance: -1,
+      before: "",
+      after: this.env.field()?.value ?? "",
+    };
+  }
+
+  // settle writes the partial shown into the field now, as if it were final: a click on Send reads the field at once
+  // and sends the words seen grey with it.
+  settle() {
+    if (this.phase !== "listening" && this.phase !== "stopping") return;
+    const before = this.env.field()?.value ?? "";
+    const after = joinFinal(before, this.view.partial);
+    if (after === before) return;
+    this.env.write(after);
+    this.settled = {
+      utterance: this.heard,
+      before,
+      after: this.env.field()?.value ?? "",
+    };
+    this.set({ partial: "" });
   }
 
   // stop closes the microphone: the utterance under way gets its final, written, then the dictation ends. Before it
@@ -335,10 +377,15 @@ export function useDictation(
     if (!on || view.phase === "failed") return;
     const el = field.current;
     const stop = () => dictation.stop();
-    window.addEventListener("pointerdown", stop, true);
+    // A click may be on Send, whose handler reads the field at once: the words shown grey are written first.
+    const click = () => {
+      dictation.settle();
+      dictation.stop();
+    };
+    window.addEventListener("pointerdown", click, true);
     el?.addEventListener("blur", stop);
     return () => {
-      window.removeEventListener("pointerdown", stop, true);
+      window.removeEventListener("pointerdown", click, true);
       el?.removeEventListener("blur", stop);
     };
   }, [on, view.phase, dictation, field]);

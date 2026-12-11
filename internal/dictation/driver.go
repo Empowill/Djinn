@@ -29,10 +29,12 @@ type Driver struct {
 
 	mu     sync.Mutex
 	active *Dictation
-	rec    Recognizer
-	loaded chan struct{} // closed once rec is loaded or failed; nil before the first load
-	recErr error
-	idle   *time.Timer
+	// starting is the dictation whose microphone opens, before its first sound: a Stop or another Start cancels it.
+	starting *opening
+	rec      Recognizer
+	loaded   chan struct{} // closed once rec is loaded or failed; nil before the first load
+	recErr   error
+	idle     *time.Timer
 }
 
 // Dictation is the dictation of one field.
@@ -47,6 +49,15 @@ type Dictation struct {
 	stopped atomic.Bool
 }
 
+// opening is a dictation under way to its first sound.
+type opening struct {
+	field     string
+	cancelled chan struct{}
+	once      sync.Once
+}
+
+func (o *opening) cancel() { o.once.Do(func() { close(o.cancelled) }) }
+
 // Start opens the microphone and dictates into field until Stop, or until ctx ends. A dictation under way in
 // another field is stopped first: its last final still comes. It fails with ErrNoModel before the model is
 // installed, ErrNoMicrophone when no sound comes.
@@ -60,12 +71,29 @@ func (d *Driver) Start(ctx context.Context, field string) (*Dictation, error) {
 			return nil, ErrNoModel
 		}
 	}
+	// The previous dictation ends, and a start under way is cancelled, before this one opens the microphone: two
+	// Starts never leave two microphones open, and only the last one dictates.
+	open := &opening{field: field, cancelled: make(chan struct{})}
 	d.mu.Lock()
 	if prev := d.active; prev != nil {
 		d.active = nil
 		prev.end()
 	}
+	if prev := d.starting; prev != nil {
+		prev.cancel()
+	}
+	d.starting = open
 	d.mu.Unlock()
+	opened := false
+	defer func() {
+		if !opened {
+			d.mu.Lock()
+			if d.starting == open {
+				d.starting = nil
+			}
+			d.mu.Unlock()
+		}
+	}()
 
 	mic := d.Mic
 	if mic == nil {
@@ -75,7 +103,7 @@ func (d *Driver) Start(ctx context.Context, field string) (*Dictation, error) {
 	if err != nil {
 		return nil, err
 	}
-	first, err := d.firstSound(sound)
+	first, err := d.firstSound(ctx, open, sound)
 	if err != nil {
 		_ = sound.Close()
 		return nil, err
@@ -90,6 +118,14 @@ func (d *Driver) Start(ctx context.Context, field string) (*Dictation, error) {
 		}
 	})
 	d.mu.Lock()
+	if d.starting != open {
+		// Stopped, or replaced by another Start, while the microphone opened.
+		d.mu.Unlock()
+		_ = sound.Close()
+		return nil, context.Canceled
+	}
+	d.starting = nil
+	opened = true
 	if d.idle != nil {
 		d.idle.Stop()
 	}
@@ -128,10 +164,16 @@ func (d *Driver) Start(ctx context.Context, field string) (*Dictation, error) {
 }
 
 // Stop ends the dictation of field, if it is the one under way: the microphone closes, the last utterance gets its
-// final, then Events closes.
+// final, then Events closes. A dictation whose microphone still opens is cancelled: its Start fails with
+// context.Canceled.
 func (d *Driver) Stop(field string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.starting != nil && d.starting.field == field {
+		d.starting.cancel()
+		d.starting = nil
+		return true
+	}
 	if d.active == nil || d.active.Field != field {
 		return false
 	}
@@ -140,10 +182,13 @@ func (d *Driver) Stop(field string) bool {
 	return true
 }
 
-// Active is the field that dictates, or "".
+// Active is the field that dictates, or whose microphone opens, or "".
 func (d *Driver) Active() string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.starting != nil {
+		return d.starting.field
+	}
 	if d.active == nil {
 		return ""
 	}
@@ -183,8 +228,9 @@ func (dict *Dictation) listen(first []float32) {
 	}
 }
 
-// firstSound waits for the microphone's first sound: a capture program without a device waits, or ends.
-func (d *Driver) firstSound(sound io.Reader) ([]float32, error) {
+// firstSound waits for the microphone's first sound: a capture program without a device waits, or ends. A Stop, another
+// Start or the end of ctx cancels the wait.
+func (d *Driver) firstSound(ctx context.Context, open *opening, sound io.Reader) ([]float32, error) {
 	limit := d.FirstSound
 	if limit == 0 {
 		limit = 3 * time.Second
@@ -205,6 +251,10 @@ func (d *Driver) firstSound(sound io.Reader) ([]float32, error) {
 			return nil, fmt.Errorf("%w: %w", ErrNoMicrophone, r.err)
 		}
 		return floats(r.b), nil
+	case <-open.cancelled:
+		return nil, context.Canceled
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	case <-time.After(limit):
 		return nil, fmt.Errorf("%w: no sound in %v", ErrNoMicrophone, limit)
 	}

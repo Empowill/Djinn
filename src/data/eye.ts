@@ -227,9 +227,11 @@ export function flight(
 
 // What holds the eye where it is: the developer typing (a field has the focus, and the eye is not on its way to that
 // field's place), a mouse button down, a dialog open, the window at rest; a scroll or a key a moment ago; a flight not
-// landed.
+// landed. A field that dictates calls the eye to its microphone (toDictation): neither typing nor a dialog, which the
+// field may be in, holds it.
 export interface Calm {
   now: number;
+  toDictation?: boolean;
   typing: boolean;
   pressed: boolean;
   dialog: boolean;
@@ -245,7 +247,8 @@ export const AFTER_KEY = 350;
 // calmWait is how long before the eye may move: 0 now, a time in ms, or Infinity until something changes (the field
 // loses the focus, the button comes up, the dialog closes, the window wakes).
 export function calmWait(c: Calm): number {
-  if (c.typing || c.pressed || c.dialog || c.still) return Infinity;
+  const held = !c.toDictation && (c.typing || c.dialog);
+  if (held || c.pressed || c.still) return Infinity;
   return Math.max(0, c.quietUntil - c.now, c.flyingUntil - c.now);
 }
 

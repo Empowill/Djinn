@@ -60,6 +60,14 @@ export function joinFinal(text: string, final: string): string {
   return `${text} ${said}`;
 }
 
+// clipTo is text cut to a field's maxLength (undefined or negative: no limit), counted as the browser counts it, in
+// UTF-16 units, without splitting a character in two: dictated text, written by script, is not cut by the browser.
+export function clipTo(text: string, max: number | undefined): string {
+  if (max === undefined || max < 0 || text.length <= max) return text;
+  const end = max > 0 && /[\uD800-\uDBFF]/.test(text[max - 1]) ? max - 1 : max;
+  return text.slice(0, end);
+}
+
 // partialAfter is the partial as shown after the field's text: grey, past a space when the text needs one.
 export function partialAfter(text: string, partial: string): string {
   const said = partial.trim();

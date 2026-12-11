@@ -418,9 +418,9 @@ class Eye {
     const wait = calmWait({
       now: performance.now(),
       // A field that gets the focus takes the eye to its place; once there, nothing else moves it while you type. A field
-      // that dictates takes it by itself.
-      typing:
-        typing() && target.perch !== focus && target.perch !== DICTATION_PERCH,
+      // that dictates takes it by itself, in a dialog too.
+      toDictation: target.perch === DICTATION_PERCH,
+      typing: typing() && target.perch !== focus,
       pressed: this.pressed,
       dialog: dialogOpen(),
       still: still(),
@@ -559,6 +559,11 @@ class Eye {
     this.el.dataset.flying = "";
     this.el.parentElement?.parentElement?.classList.remove("has-eye");
     passUnder(this.layer);
+    // To a field that dictates, it flies above the dialogs, as the field's microphone is drawn (dictation.css).
+    this.layer.toggleAttribute(
+      "data-over-dialogs",
+      target.perch === DICTATION_PERCH,
+    );
     this.layer.appendChild(this.el);
     this.el.style.transform = "";
     const w = this.el.offsetWidth;

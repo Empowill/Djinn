@@ -375,6 +375,10 @@ html[data-motion="reduced"] .djinn-eye[data-end="done"] .djinn-eye-shine {
   z-index: 45;
   pointer-events: none;
 }
+/* To a field that dictates, which may be in a dialog: above the dialogs, as the field's ghost (dictation.css). */
+.djinn-eye-flight[data-over-dialogs] {
+  z-index: 1001;
+}
 .djinn-eye-flight > .djinn-eye {
   left: 0;
   top: 0;
