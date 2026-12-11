@@ -3,7 +3,9 @@
 // and are written into the field, white, once settled. Space again, Escape or a click stops it, the utterance under
 // way kept (a click, which may send the field, writes the grey words first: their final replaces them while the field
 // still holds them); any other key cancels it and goes on to the field. One field dictates at a time. The Djinn's eye holds a
-// microphone by the field (djinn-eye.tsx) while it listens.
+// microphone by the field (djinn-eye.tsx) while it listens, and a meter on the field's top right shows the sound the
+// microphone hears, about ten times a second: its bars light with the voice, in the flame's saffron while it is speech,
+// and stay dark when no sound comes.
 //
 // Every TextField and TextLine dictates (text-field.tsx): their owners hear the settled text as typed text. A model
 // not installed yet is offered for download first (Space downloads it, about 700 MB, once); a system without a speech
@@ -16,7 +18,9 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
+import { Mic } from "lucide-react";
 import { createPortal } from "react-dom";
 
 import { DictationEventKind } from "../gen/ts/dictation/v1/dictation_pb";
@@ -24,8 +28,11 @@ import { type Clients, message } from "./data/client";
 import {
   type DictationPhase,
   type KeyPress,
+  METER_BARS,
+  METER_SPEECH,
   dictationKey,
   joinFinal,
+  meterOf,
   partialAfter,
   percentOf,
 } from "./data/dictation";
@@ -39,18 +46,27 @@ type Client = Clients["dictation"];
 type Field = HTMLTextAreaElement | HTMLInputElement;
 
 // What a field shows of its dictation: its phase, the partial heard (grey), a note under the field (the model to
-// download, its progress, a failure), the download's percent.
+// download, its progress, a failure), whether the speech engine is loaded (until then, the field says the model
+// loads).
 export interface DictationView {
   phase: DictationPhase;
   partial: string;
   note: string;
+  ready: boolean;
 }
 
-const IDLE: DictationView = { phase: "idle", partial: "", note: "" };
+const IDLE: DictationView = {
+  phase: "idle",
+  partial: "",
+  note: "",
+  ready: false,
+};
 
-// How long a failure stays said under the field, and how long a stopped dictation may take to send its last final.
+// How long a failure stays said under the field, and how long a stopped dictation may take to send its last final:
+// on a busy machine, the engine may take seconds to settle the utterance under way. The stream ends right after it;
+// the limit only frees a field whose stream never ends (3 s cut the final being computed, and no text came: W1932).
 const FAILED_MS = 4_000;
-const STOP_MS = 3_000;
+const STOP_MS = 15_000;
 
 // A system without a speech engine, learned once: Space types a space again.
 let unsupported = false;
@@ -93,6 +109,9 @@ export class FieldDictation {
   // The partial written into the field by a click (settle), and the text before it: its final replaces it only while
   // the field still holds it.
   private settled?: { utterance: number; before: string; after: string };
+  // The meter's shape (meterOf), kept out of the view: ten levels a second render the meter alone, not the ghost.
+  private meterShape = 0;
+  private readonly meterListeners = new Set<() => void>();
 
   constructor(
     readonly id: string,
@@ -101,6 +120,21 @@ export class FieldDictation {
 
   get phase() {
     return this.view.phase;
+  }
+
+  // subscribeMeter and meter are the meter's store, for useSyncExternalStore.
+  subscribeMeter = (listener: () => void) => {
+    this.meterListeners.add(listener);
+    return () => {
+      this.meterListeners.delete(listener);
+    };
+  };
+  meter = () => this.meterShape;
+
+  private hear(shape: number) {
+    if (shape === this.meterShape) return;
+    this.meterShape = shape;
+    for (const listener of this.meterListeners) listener();
   }
 
   private set(next: Partial<DictationView>) {
@@ -203,7 +237,8 @@ export class FieldDictation {
     this.keep = true;
     this.heard = -1;
     this.settled = undefined;
-    this.set({ phase: "listening", partial: "", note: "" });
+    this.hear(0);
+    this.set({ phase: "listening", partial: "", note: "", ready: false });
     eyeDictating(true);
     try {
       for await (const event of client.start(
@@ -222,6 +257,14 @@ export class FieldDictation {
             break;
           case DictationEventKind.FAILED:
             this.say(event.error);
+            break;
+          case DictationEventKind.READY:
+            this.set({ ready: true });
+            break;
+          case DictationEventKind.LEVEL:
+            // While it stops, the microphone is closed: the meter stays dark.
+            if (this.phase === "listening")
+              this.hear(meterOf(event.level, event.speech));
             break;
         }
       }
@@ -286,6 +329,7 @@ export class FieldDictation {
       return;
     }
     this.set({ phase: "stopping" });
+    this.hear(0);
     void this.env
       .client()
       ?.stop({ field: this.id })
@@ -324,6 +368,7 @@ export class FieldDictation {
   private end() {
     this.begin();
     this.abort = undefined;
+    this.hear(0);
     if (dictating.field === this) {
       dictating.field = undefined;
       eyeDictating(false);
@@ -333,6 +378,7 @@ export class FieldDictation {
 
   private fail(note: string) {
     const gen = this.begin();
+    this.hear(0);
     if (dictating.field === this) {
       dictating.field = undefined;
       eyeDictating(false);
@@ -408,7 +454,9 @@ export function useDictation(
 
   return {
     key: (e: KeyPress) => dictation.key(e),
-    ghost: on ? <DictationGhost field={field} view={view} /> : null,
+    ghost: on ? (
+      <DictationGhost field={field} view={view} dictation={dictation} />
+    ) : null,
   };
 }
 
@@ -461,15 +509,44 @@ function placeOf(el: Field): Place {
   return { box, text, value: el.value, line: el.nodeName === "INPUT" };
 }
 
+// DictationMeter shows the sound the microphone hears: METER_BARS bars, lit by its loudness, saffron while it is
+// speech; all dark when no sound comes. It renders alone at each level.
+function DictationMeter({ dictation }: { dictation: FieldDictation }) {
+  const shape = useSyncExternalStore(
+    dictation.subscribeMeter,
+    dictation.meter,
+    dictation.meter,
+  );
+  const lit = shape % METER_SPEECH;
+  return (
+    <div
+      className="dictation-meter"
+      data-lit={lit}
+      data-speech={shape >= METER_SPEECH ? "" : undefined}
+      aria-hidden="true"
+    >
+      <Mic size={12} aria-hidden="true" />
+      {Array.from({ length: METER_BARS }, (_, i) => (
+        <span
+          key={i}
+          className={`dictation-meter-bar${i < lit ? " is-lit" : ""}`}
+        />
+      ))}
+    </div>
+  );
+}
+
 // DictationGhost lies over the field, taking no pointer: a copy of its text, invisible, then the partial in grey
-// (or "Listening" while nothing is heard yet), scrolled as the field is; the note under the field; and the place the
-// eye holds its microphone, by the field's left.
+// (or "Listening" while nothing is heard yet), scrolled as the field is; the meter on its top right; the note under
+// the field; and the place the eye holds its microphone, by the field's left.
 function DictationGhost({
   field,
   view,
+  dictation,
 }: {
   field: RefObject<Field | null>;
   view: DictationView;
+  dictation: FieldDictation;
 }) {
   const [place, setPlace] = useState<Place | undefined>(undefined);
   const mirror = useRef<HTMLDivElement>(null);
@@ -515,6 +592,7 @@ function DictationGhost({
       data-anchor-skip=""
     >
       {listening && <EyePerch name={DICTATION_PERCH} />}
+      {listening && <DictationMeter dictation={dictation} />}
       {listening && (
         <div
           ref={mirror}
@@ -526,7 +604,7 @@ function DictationGhost({
           {heard && <span className="dictation-partial">{heard}</span>}
           {waiting && (
             <span className="dictation-listening">
-              {t("dictation.listening")}
+              {t(view.ready ? "dictation.listening" : "dictation.loading")}
             </span>
           )}
         </div>

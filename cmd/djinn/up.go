@@ -823,7 +823,9 @@ func runUp(args []string) (restart bool, err error) {
 	default:
 		cfg := windowConfig{raise: raise, notices: notices, shortcuts: shortcuts, links: openLinks, quit: stop, back: workers.Back}
 		if transport == server.Wails {
-			cfg.assets = framesFrom(ui.FromWindow(server.WholeWrites(h)), framesOrigin)
+			// Every response of wails:// is made close-on-exec once its pipe exists (server.KeepPipes): a process
+			// started meanwhile held it open, and the page waited for its end (W1932).
+			cfg.assets = server.KeepPipes(framesFrom(ui.FromWindow(server.WholeWrites(h)), framesOrigin))
 			// When the web process of the window's page ends (W353, W366), on Linux, it is logged with WebKit's state
 			// and the kernel's GPU hangs, told here and by a notification, loaded again, then given a new view
 			// (software rendering after a GPU hang only). A page that makes no call window.Silence after its load

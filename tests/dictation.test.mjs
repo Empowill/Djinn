@@ -3,6 +3,7 @@
 // key end it; the eye holds its microphone. Run with `go tool task test-ui`.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import { bundle } from "./bundle.mjs";
 import { setupMockDom } from "./screens.mjs";
@@ -14,7 +15,7 @@ export { createRoot } from "react-dom/client";
 export { DjinnProvider } from "@/src/data/djinn.tsx";
 export { TextField, TextLine, useTyped, hasText } from "@/src/text-field.tsx";
 export { resetDictation } from "@/src/dictation.tsx";
-export { clipTo, dictationKey, joinFinal, partialAfter, percentOf } from "@/src/data/dictation.ts";
+export { clipTo, dictationKey, joinFinal, levelBars, meterOf, partialAfter, percentOf, METER_SPEECH } from "@/src/data/dictation.ts";
 export { eyeTarget, DICTATION_PERCH } from "@/src/data/eye.ts";
 export { DictationEventKind } from "@/gen/ts/dictation/v1/dictation_pb.ts";`,
 );
@@ -409,6 +410,110 @@ for (const [name, field] of [
       await m.end();
     }
   });
+
+test("levelBars and meterOf: a quiet room lights no bar, a voice two to four, speech is told apart", () => {
+  assert.equal(s.levelBars(0), 0, "no sound at all");
+  assert.equal(s.levelBars(Number.NaN), 0);
+  assert.equal(s.levelBars(0.0007), 0, "a quiet room's noise, -63 dB");
+  assert.equal(
+    s.levelBars(0.005),
+    2,
+    "a voice at a laptop's microphone, -46 dB",
+  );
+  assert.equal(s.levelBars(0.014), 4, "-37 dB");
+  assert.equal(s.levelBars(0.5), 5, "loud");
+  assert.equal(s.meterOf(0.005, false), 2);
+  assert.equal(s.meterOf(0.005, true), 2 + s.METER_SPEECH);
+  assert.equal(s.meterOf(0, true), 0, "no sound is never speech");
+});
+
+// The meter's lit bars, and whether it shows speech.
+const meterOf = (m) => {
+  const meter = m.ghost("dictation-meter");
+  if (!meter) return undefined;
+  return {
+    lit: Number(meter.attributes?.["data-lit"]),
+    speech: meter.attributes?.["data-speech"] !== undefined,
+  };
+};
+
+test("the meter shows the sound the microphone hears while it listens, dark when none comes (W1932)", async () => {
+  const fake = fakeDictation();
+  const m = await mount(fake);
+  try {
+    assert.equal(await m.press(" "), true);
+    assert.deepEqual(meterOf(m), { lit: 0, speech: false }, "dark at first");
+
+    fake.send({ kind: K.LEVEL, level: 0.01, speech: false });
+    await settle();
+    assert.deepEqual(meterOf(m), { lit: 3, speech: false }, "noise");
+    fake.send({ kind: K.LEVEL, level: 0.05, speech: true });
+    await settle();
+    assert.deepEqual(
+      meterOf(m),
+      { lit: 5, speech: true },
+      "a voice heard as speech",
+    );
+    fake.send({ kind: K.LEVEL, level: 0, speech: false });
+    await settle();
+    assert.deepEqual(
+      meterOf(m),
+      { lit: 0, speech: false },
+      "no sound came: dark again",
+    );
+
+    fake.send({ kind: K.LEVEL, level: 0.05, speech: true });
+    await settle();
+    assert.equal(await m.press(" "), true, "Space stops");
+    await settle();
+    assert.equal(meterOf(m), undefined, "ended, the meter goes");
+  } finally {
+    await m.end();
+  }
+});
+
+test("until its speech model is loaded, the field says it loads; then that it listens (W1932)", async () => {
+  const en = JSON.parse(
+    readFileSync(new URL("../locales/en.json", import.meta.url), "utf8"),
+  );
+  const fake = fakeDictation();
+  const m = await mount(fake);
+  try {
+    assert.equal(await m.press(" "), true);
+    assert.equal(
+      textOf(m.ghost("dictation-listening")),
+      en["dictation.loading"],
+    );
+    fake.send({ kind: K.READY });
+    await settle();
+    assert.equal(
+      textOf(m.ghost("dictation-listening")),
+      en["dictation.listening"],
+    );
+  } finally {
+    await m.end();
+  }
+});
+
+test("a dictating field's placeholder hides under the words heard, whatever its own rules (W1932)", () => {
+  const css = (name) =>
+    readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8");
+  // The message to the Djinn colors its placeholder with a rule more specific than dictation's: only !important wins.
+  assert.match(
+    css("dictation.css"),
+    /\[data-dictating\]::placeholder\s*\{\s*color:\s*transparent\s*!important;/,
+  );
+  assert.match(
+    css("instruction.css"),
+    /\.workspace-action \.workspace-action-editor textarea::placeholder/,
+    "the rule it must win over",
+  );
+  // A new wish's placeholder plays in an element of its own, over the field.
+  assert.match(
+    css("wish.css"),
+    /\.wish-composer:has\(> \[data-dictating\]\) \.wish-composer-placeholder\s*\{\s*visibility:\s*hidden;/,
+  );
+});
 
 test("Escape stops the dictation and never reaches the owner; another key cancels it and does", async () => {
   const fake = fakeDictation();

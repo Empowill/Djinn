@@ -13,12 +13,15 @@ import (
 const chunk = sampleRate / 50
 
 // dictate feeds sound to a session in chunks of 20 ms, one per tick, at the pace of a microphone when realTime (else
-// five times faster), then ends it and returns its events once its finals are out.
+// five times faster), then ends it and returns its events once its finals are out, its levels and its ready aside.
 func dictate(t *testing.T, rec Recognizer, sound []float32, realTime bool) []Event {
 	t.Helper()
 	var mu sync.Mutex
 	var events []Event
 	s := newSession(func(ev Event) {
+		if ev.Kind == Level || ev.Kind == Ready {
+			return
+		}
 		mu.Lock()
 		events = append(events, ev)
 		mu.Unlock()
@@ -192,6 +195,9 @@ func TestSessionWaitsForItsRecognizer(t *testing.T) {
 	var mu sync.Mutex
 	var events []Event
 	s := newSession(func(ev Event) {
+		if ev.Kind == Level || ev.Kind == Ready {
+			return
+		}
 		mu.Lock()
 		events = append(events, ev)
 		mu.Unlock()
@@ -218,6 +224,60 @@ func TestSessionWaitsForItsRecognizer(t *testing.T) {
 	defer mu.Unlock()
 	if len(events) != 1 || events[0].Kind != Final || events[0].Text == "" {
 		t.Errorf("events %+v, want one final", events)
+	}
+}
+
+// TestSessionMeter: about ten times a second, a dictation tells how loud its sound is, and whether it is speech, so that
+// the window shows the microphone hearing (W1932: nothing showed it, and no text came); no sound at all is a level of
+// 0; once the sound ends, no level comes.
+func TestSessionMeter(t *testing.T) {
+	t.Parallel()
+	levels := make(chan Event, 256)
+	s := newSession(func(ev Event) {
+		if ev.Kind == Level {
+			levels <- ev
+		}
+	})
+	s.setRecognizer(&words{})
+	s.start()
+	// until pushes sound, if any, before each level, until one is as want says.
+	until := func(name string, sound []float32, want func(Event) bool) {
+		t.Helper()
+		deadline := time.After(5 * time.Second)
+		for {
+			if sound != nil {
+				s.push(sound)
+			}
+			select {
+			case ev := <-levels:
+				if want(ev) {
+					return
+				}
+			case <-deadline:
+				t.Fatalf("no level of %s within 5 s", name)
+			}
+		}
+	}
+	noise, voice := speech(0.1), speech(0.1, [2]float64{0, 0.1})
+	until("noise", noise, func(ev Event) bool { return !ev.Speech && ev.Loudness > 0 && ev.Loudness < 0.002 })
+	until("speech", voice, func(ev Event) bool { return ev.Speech && ev.Loudness > 0.1 })
+	until("no sound", nil, func(ev Event) bool { return !ev.Speech && ev.Loudness == 0 })
+	s.finish()
+	select {
+	case <-s.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the session did not end")
+	}
+	for len(levels) > 0 {
+		<-levels
+	}
+	select {
+	case ev := <-levels:
+		t.Errorf("a level after the end: %+v", ev)
+	case <-time.After(2 * levelEvery):
+	}
+	if h := s.heard(); h.loudest < 0.1 || h.speech == 0 || h.sound == 0 {
+		t.Errorf("heard %+v: want the loudest level, some speech and some sound", h)
 	}
 }
 

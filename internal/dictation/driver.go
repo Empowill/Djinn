@@ -9,10 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/empowill/djinn/internal/logx"
 )
 
 // Driver runs the dictations of the window, one at a time.
@@ -112,6 +115,9 @@ func (d *Driver) Start(ctx context.Context, field string) (*Dictation, error) {
 	events := make(chan Event, 256)
 	dict := &Dictation{Field: field, Events: events, mic: sound}
 	dict.sess = newSession(func(ev Event) {
+		if ev.Kind == Failed {
+			logx.L().Warn("dictation failed", "field", field, "utterance", ev.Utterance, "err", ev.Error)
+		}
 		select {
 		case events <- ev:
 		case <-ctx.Done():
@@ -131,6 +137,7 @@ func (d *Driver) Start(ctx context.Context, field string) (*Dictation, error) {
 	}
 	d.active = dict
 	d.mu.Unlock()
+	logx.L().Info("dictation listens", "field", field)
 
 	dict.sess.start()
 	go func() {
@@ -152,6 +159,12 @@ func (d *Driver) Start(ctx context.Context, field string) (*Dictation, error) {
 		case <-dict.sess.done:
 		}
 		<-dict.sess.done
+		// What it heard, without its words: a dictation that wrote nothing says whether sound came, how loud, whether
+		// any was speech, and what the engine made of it.
+		h := dict.sess.heard()
+		logx.L().Info("dictation ended", "field", field, "sound", h.sound.Round(time.Millisecond),
+			"loudest", fmt.Sprintf("%.4f", h.loudest), "speech", h.speech, "partials", h.partials, "finals", h.finals,
+			"words", h.words, "failures", h.failures)
 		close(events)
 		d.mu.Lock()
 		if d.active == dict {
@@ -267,6 +280,7 @@ func (d *Driver) recognizer() (Recognizer, error) {
 		loaded := make(chan struct{})
 		d.loaded = loaded
 		go func() {
+			began := time.Now()
 			var rec Recognizer
 			var err error
 			if d.Open != nil {
@@ -274,6 +288,7 @@ func (d *Driver) recognizer() (Recognizer, error) {
 			} else {
 				rec, err = d.openSherpa()
 			}
+			logx.Took(slog.LevelInfo, "dictation model loaded", began, "err", err)
 			d.mu.Lock()
 			d.rec, d.recErr = rec, err
 			if err != nil {

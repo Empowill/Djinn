@@ -113,6 +113,7 @@ func (s *Service) Start(
 		err = stream.Send(&dictationv1.DictationServiceStartResponse{
 			Kind: kinds[ev.Kind], Utterance: int32(ev.Utterance), Text: ev.Text,
 			LatencyMs: ev.Latency.Milliseconds(), ComputeMs: ev.Compute.Milliseconds(), Error: ev.Error,
+			Level: ev.Loudness, Speech: ev.Speech,
 		})
 	}
 	return err
@@ -122,6 +123,8 @@ var kinds = map[EventKind]dictationv1.DictationEventKind{
 	Partial: dictationv1.DictationEventKind_DICTATION_EVENT_KIND_PARTIAL,
 	Final:   dictationv1.DictationEventKind_DICTATION_EVENT_KIND_FINAL,
 	Failed:  dictationv1.DictationEventKind_DICTATION_EVENT_KIND_FAILED,
+	Level:   dictationv1.DictationEventKind_DICTATION_EVENT_KIND_LEVEL,
+	Ready:   dictationv1.DictationEventKind_DICTATION_EVENT_KIND_READY,
 }
 
 func (s *Service) Stop(
