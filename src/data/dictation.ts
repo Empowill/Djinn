@@ -81,3 +81,23 @@ export function percentOf(done: bigint, total: bigint): number {
   const p = Number((done * 100n) / total);
   return Math.max(0, Math.min(100, p));
 }
+
+// The meter of a dictation (dictation.tsx): METER_BARS bars, lit by the loudness of the microphone's sound, about ten
+// times a second; METER_SPEECH is added to the lit count while the sound is speech, loud enough to be transcribed.
+export const METER_BARS = 5;
+export const METER_SPEECH = 8;
+
+// levelBars is how many bars a sound lights, from its root mean square (0 to 1, full scale), in steps of 8 dB from
+// -62 dB: a quiet room's noise (about -63 dB) lights none, a voice at a laptop's microphone (-46 to -37 dB) two to
+// four, a loud one all five. No sound at all lights none.
+export function levelBars(rms: number): number {
+  if (!(rms > 0)) return 0;
+  const db = 20 * Math.log10(rms);
+  return Math.max(0, Math.min(METER_BARS, Math.ceil((db + 62) / 8)));
+}
+
+// meterOf is the meter's shape for a level: its lit bars, plus METER_SPEECH for speech.
+export function meterOf(rms: number, speech: boolean): number {
+  const bars = levelBars(rms);
+  return bars + (speech && bars > 0 ? METER_SPEECH : 0);
+}

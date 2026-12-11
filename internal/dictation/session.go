@@ -1,6 +1,8 @@
 package dictation
 
 import (
+	"math"
+	"strings"
 	"sync"
 	"time"
 )
@@ -21,6 +23,8 @@ const (
 	maxPartialCompute = 2 * time.Second
 	// A partial that ends between marginAfter and coverMax seconds after the speech serves as its final.
 	coverMax = 0.6
+	// levelEvery is how often a dictation tells how loud its sound is: the window's meter moves with the voice.
+	levelEvery = 100 * time.Millisecond
 )
 
 // Recognizer turns an utterance, mono float32 at 16 kHz, into text.
@@ -38,6 +42,10 @@ const (
 	Final
 	// Failed says a computation failed; dictation goes on.
 	Failed
+	// Level tells how loud the sound was since the last Level, and whether it was speech.
+	Level
+	// Ready says the recognizer is loaded: the text follows.
+	Ready
 )
 
 // Event is what a dictation tells its field.
@@ -55,6 +63,10 @@ type Event struct {
 	Speculated bool
 	// Error says why a computation failed (Failed).
 	Error string
+	// Loudness is, for a Level, the root mean square of the sound since the last one: 0 when no sound came.
+	Loudness float32
+	// Speech is, for a Level, whether the segmenter counts the sound as speech: loud enough over the noise.
+	Speech bool
 }
 
 type utterance struct{ seg, start, end int }
@@ -100,6 +112,22 @@ type session struct {
 	ending      bool
 	done        chan struct{}
 	pending     []Event
+	// The sound since the last Level: its sum of squares and its number of samples.
+	levelSum float64
+	levelN   int
+	// What the dictation heard, for its line in the log once it ends.
+	tally tally
+}
+
+// tally is what a dictation heard and said: told in the log once it ends, without its words.
+type tally struct {
+	sound    time.Duration
+	loudest  float64
+	speech   time.Duration
+	partials int
+	finals   int
+	words    int
+	failures int
 }
 
 func newSession(emit func(Event)) *session {
@@ -109,13 +137,60 @@ func newSession(emit func(Event)) *session {
 	}
 }
 
-// start runs the session's computations until it ends (finish, then all finals out) or close.
-func (s *session) start() { go s.pump() }
+// start runs the session's computations until it ends (finish, then all finals out) or close, and tells how loud its
+// sound is meanwhile; done closes once both have stopped.
+func (s *session) start() {
+	stop := make(chan struct{})
+	metered := make(chan struct{})
+	go func() {
+		defer close(metered)
+		s.meter(stop)
+	}()
+	go func() {
+		s.pump()
+		close(stop)
+		<-metered
+		close(s.done)
+	}()
+}
+
+// meter emits a Level every levelEvery until stop, or until the sound ends: the loudness of the sound pushed since the
+// last one, 0 when none came (a microphone that sends nothing shows as such).
+func (s *session) meter(stop <-chan struct{}) {
+	tick := time.NewTicker(levelEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-tick.C:
+		}
+		s.mu.Lock()
+		over := s.ending || s.closed
+		level := 0.0
+		// Speech was heard since the last Level: sound came, and its last spoken frame ends within it.
+		speech := s.levelN > 0 && s.seg.speaking && float64(s.seg.total-s.seg.last) <= levelEvery.Seconds()*sampleRate
+		if s.levelN > 0 {
+			level = math.Sqrt(s.levelSum / float64(s.levelN))
+		}
+		s.levelSum, s.levelN = 0, 0
+		s.tally.loudest = max(s.tally.loudest, level)
+		if speech {
+			s.tally.speech += levelEvery
+		}
+		s.mu.Unlock()
+		if over {
+			continue
+		}
+		s.emit(Event{Kind: Level, Utterance: -1, Loudness: float32(level), Speech: speech})
+	}
+}
 
 // setRecognizer hands the session its recognizer once loaded: sound pushed meanwhile waits for it.
 func (s *session) setRecognizer(r Recognizer) {
 	s.mu.Lock()
 	s.rec = r
+	s.pending = append(s.pending, Event{Kind: Ready, Utterance: -1})
 	s.mu.Unlock()
 	s.poke()
 }
@@ -132,6 +207,10 @@ func (s *session) push(samples []float32) {
 	s.mu.Lock()
 	s.sound = append(s.sound, samples...)
 	s.total += len(samples)
+	for _, x := range samples {
+		s.levelSum += float64(x) * float64(x)
+	}
+	s.levelN += len(samples)
 	t := s.now().Add(-seconds(float64(s.total) / sampleRate))
 	if !s.hasT0 || t.Before(s.t0) {
 		s.t0, s.hasT0 = t, true
@@ -316,6 +395,17 @@ func (s *session) flush() {
 	s.mu.Lock()
 	out := s.pending
 	s.pending = nil
+	for _, ev := range out {
+		switch ev.Kind {
+		case Partial:
+			s.tally.partials++
+		case Final:
+			s.tally.finals++
+			s.tally.words += len(strings.Fields(ev.Text))
+		case Failed:
+			s.tally.failures++
+		}
+	}
 	s.mu.Unlock()
 	for _, ev := range out {
 		s.emit(ev)
@@ -323,7 +413,6 @@ func (s *session) flush() {
 }
 
 func (s *session) pump() {
-	defer close(s.done)
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
 	for {
@@ -394,3 +483,12 @@ func (s *session) pump() {
 }
 
 func seconds(f float64) time.Duration { return time.Duration(f * float64(time.Second)) }
+
+// heard is what the session heard and said so far, for the log.
+func (s *session) heard() tally {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.tally
+	t.sound = seconds(float64(s.total) / sampleRate)
+	return t
+}

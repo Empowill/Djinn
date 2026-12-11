@@ -1676,6 +1676,10 @@ html[data-theme="light"] .wish-composer-caret {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* A field that dictates (dictation.tsx) shows the words heard where this placeholder plays: it hides under them. */
+.wish-composer:has(> [data-dictating]) .wish-composer-placeholder {
+  visibility: hidden;
+}
 .wish-composer-caret {
   position: absolute;
   top: 0;

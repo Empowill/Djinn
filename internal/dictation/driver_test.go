@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"slices"
 	"testing"
 	"time"
 )
@@ -57,7 +58,8 @@ func fakeDriver(mic Microphone) *Driver {
 	return &Driver{Mic: mic, Open: func() (Recognizer, error) { return &words{}, nil }, FirstSound: time.Second}
 }
 
-// collect reads a dictation's events until they close.
+// collect reads a dictation's events until they close, its levels and its ready aside (TestSessionMeter and
+// TestDriverStart check them).
 func collect(t *testing.T, d *Dictation) []Event {
 	t.Helper()
 	var out []Event
@@ -68,7 +70,9 @@ func collect(t *testing.T, d *Dictation) []Event {
 			if !ok {
 				return out
 			}
-			out = append(out, ev)
+			if ev.Kind != Level && ev.Kind != Ready {
+				out = append(out, ev)
+			}
 		case <-timeout:
 			t.Fatal("the dictation did not end within a minute")
 		}
@@ -116,6 +120,35 @@ func TestDriverStart(t *testing.T) {
 		judge(t, events)
 		if d.Active() != "" {
 			t.Errorf("active field %q after the end of the recording", d.Active())
+		}
+	})
+	t.Run("says its model is ready before its text", func(t *testing.T) {
+		t.Parallel()
+		// The window says the model loads until then: the first dictation after a while waits for it (W1932).
+		loaded := make(chan struct{})
+		d := fakeDriver(recording(speech(2, [2]float64{0.3, 1.5}), 5))
+		d.Open = func() (Recognizer, error) {
+			<-loaded
+			return &words{}, nil
+		}
+		dict, err := d.Start(t.Context(), "f")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var kinds []EventKind
+		for ev := range dict.Events {
+			if ev.Kind == Level {
+				if len(kinds) == 0 {
+					close(loaded) // Sound comes while the model loads.
+					kinds = append(kinds, Level)
+				}
+				continue
+			}
+			kinds = append(kinds, ev.Kind)
+		}
+		if len(kinds) < 3 || kinds[0] != Level || kinds[1] != Ready || !slices.Contains(kinds[2:], Final) ||
+			slices.Contains(kinds[2:], Ready) {
+			t.Errorf("events %v: want a level while the model loads, then ready once, then the text", kinds)
 		}
 	})
 	t.Run("one dictation at a time", func(t *testing.T) {
@@ -287,6 +320,9 @@ func TestDriverStop(t *testing.T) {
 		}
 		// Stopped once the utterance is under way: its first partial is out.
 		first, ok := <-dict.Events
+		for ok && (first.Kind == Level || first.Kind == Ready) {
+			first, ok = <-dict.Events
+		}
 		if !ok || first.Kind != Partial {
 			t.Fatalf("first event %+v, want a partial", first)
 		}

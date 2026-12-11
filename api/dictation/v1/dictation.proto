@@ -74,6 +74,12 @@ enum DictationEventKind {
   DICTATION_EVENT_KIND_FINAL = 3;
   // Something failed, said in error: a computation, the microphone, the model. The dictation goes on if it can.
   DICTATION_EVENT_KIND_FAILED = 4;
+  // How loud the microphone's sound was over the last tenth of a second, in level and speech: about ten a second
+  // while it listens, a level of 0 when no sound came.
+  DICTATION_EVENT_KIND_LEVEL = 5;
+  // The speech engine is loaded: the text follows. The first dictation after a while waits for its model, some
+  // seconds (more on a busy machine), its sound kept meanwhile.
+  DICTATION_EVENT_KIND_READY = 6;
 }
 
 message DictationServiceStartResponse {
@@ -87,6 +93,10 @@ message DictationServiceStartResponse {
   int64 compute_ms = 5;
   // Why it failed (FAILED).
   string error = 6;
+  // For LEVEL: the root mean square of the sound, from 0 (silence, or no sound at all) to 1 (full scale).
+  float level = 7;
+  // For LEVEL: the sound is speech, loud enough over the noise to be transcribed.
+  bool speech = 8;
 }
 
 message DictationServiceStopRequest {

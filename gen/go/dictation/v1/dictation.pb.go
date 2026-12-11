@@ -40,6 +40,12 @@ const (
 	DictationEventKind_DICTATION_EVENT_KIND_FINAL DictationEventKind = 3
 	// Something failed, said in error: a computation, the microphone, the model. The dictation goes on if it can.
 	DictationEventKind_DICTATION_EVENT_KIND_FAILED DictationEventKind = 4
+	// How loud the microphone's sound was over the last tenth of a second, in level and speech: about ten a second
+	// while it listens, a level of 0 when no sound came.
+	DictationEventKind_DICTATION_EVENT_KIND_LEVEL DictationEventKind = 5
+	// The speech engine is loaded: the text follows. The first dictation after a while waits for its model, some
+	// seconds (more on a busy machine), its sound kept meanwhile.
+	DictationEventKind_DICTATION_EVENT_KIND_READY DictationEventKind = 6
 )
 
 // Enum value maps for DictationEventKind.
@@ -50,6 +56,8 @@ var (
 		2: "DICTATION_EVENT_KIND_PARTIAL",
 		3: "DICTATION_EVENT_KIND_FINAL",
 		4: "DICTATION_EVENT_KIND_FAILED",
+		5: "DICTATION_EVENT_KIND_LEVEL",
+		6: "DICTATION_EVENT_KIND_READY",
 	}
 	DictationEventKind_value = map[string]int32{
 		"DICTATION_EVENT_KIND_UNSPECIFIED": 0,
@@ -57,6 +65,8 @@ var (
 		"DICTATION_EVENT_KIND_PARTIAL":     2,
 		"DICTATION_EVENT_KIND_FINAL":       3,
 		"DICTATION_EVENT_KIND_FAILED":      4,
+		"DICTATION_EVENT_KIND_LEVEL":       5,
+		"DICTATION_EVENT_KIND_READY":       6,
 	}
 )
 
@@ -340,7 +350,11 @@ type DictationServiceStartResponse struct {
 	// Milliseconds the speech engine took on this text.
 	ComputeMs int64 `protobuf:"varint,5,opt,name=compute_ms,json=computeMs,proto3" json:"compute_ms,omitempty"`
 	// Why it failed (FAILED).
-	Error         string `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
+	Error string `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
+	// For LEVEL: the root mean square of the sound, from 0 (silence, or no sound at all) to 1 (full scale).
+	Level float32 `protobuf:"fixed32,7,opt,name=level,proto3" json:"level,omitempty"`
+	// For LEVEL: the sound is speech, loud enough over the noise to be transcribed.
+	Speech        bool `protobuf:"varint,8,opt,name=speech,proto3" json:"speech,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -415,6 +429,20 @@ func (x *DictationServiceStartResponse) GetError() string {
 		return x.Error
 	}
 	return ""
+}
+
+func (x *DictationServiceStartResponse) GetLevel() float32 {
+	if x != nil {
+		return x.Level
+	}
+	return 0
+}
+
+func (x *DictationServiceStartResponse) GetSpeech() bool {
+	if x != nil {
+		return x.Speech
+	}
+	return false
 }
 
 type DictationServiceStopRequest struct {
@@ -527,7 +555,7 @@ const file_dictation_v1_dictation_proto_rawDesc = "" +
 	"totalBytes\"@\n" +
 	"\x1cDictationServiceStartRequest\x12 \n" +
 	"\x05field\x18\x01 \x01(\tB\n" +
-	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\x05field\"\xdb\x01\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\x05field\"\x89\x02\n" +
 	"\x1dDictationServiceStartResponse\x124\n" +
 	"\x04kind\x18\x01 \x01(\x0e2 .dictation.v1.DictationEventKindR\x04kind\x12\x1c\n" +
 	"\tutterance\x18\x02 \x01(\x05R\tutterance\x12\x12\n" +
@@ -536,18 +564,22 @@ const file_dictation_v1_dictation_proto_rawDesc = "" +
 	"latency_ms\x18\x04 \x01(\x03R\tlatencyMs\x12\x1d\n" +
 	"\n" +
 	"compute_ms\x18\x05 \x01(\x03R\tcomputeMs\x12\x14\n" +
-	"\x05error\x18\x06 \x01(\tR\x05error\"?\n" +
+	"\x05error\x18\x06 \x01(\tR\x05error\x12\x14\n" +
+	"\x05level\x18\a \x01(\x02R\x05level\x12\x16\n" +
+	"\x06speech\x18\b \x01(\bR\x06speech\"?\n" +
 	"\x1bDictationServiceStopRequest\x12 \n" +
 	"\x05field\x18\x01 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\x05field\"8\n" +
 	"\x1cDictationServiceStopResponse\x12\x18\n" +
-	"\astopped\x18\x01 \x01(\bR\astopped*\xc1\x01\n" +
+	"\astopped\x18\x01 \x01(\bR\astopped*\x81\x02\n" +
 	"\x12DictationEventKind\x12$\n" +
 	" DICTATION_EVENT_KIND_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eDICTATION_EVENT_KIND_LISTENING\x10\x01\x12 \n" +
 	"\x1cDICTATION_EVENT_KIND_PARTIAL\x10\x02\x12\x1e\n" +
 	"\x1aDICTATION_EVENT_KIND_FINAL\x10\x03\x12\x1f\n" +
-	"\x1bDICTATION_EVENT_KIND_FAILED\x10\x042\xbc\x03\n" +
+	"\x1bDICTATION_EVENT_KIND_FAILED\x10\x04\x12\x1e\n" +
+	"\x1aDICTATION_EVENT_KIND_LEVEL\x10\x05\x12\x1e\n" +
+	"\x1aDICTATION_EVENT_KIND_READY\x10\x062\xbc\x03\n" +
 	"\x10DictationService\x12i\n" +
 	"\x06Status\x12+.dictation.v1.DictationServiceStatusRequest\x1a,.dictation.v1.DictationServiceStatusResponse\"\x04\xc8\xf3\x18\x02\x12n\n" +
 	"\aInstall\x12,.dictation.v1.DictationServiceInstallRequest\x1a-.dictation.v1.DictationServiceInstallResponse\"\x04\xc8\xf3\x18\x020\x01\x12h\n" +

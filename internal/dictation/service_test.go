@@ -41,9 +41,14 @@ func TestServiceDictates(t *testing.T) {
 		t.Fatal(err)
 	}
 	var kinds []dictationv1.DictationEventKind
-	stopped := false
+	stopped, heard := false, false
 	for stream.Receive() {
 		msg := stream.Msg()
+		// The levels come beside the text, about ten a second: the window's meter.
+		if msg.GetKind() == dictationv1.DictationEventKind_DICTATION_EVENT_KIND_LEVEL {
+			heard = heard || msg.GetLevel() > 0.1 && msg.GetSpeech()
+			continue
+		}
 		kinds = append(kinds, msg.GetKind())
 		if msg.GetKind() == dictationv1.DictationEventKind_DICTATION_EVENT_KIND_FINAL && !stopped {
 			status, err := c.Status(ctx, connect.NewRequest(&dictationv1.DictationServiceStatusRequest{}))
@@ -63,6 +68,9 @@ func TestServiceDictates(t *testing.T) {
 	if len(kinds) < 4 || kinds[0] != dictationv1.DictationEventKind_DICTATION_EVENT_KIND_LISTENING ||
 		kinds[len(kinds)-1] != dictationv1.DictationEventKind_DICTATION_EVENT_KIND_FINAL {
 		t.Errorf("events %v: want listening, partials and finals, the last a final", kinds)
+	}
+	if !heard {
+		t.Error("no level of speech: the window's meter would not move")
 	}
 }
 
