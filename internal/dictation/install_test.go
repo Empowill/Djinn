@@ -54,6 +54,7 @@ func fakeRemote(t *testing.T) (*httptest.Server, []download, engineWheel, *atomi
 }
 
 func TestInstallDownloadsOnce(t *testing.T) {
+	t.Parallel()
 	srv, model, wheel, requests := fakeRemote(t)
 	p := PathsIn(t.TempDir())
 	var last, total int64
@@ -83,6 +84,7 @@ func TestInstallDownloadsOnce(t *testing.T) {
 }
 
 func TestInstallRefusesABadChecksum(t *testing.T) {
+	t.Parallel()
 	srv, model, wheel, _ := fakeRemote(t)
 	model[1].sha256 = sum("other tokens")
 	p := PathsIn(t.TempDir())
@@ -99,6 +101,7 @@ func TestInstallRefusesABadChecksum(t *testing.T) {
 }
 
 func TestInstallWithoutEngineForTheSystem(t *testing.T) {
+	t.Parallel()
 	srv, model, _, _ := fakeRemote(t)
 	err := PathsIn(t.TempDir()).install(t.Context(), srv.Client(), nil, srv.URL+"/model/", model, engineWheel{})
 	if !errors.Is(err, ErrUnsupported) {

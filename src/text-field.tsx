@@ -25,6 +25,7 @@ import {
 } from "react";
 
 import { NOTE_MAX } from "./data/format";
+import { clipTo } from "./data/dictation";
 import { useDictation } from "./dictation";
 import { onTextSize } from "./text-size";
 
@@ -237,9 +238,15 @@ function useField<E extends HTMLTextAreaElement | HTMLInputElement>(
     setCount(countOf(value.length, max));
     onText(value);
   };
-  const dictation = useDictation(field, (value) => {
+  const dictation = useDictation(field, (said) => {
     const el = field.current;
     if (!el) return;
+    // Written by script, the text is not cut by the browser: it keeps the field's limit (a TextLine's comes in its
+    // props, on the element).
+    const value = clipTo(
+      said,
+      max ?? (typeof el.maxLength === "number" ? el.maxLength : undefined),
+    );
     el.value = value;
     change(value);
     written?.();

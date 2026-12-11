@@ -179,6 +179,20 @@ test("the calm gate holds the eye while you type, press, read a dialog, or the w
     assert.equal(calmWait({ ...calm, [held]: true }), Infinity, held);
   assert.equal(calmWait({ ...calm, quietUntil: 1700 }), 700);
   assert.equal(calmWait({ ...calm, quietUntil: 1200, flyingUntil: 1500 }), 500);
+  // A field that dictates calls the eye to its microphone, from a dialog too; a button down or the window at rest
+  // still hold it.
+  for (const free of ["typing", "dialog"])
+    assert.equal(
+      calmWait({ ...calm, toDictation: true, [free]: true }),
+      0,
+      free,
+    );
+  for (const held of ["pressed", "still"])
+    assert.equal(
+      calmWait({ ...calm, toDictation: true, [held]: true }),
+      Infinity,
+      held,
+    );
 });
 
 test("an eye out of sight leaves from the edge of the view", () => {

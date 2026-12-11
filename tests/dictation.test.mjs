@@ -14,7 +14,7 @@ export { createRoot } from "react-dom/client";
 export { DjinnProvider } from "@/src/data/djinn.tsx";
 export { TextField, TextLine, useTyped, hasText } from "@/src/text-field.tsx";
 export { resetDictation } from "@/src/dictation.tsx";
-export { dictationKey, joinFinal, partialAfter, percentOf } from "@/src/data/dictation.ts";
+export { clipTo, dictationKey, joinFinal, partialAfter, percentOf } from "@/src/data/dictation.ts";
 export { eyeTarget, DICTATION_PERCH } from "@/src/data/eye.ts";
 export { DictationEventKind } from "@/gen/ts/dictation/v1/dictation_pb.ts";`,
 );
@@ -93,6 +93,19 @@ test("joinFinal and partialAfter join the words to the text with one space", () 
   assert.equal(s.partialAfter("Hello.", " "), "");
   assert.equal(s.percentOf(50n, 200n), 25);
   assert.equal(s.percentOf(5n, 0n), 0);
+});
+
+test("clipTo cuts dictated text to the field's limit, never through a character", () => {
+  assert.equal(s.clipTo("Hello.", undefined), "Hello.");
+  assert.equal(s.clipTo("Hello.", -1), "Hello.", "no maxLength attribute");
+  assert.equal(s.clipTo("Hello.", 6), "Hello.");
+  assert.equal(s.clipTo("Hello. Again.", 6), "Hello.");
+  assert.equal(
+    s.clipTo("ab\u{1F600}", 3),
+    "ab",
+    "a surrogate pair is not split",
+  );
+  assert.equal(s.clipTo("Hello.", 0), "");
 });
 
 test("eyeTarget: a field that dictates holds the eye with its microphone, at its place or by the field", () => {
@@ -187,12 +200,19 @@ function fakeDictation({
     stop: async (req) => {
       calls.push(`stop ${req.field}`);
       if (fake.lastFinal !== undefined)
-        queue.push({ kind: K.FINAL, text: fake.lastFinal });
+        queue.push({
+          kind: K.FINAL,
+          utterance: fake.utterance,
+          text: fake.lastFinal,
+        });
       closed = true;
       poke();
       return { stopped: true };
     },
+    // The utterance of the last event sent: the last final, at stop, is its.
+    utterance: 0,
     send: (event) => {
+      fake.utterance = event.utterance ?? fake.utterance;
       queue.push(event);
       poke();
     },
@@ -224,9 +244,17 @@ const settle = () =>
   s.act(() => new Promise((resolve) => setTimeout(resolve, 5)));
 
 // mount renders a field inside a Djinn whose DictationService is fake, its owner keeping its text in useTyped.
-async function mount(fake, field = s.TextField) {
+async function mount(fake, field = s.TextField, fieldProps = {}) {
   s.resetDictation();
   const container = setupMockDom();
+  // The window's listeners, for a click anywhere.
+  const listeners = new Map();
+  globalThis.addEventListener = (type, fn) => {
+    if (!listeners.has(type)) listeners.set(type, new Set());
+    listeners.get(type).add(fn);
+  };
+  globalThis.removeEventListener = (type, fn) =>
+    listeners.get(type)?.delete(fn);
   // The ghost is a portal into the body: its elements are made from the body's document.
   globalThis.document.body.ownerDocument = globalThis.document;
   const seen = { typed: undefined, ownKeys: [] };
@@ -234,6 +262,7 @@ async function mount(fake, field = s.TextField) {
     const typed = s.useTyped(s.hasText);
     seen.typed = typed;
     return h(field, {
+      ...fieldProps,
       text: typed.text,
       onText: typed.type,
       onKeyDown: (event) => seen.ownKeys.push(event.key),
@@ -273,13 +302,21 @@ async function mount(fake, field = s.TextField) {
         .split(" ")
         .includes(cls),
     );
+  // click is a pointer down anywhere, then what the clicked button does.
+  const click = async (then = () => {}) => {
+    await s.act(async () => {
+      for (const fn of [...(listeners.get("pointerdown") ?? [])]) fn({});
+      then();
+    });
+    await settle();
+  };
   const end = async () => {
     s.act(() => root.unmount());
     await new Promise((r) => setTimeout(r, 30));
     for (const handle of process._getActiveHandles())
       if (handle?.constructor?.name === "MessagePort") handle.unref();
   };
-  return { el, seen, press, type, ghost, end };
+  return { el, seen, press, type, ghost, click, end };
 }
 
 for (const [name, field] of [
@@ -398,6 +435,62 @@ test("Escape stops the dictation and never reaches the owner; another key cancel
     assert.deepEqual(m.seen.ownKeys, ["Enter"]);
     assert.equal(m.el.value, "", "what it heard after is not written");
     assert.equal(m.ghost("dictation-ghost"), undefined);
+  } finally {
+    await m.end();
+  }
+});
+
+test("a click on Send sends the words still grey, and their final is not written into the emptied field", async () => {
+  const fake = fakeDictation();
+  const m = await mount(fake);
+  try {
+    assert.equal(await m.press(" "), true);
+    fake.send({ kind: K.FINAL, utterance: 0, text: "Hello." });
+    fake.send({ kind: K.PARTIAL, utterance: 1, text: "send thi" });
+    await settle();
+    fake.lastFinal = "Send this.";
+    let sent;
+    // Send reads the field at once, then empties it.
+    await m.click(() => {
+      sent = m.seen.typed.read();
+      m.seen.typed.type("");
+    });
+    await m.type("");
+    await settle();
+    assert.equal(sent, "Hello. send thi", "the grey words go with the message");
+    assert.equal(
+      m.el.value,
+      "",
+      "their final is not written into the emptied field",
+    );
+    assert.equal(m.ghost("dictation-ghost"), undefined, "the dictation ended");
+
+    // A click elsewhere: the final replaces the words written grey.
+    await m.type("");
+    assert.equal(await m.press(" "), true);
+    fake.send({ kind: K.PARTIAL, utterance: 0, text: "clik" });
+    await settle();
+    fake.lastFinal = "Click.";
+    await m.click();
+    assert.equal(m.el.value, "Click.");
+  } finally {
+    await m.end();
+  }
+});
+
+test("dictated text keeps the field's maxLength", async () => {
+  const fake = fakeDictation();
+  const m = await mount(fake, s.TextField, { maxLength: 10 });
+  try {
+    assert.equal(await m.press(" "), true);
+    fake.send({ kind: K.FINAL, utterance: 0, text: "Hello world." });
+    await settle();
+    assert.equal(m.el.value, "Hello worl");
+    assert.equal(m.seen.typed.read(), "Hello worl", "its owner hears it cut");
+    fake.send({ kind: K.FINAL, utterance: 1, text: "Again." });
+    await settle();
+    assert.equal(m.el.value, "Hello worl", "full, it takes no more");
+    await m.press("Escape");
   } finally {
     await m.end();
   }

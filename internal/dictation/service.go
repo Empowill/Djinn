@@ -3,6 +3,7 @@ package dictation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"sync"
 
@@ -14,9 +15,46 @@ import (
 	"github.com/empowill/djinn/internal/plan"
 )
 
-// Handler returns the Connect handler of DictationService on d, and its path prefix.
+// Handler returns the Connect handler of DictationService on d, and its path prefix. Only the window dictates: a
+// worker opens no microphone (windowOnly).
 func Handler(d *Driver) (string, http.Handler) {
-	return dictationv1connect.NewDictationServiceHandler(&Service{d: d}, connect.WithInterceptors(plan.Validate))
+	return dictationv1connect.NewDictationServiceHandler(&Service{d: d},
+		connect.WithInterceptors(windowOnly{}, plan.Validate))
+}
+
+// windowOnly refuses every DictationService call of a worker, unary and streaming: plan.WorkerGuard intercepts the
+// unary calls only, and Start and Install stream.
+type windowOnly struct{}
+
+func (windowOnly) refuse(ctx context.Context, procedure string) error {
+	if plan.CallerFromContext(ctx) == nil {
+		return nil
+	}
+	return connect.NewError(connect.CodePermissionDenied, fmt.Errorf(
+		"a worker cannot call %s: only the window dictates", procedure,
+	))
+}
+
+func (w windowOnly) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
+	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+		if err := w.refuse(ctx, req.Spec().Procedure); err != nil {
+			return nil, err
+		}
+		return next(ctx, req)
+	}
+}
+
+func (windowOnly) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
+	return next
+}
+
+func (w windowOnly) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
+	return func(ctx context.Context, conn connect.StreamingHandlerConn) error {
+		if err := w.refuse(ctx, conn.Spec().Procedure); err != nil {
+			return err
+		}
+		return next(ctx, conn)
+	}
 }
 
 // Service implements DictationService.

@@ -12,8 +12,8 @@ import (
 // chunk is the sound a microphone hands over at once: 20 ms.
 const chunk = sampleRate / 50
 
-// dictate feeds sound to a session in chunks of 20 ms, at the pace of a microphone when realTime (else five times
-// faster), then ends it and returns its events once its finals are out.
+// dictate feeds sound to a session in chunks of 20 ms, one per tick, at the pace of a microphone when realTime (else
+// five times faster), then ends it and returns its events once its finals are out.
 func dictate(t *testing.T, rec Recognizer, sound []float32, realTime bool) []Event {
 	t.Helper()
 	var mu sync.Mutex
@@ -29,9 +29,12 @@ func dictate(t *testing.T, rec Recognizer, sound []float32, realTime bool) []Eve
 	if !realTime {
 		pace /= 5
 	}
-	began := time.Now()
+	tick := time.NewTicker(pace)
+	defer tick.Stop()
 	for i := 0; i < len(sound); i += chunk {
-		time.Sleep(time.Until(began.Add(time.Duration(i/chunk) * pace)))
+		if i > 0 {
+			<-tick.C
+		}
 		s.push(sound[i:min(i+chunk, len(sound))])
 	}
 	s.finish()
@@ -98,7 +101,7 @@ func median(d []time.Duration) time.Duration {
 	return s[len(s)/2]
 }
 
-// words is a recognizer that hears one word per 200 ms of sound, and takes 10 ms to.
+// words is a recognizer that hears one word per 200 ms of sound, at once.
 type words struct {
 	mu    sync.Mutex
 	calls int
@@ -108,7 +111,6 @@ func (w *words) Transcribe(samples []float32) (string, error) {
 	w.mu.Lock()
 	w.calls++
 	w.mu.Unlock()
-	time.Sleep(10 * time.Millisecond)
 	n := len(samples) / (sampleRate / 5)
 	return strings.TrimSpace(strings.Repeat("word ", n)), nil
 }
@@ -129,6 +131,7 @@ func speech(end float64, bursts ...[2]float64) []float32 {
 }
 
 func TestSegmenterCutsUtterances(t *testing.T) {
+	t.Parallel()
 	s := newSegmenter()
 	var evs []segment
 	sound := speech(4, [2]float64{0.5, 1.5}, [2]float64{1.6, 2}, [2]float64{3, 3.4})
@@ -151,6 +154,7 @@ func TestSegmenterCutsUtterances(t *testing.T) {
 }
 
 func TestSegmenterCutsLongSpeech(t *testing.T) {
+	t.Parallel()
 	s := newSegmenter()
 	var ends int
 	sound := speech(17, [2]float64{0.5, 17})
@@ -167,6 +171,7 @@ func TestSegmenterCutsLongSpeech(t *testing.T) {
 }
 
 func TestSessionPartialsThenOneFinal(t *testing.T) {
+	t.Parallel()
 	sound := speech(5, [2]float64{0.5, 2}, [2]float64{3, 4})
 	events := dictate(t, &words{}, sound, false)
 	judge(t, events)
@@ -183,6 +188,7 @@ func TestSessionPartialsThenOneFinal(t *testing.T) {
 }
 
 func TestSessionWaitsForItsRecognizer(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	var events []Event
 	s := newSession(func(ev Event) {
@@ -196,7 +202,7 @@ func TestSessionWaitsForItsRecognizer(t *testing.T) {
 		s.push(sound[i:min(i+chunk, len(sound))])
 	}
 	s.finish()
-	time.Sleep(100 * time.Millisecond)
+	// A session that ended without its recognizer would emit no final: the one final checked below says it waited.
 	select {
 	case <-s.done:
 		t.Fatal("the session ended without its recognizer")
@@ -216,6 +222,7 @@ func TestSessionWaitsForItsRecognizer(t *testing.T) {
 }
 
 func TestReadWAVResamples(t *testing.T) {
+	t.Parallel()
 	// 48 kHz stereo, 16 bits: 4800 frames, 0.1 s.
 	var b strings.Builder
 	data := make([]byte, 4800*2*2)

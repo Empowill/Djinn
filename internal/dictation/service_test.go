@@ -1,6 +1,7 @@
 package dictation
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -10,14 +11,21 @@ import (
 
 	dictationv1 "github.com/empowill/djinn/gen/go/dictation/v1"
 	"github.com/empowill/djinn/gen/go/dictation/v1/dictationv1connect"
+	"github.com/empowill/djinn/internal/plan"
 )
 
-// serve serves d through Connect, as djinn up does.
-func serve(t *testing.T, d *Driver) dictationv1connect.DictationServiceClient {
+// serve serves d through Connect, as djinn up does; with a caller, every request comes from that worker.
+func serve(t *testing.T, d *Driver, caller ...*plan.WorkerCaller) dictationv1connect.DictationServiceClient {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.Handle(Handler(d))
-	srv := httptest.NewServer(mux)
+	var h http.Handler = mux
+	if len(caller) > 0 {
+		h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mux.ServeHTTP(w, r.WithContext(plan.WithCaller(r.Context(), caller[0])))
+		})
+	}
+	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	return dictationv1connect.NewDictationServiceClient(srv.Client(), srv.URL)
 }
@@ -25,7 +33,8 @@ func serve(t *testing.T, d *Driver) dictationv1connect.DictationServiceClient {
 // TestServiceDictates drives a dictation through Connect, as the window does: listening, partials, finals, then the
 // end of the stream once stopped.
 func TestServiceDictates(t *testing.T) {
-	c := serve(t, fakeDriver(recording(speech(30, [2]float64{0.3, 1.5}, [2]float64{2.5, 30}), 1)))
+	t.Parallel()
+	c := serve(t, fakeDriver(recording(speech(30, [2]float64{0.3, 1.5}, [2]float64{2.5, 30}), 5)))
 	ctx := t.Context()
 	stream, err := c.Start(ctx, connect.NewRequest(&dictationv1.DictationServiceStartRequest{Field: "wish-note"}))
 	if err != nil {
@@ -58,6 +67,7 @@ func TestServiceDictates(t *testing.T) {
 }
 
 func TestServiceErrors(t *testing.T) {
+	t.Parallel()
 	d := &Driver{Mic: silentMic, Paths: PathsIn(t.TempDir()), FirstSound: 50 * time.Millisecond}
 	c := serve(t, d)
 	ctx := t.Context()
@@ -89,4 +99,44 @@ func TestServiceErrors(t *testing.T) {
 	if err != nil || status.Msg.GetInstalled() || status.Msg.GetActiveField() != "" {
 		t.Errorf("status: %v %v", status, err)
 	}
+}
+
+// TestHandlerRefusesWorkers: a worker opens no microphone, downloads no model, stops no dictation, nor reads their
+// status; the streams are refused as the unary calls are.
+func TestHandlerRefusesWorkers(t *testing.T) {
+	t.Parallel()
+	opened := make(chan *io.PipeWriter, 1)
+	c := serve(t, fakeDriver(heldMic(opened)), &plan.WorkerCaller{TaskID: "T1", WishID: "W1"})
+	ctx := t.Context()
+	denied := func(name string, err error) {
+		t.Helper()
+		if connect.CodeOf(err) != connect.CodePermissionDenied {
+			t.Errorf("%s by a worker: %v, want permission denied", name, err)
+		}
+	}
+	stream, err := c.Start(ctx, connect.NewRequest(&dictationv1.DictationServiceStartRequest{Field: "f"}))
+	if err == nil {
+		for stream.Receive() {
+			t.Errorf("event %v", stream.Msg())
+		}
+		err = stream.Err()
+	}
+	denied("Start", err)
+	select {
+	case <-opened:
+		t.Error("a worker opened the microphone")
+	default:
+	}
+	install, err := c.Install(ctx, connect.NewRequest(&dictationv1.DictationServiceInstallRequest{}))
+	if err == nil {
+		for install.Receive() {
+			t.Errorf("progress %v", install.Msg())
+		}
+		err = install.Err()
+	}
+	denied("Install", err)
+	_, err = c.Stop(ctx, connect.NewRequest(&dictationv1.DictationServiceStopRequest{Field: "f"}))
+	denied("Stop", err)
+	_, err = c.Status(ctx, connect.NewRequest(&dictationv1.DictationServiceStatusRequest{}))
+	denied("Status", err)
 }

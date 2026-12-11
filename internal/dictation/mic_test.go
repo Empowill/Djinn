@@ -11,6 +11,7 @@ import (
 
 // TestSystemMicrophone records half a second of the machine's microphone, where DJINN_DICTATION_MIC=1 says it has
 // one, then closes it: the capture program stops.
+// TestSystemMicrophone is serial: it opens the machine's one microphone.
 func TestSystemMicrophone(t *testing.T) {
 	if os.Getenv("DJINN_DICTATION_MIC") != "1" {
 		t.Skip("DJINN_DICTATION_MIC=1 not set: the machine may have no microphone")
@@ -31,6 +32,7 @@ func TestSystemMicrophone(t *testing.T) {
 	}
 }
 
+// TestMicrophoneWithoutProgram is serial: it sets PATH.
 func TestMicrophoneWithoutProgram(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	if CaptureProgram() != "" {
