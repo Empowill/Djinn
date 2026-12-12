@@ -30,8 +30,9 @@ import { useDictation } from "./dictation";
 import { onTextSize } from "./text-size";
 
 // grow fits a textarea to its text, up to its CSS max-height, then lets it scroll inside: one forced layout, the
-// text's height read once.
-function grow(textarea: HTMLTextAreaElement) {
+// text's height read once. atLeast, in the unit of its scrollHeight (text and padding), is a floor: the height of the
+// words a dictation shows grey after the text (dictation.tsx), which the field holds as if they were typed (W1940).
+function grow(textarea: HTMLTextAreaElement, atLeast?: number) {
   textarea.style.height = "auto";
   textarea.style.overflowY = "hidden";
   const style =
@@ -47,14 +48,19 @@ function grow(textarea: HTMLTextAreaElement) {
       ? (Number.parseFloat(style.borderTopWidth) || 0) +
         (Number.parseFloat(style.borderBottomWidth) || 0)
       : 0;
-  const full = textarea.scrollHeight + borders;
+  const text =
+    atLeast !== undefined && atLeast > textarea.scrollHeight
+      ? atLeast
+      : textarea.scrollHeight;
+  const full = text + borders;
   const height = Number.isFinite(maxHeight) ? Math.min(full, maxHeight) : full;
   textarea.style.height = `${height}px`;
   textarea.style.overflowY = full > height ? "auto" : "hidden";
 }
 
 // useGrowSoon gives functions to fit the textarea: soon at the next frame (for keys, debouncing forced layouts),
-// and fit now (when text is written from code, so it fits immediately without waiting for a frame).
+// and fit now (when text is written from code, so it fits immediately without waiting for a frame; with a floor, to
+// hold a dictation's grey words).
 function useGrowSoon(box: RefObject<HTMLTextAreaElement | null>) {
   const frame = useRef(0);
   const length = useRef(0);
@@ -65,16 +71,19 @@ function useGrowSoon(box: RefObject<HTMLTextAreaElement | null>) {
     },
     [],
   );
-  const fit = useCallback(() => {
-    if (frame.current) {
-      window.cancelAnimationFrame(frame.current);
-      frame.current = 0;
-    }
-    const textarea = box.current;
-    if (!textarea) return;
-    length.current = textarea.value.length;
-    grow(textarea);
-  }, [box]);
+  const fit = useCallback(
+    (atLeast?: number) => {
+      if (frame.current) {
+        window.cancelAnimationFrame(frame.current);
+        frame.current = 0;
+      }
+      const textarea = box.current;
+      if (!textarea) return;
+      length.current = textarea.value.length;
+      grow(textarea, atLeast);
+    },
+    [box],
+  );
   const soon = useCallback(() => {
     if (frame.current) return;
     frame.current = window.requestAnimationFrame(() => {
@@ -204,14 +213,15 @@ type Own<E> = {
 
 // useField writes the owner's text into the field when it differs, and keeps the count shown: the count renders this
 // field alone, and only while it shows. It gives the field its dictation: keyDown hands dictation each key before the
-// owner's handler, and ghost renders beside the field.
+// owner's handler, and ghost renders beside the field. written fits the field, if it fits its text: after a text
+// written from code, and while it dictates, to hold the words shown grey after its text.
 function useField<E extends HTMLTextAreaElement | HTMLInputElement>(
   field: RefObject<E | null>,
   text: string,
   onText: (text: string) => void,
   fieldRef: Ref<E | null> | undefined,
   max: number | undefined,
-  written?: () => void,
+  written?: (atLeast?: number) => void,
 ) {
   useImperativeHandle(fieldRef, () => field.current as E, [field]);
   const [countState, setCountState] = useState(() => countOf(text.length, max));
@@ -238,19 +248,23 @@ function useField<E extends HTMLTextAreaElement | HTMLInputElement>(
     setCount(countOf(value.length, max));
     onText(value);
   };
-  const dictation = useDictation(field, (said) => {
-    const el = field.current;
-    if (!el) return;
-    // Written by script, the text is not cut by the browser: it keeps the field's limit (a TextLine's comes in its
-    // props, on the element).
-    const value = clipTo(
-      said,
-      max ?? (typeof el.maxLength === "number" ? el.maxLength : undefined),
-    );
-    el.value = value;
-    change(value);
-    written?.();
-  });
+  const dictation = useDictation(
+    field,
+    (said) => {
+      const el = field.current;
+      if (!el) return;
+      // Written by script, the text is not cut by the browser: it keeps the field's limit (a TextLine's comes in its
+      // props, on the element).
+      const value = clipTo(
+        said,
+        max ?? (typeof el.maxLength === "number" ? el.maxLength : undefined),
+      );
+      el.value = value;
+      change(value);
+      written?.();
+    },
+    written,
+  );
   const keyDown = (
     event: KeyboardEvent<E>,
     own?: (event: KeyboardEvent<E>) => void,
