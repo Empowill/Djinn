@@ -25,6 +25,7 @@ import (
 
 	_ "github.com/empowill/djinn/gen/go/backup/v1"
 	_ "github.com/empowill/djinn/gen/go/demo/v1"
+	_ "github.com/empowill/djinn/gen/go/dictation/v1"
 	djinnv1 "github.com/empowill/djinn/gen/go/djinn/v1"
 	"github.com/empowill/djinn/gen/go/djinn/v1/djinnv1connect"
 	_ "github.com/empowill/djinn/gen/go/machine/v1"

@@ -8,6 +8,7 @@ import {
 } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 
+import { DictationService } from "../../gen/ts/dictation/v1/dictation_pb";
 import { LoadService } from "../../gen/ts/djinn/v1/load_pb";
 import {
   CommandService,
@@ -56,6 +57,7 @@ export function createClients(transport: Transport) {
     load: createClient(LoadService, transport),
     ui: createClient(UiService, transport),
     query: createClient(QueryService, transport),
+    dictation: createClient(DictationService, transport),
   };
 }
 

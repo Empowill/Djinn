@@ -10,7 +10,9 @@
 // From one place to the next it flies on a curve, eased, long enough to be followed (data/eye.ts), above the page in a
 // layer of its own; at rest it covers nothing and scrolls with its perch. A calm gate holds it while you type, press,
 // scroll, read a dialog, or the window rests; while you type, it goes nowhere but to the field you type in. It never takes the focus nor a click. It moves by transform and opacity
-// only, composed by the engine, and nothing of it loops: at rest, the window draws nothing for it.
+// only, composed by the engine, and nothing of it loops: at rest, the window draws nothing for it. While a field dictates
+// (dictation.tsx), it holds a microphone whose waves pulse, by that field, until the dictation ends; unlit, its waves
+// still, while the speech model loads.
 import {
   useCallback,
   useEffect,
@@ -28,6 +30,7 @@ import {
   type BatchMood,
   calmWait,
   clampTo,
+  DICTATION_PERCH,
   eyeLook,
   type EyeSignals,
   type EyeTarget,
@@ -86,6 +89,8 @@ const signals: {
   stopped?: boolean;
   needs: boolean;
   speaking: boolean;
+  dictating: boolean;
+  dictationLoading: boolean;
   batch?: BatchMood;
   live: boolean;
   everLive: boolean;
@@ -95,6 +100,8 @@ const signals: {
   blocking: false,
   needs: false,
   speaking: false,
+  dictating: false,
+  dictationLoading: false,
   live: true,
   everLive: true,
   wishesReading: false,
@@ -135,6 +142,21 @@ export function useEyeSpeaking(speaking: boolean) {
   useEffect(() => signal("speaking", speaking), [speaking]);
   useEffect(() => () => signal("speaking", false), []);
 }
+
+// eyeDictating tells the eye whether a field dictates: it holds a microphone by that field (dictation.tsx), unlit while
+// the speech model loads.
+export function eyeDictating(dictating: boolean, loading = false) {
+  signal("dictationLoading", dictating && loading);
+  signal("dictating", dictating);
+}
+
+// eyeDictation is what the eye was told of the dictation, for the tests: none, the model loading, or listening.
+export const eyeDictation = () =>
+  signals.dictating
+    ? signals.dictationLoading
+      ? "loading"
+      : "listening"
+    : "none";
 
 // useEyeBatch tells the eye the state of the driven lead's batch: thinking, done, or failed.
 export function useEyeBatch(batch?: BatchMood) {
@@ -367,6 +389,8 @@ class Eye {
       blocking: signals.blocking,
       needs: signals.needs,
       speaking: signals.speaking,
+      dictating: signals.dictating,
+      dictationLoading: signals.dictationLoading,
       batch: signals.batch,
       perches: names,
       focus,
@@ -407,7 +431,9 @@ class Eye {
     }
     const wait = calmWait({
       now: performance.now(),
-      // A field that gets the focus takes the eye to its place; once there, nothing else moves it while you type.
+      // A field that gets the focus takes the eye to its place; once there, nothing else moves it while you type. A field
+      // that dictates takes it by itself, in a dialog too.
+      toDictation: target.perch === DICTATION_PERCH,
       typing: typing() && target.perch !== focus,
       pressed: this.pressed,
       dialog: dialogOpen(),
@@ -436,6 +462,7 @@ class Eye {
     if (target.end) this.el.dataset.end = target.end;
     else delete this.el.dataset.end;
     this.el.toggleAttribute("data-shine", this.shines(target));
+    this.el.toggleAttribute("data-loading", Boolean(target.loading));
     const wasSpeaking = this.speaking;
     this.speaking = Boolean(s?.speaking);
     if (this.speaking && !wasSpeaking && this.at === "pill" && !this.openTimer)
@@ -547,6 +574,11 @@ class Eye {
     this.el.dataset.flying = "";
     this.el.parentElement?.parentElement?.classList.remove("has-eye");
     passUnder(this.layer);
+    // To a field that dictates, it flies above the dialogs, as the field's microphone is drawn (dictation.css).
+    this.layer.toggleAttribute(
+      "data-over-dialogs",
+      target.perch === DICTATION_PERCH,
+    );
     this.layer.appendChild(this.el);
     this.el.style.transform = "";
     const w = this.el.offsetWidth;
@@ -796,6 +828,38 @@ function EyeFace() {
           strokeLinejoin="round"
         />
       </svg>
+      <span className="djinn-eye-mic">
+        <span className="djinn-eye-mic-waves">
+          <svg viewBox="0 0 16 16">
+            <path
+              d="M3.2 4.4a6 6 0 0 0 0 7.2M12.8 4.4a6 6 0 0 1 0 7.2M1 2.6a9 9 0 0 0 0 10.8M15 2.6a9 9 0 0 1 0 10.8"
+              fill="none"
+              stroke="var(--eye-ray)"
+              strokeWidth="1.2"
+              strokeLinecap="round"
+            />
+          </svg>
+        </span>
+        <svg viewBox="0 0 16 16">
+          <rect
+            x="5.6"
+            y="1.4"
+            width="4.8"
+            height="8.4"
+            rx="2.4"
+            fill="var(--eye-flame)"
+            stroke="var(--eye-line)"
+            strokeWidth="1.1"
+          />
+          <path
+            d="M3.6 7.8a4.4 4.4 0 0 0 8.8 0M8 12.2v2.4M5.6 14.6h4.8"
+            fill="none"
+            stroke="var(--eye-line)"
+            strokeWidth="1.2"
+            strokeLinecap="round"
+          />
+        </svg>
+      </span>
     </>
   );
 }
