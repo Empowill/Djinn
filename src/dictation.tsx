@@ -398,10 +398,12 @@ export class FieldDictation {
 }
 
 // useDictation gives a field its dictation: key, to call first on each key (true: the key is taken), and ghost, to
-// render beside the field (the grey words and the notes, over the page).
+// render beside the field (the grey words and the notes, over the page). fit, for a field that fits its height to its
+// text (a TextField), fits it again with a floor: the height its text and the grey words after it take.
 export function useDictation(
   field: RefObject<Field | null>,
   write: (text: string) => void,
+  fit?: (atLeast?: number) => void,
 ) {
   const djinn = useDjinn();
   const id = useId();
@@ -455,7 +457,12 @@ export function useDictation(
   return {
     key: (e: KeyPress) => dictation.key(e),
     ghost: on ? (
-      <DictationGhost field={field} view={view} dictation={dictation} />
+      <DictationGhost
+        field={field}
+        view={view}
+        dictation={dictation}
+        fit={fit}
+      />
     ) : null,
   };
 }
@@ -536,17 +543,34 @@ function DictationMeter({ dictation }: { dictation: FieldDictation }) {
   );
 }
 
+// heardHeight is the height the copy's words take, its text and the grey words after it, in the unit of a
+// textarea's scrollHeight (text and padding): the copy is laid as tall as the field, its words clipped under it, so
+// it is measured unbound for a moment. NaN where nothing lays it out (a test's DOM).
+function heardHeight(copy: HTMLElement): number {
+  const { bottom, height } = copy.style;
+  copy.style.bottom = "auto";
+  copy.style.height = "auto";
+  const full = Number(copy.scrollHeight);
+  copy.style.bottom = bottom;
+  copy.style.height = height;
+  return full;
+}
+
 // DictationGhost lies over the field, taking no pointer: a copy of its text, invisible, then the partial in grey
 // (or "Listening" while nothing is heard yet), scrolled as the field is; the meter on its top right; the note under
-// the field; and the place the eye holds its microphone, by the field's left.
+// the field; and the place the eye holds its microphone, by the field's left. A field that fits its height to its
+// text (fit) grows with the grey words as with typed ones, and shrinks back when they are replaced or dropped: the
+// end of a sentence heard is never cut under the field (W1940).
 function DictationGhost({
   field,
   view,
   dictation,
+  fit,
 }: {
   field: RefObject<Field | null>;
   view: DictationView;
   dictation: FieldDictation;
+  fit?: (atLeast?: number) => void;
 }) {
   const [place, setPlace] = useState<Place | undefined>(undefined);
   const mirror = useRef<HTMLDivElement>(null);
@@ -573,6 +597,27 @@ function DictationGhost({
       window.removeEventListener("resize", soon);
     };
   }, [field]);
+  const listening = view.phase === "listening" || view.phase === "stopping";
+  const value = place?.value ?? "";
+  const heard = partialAfter(value, view.partial);
+  const waiting = listening && !heard && value === "";
+  const width = place?.box.width;
+  // The field fits its text and the words shown after it, each time they or its width change; placed again after,
+  // the ghost keeps its height. Declared after the placing at each view, so its place is the last one set.
+  const fitting = useRef(fit);
+  fitting.current = fit;
+  useLayoutEffect(() => {
+    const el = field.current;
+    const copy = mirror.current;
+    if (!fitting.current || !el || !copy) return;
+    const need = heardHeight(copy);
+    if (!Number.isFinite(need)) return;
+    const before = el.getBoundingClientRect().height;
+    fitting.current(need);
+    if (el.getBoundingClientRect().height !== before) setPlace(placeOf(el));
+  }, [field, listening, value, heard, waiting, width]);
+  // Ended, the field fits its own text: words dropped with a cancel leave no height behind them.
+  useLayoutEffect(() => () => fitting.current?.(), []);
   useLayoutEffect(() => {
     const el = field.current;
     const copy = mirror.current;
@@ -581,9 +626,6 @@ function DictationGhost({
     copy.scrollLeft = el.scrollLeft;
   });
   if (!place || typeof document === "undefined") return null;
-  const listening = view.phase === "listening" || view.phase === "stopping";
-  const heard = partialAfter(place.value, view.partial);
-  const waiting = listening && !heard && place.value === "";
   return createPortal(
     <div
       className="dictation-ghost"
@@ -600,7 +642,7 @@ function DictationGhost({
           style={place.text}
           aria-hidden="true"
         >
-          <span className="dictation-said">{place.value}</span>
+          <span className="dictation-said">{value}</span>
           {heard && <span className="dictation-partial">{heard}</span>}
           {waiting && (
             <span className="dictation-listening">

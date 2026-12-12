@@ -515,6 +515,78 @@ test("a dictating field's placeholder hides under the words heard, whatever its 
   );
 });
 
+// The grey words wrote under the field without growing it: only their final, written white, did, and the end of a
+// sentence heard looked cut (W1940). The field fits its text and the words shown after it, as if typed.
+test("a TextField grows with the grey words heard, and fits its own text again once they are replaced or dropped", async () => {
+  const fake = fakeDictation();
+  const m = await mount(fake);
+  // One line of text is 20 px high; the words of a long partial take three lines.
+  const lines = (text) => (text.length > 20 ? 60 : 20);
+  let height = "";
+  Object.defineProperty(m.el.style, "height", {
+    get: () => height,
+    set: (v) => {
+      height = v;
+    },
+  });
+  Object.defineProperty(m.el, "scrollHeight", {
+    get: () => lines(m.el.value),
+  });
+  m.el.getBoundingClientRect = () => ({
+    left: 0,
+    top: 0,
+    width: 300,
+    height: Number.parseFloat(height) || 0,
+  });
+  const long = "a long sentence the engine still hears";
+  try {
+    assert.equal(await m.press(" "), true);
+    const mirror = m.ghost("dictation-mirror");
+    assert.ok(mirror, "it listens, a copy of the field over it");
+    Object.defineProperty(mirror, "scrollHeight", {
+      get: () => lines(textOf(mirror)),
+    });
+
+    fake.send({ kind: K.PARTIAL, utterance: 0, text: long });
+    await settle();
+    assert.equal(textOf(m.ghost("dictation-partial")), long);
+    assert.equal(m.el.value, "", "the partial is not written");
+    assert.equal(height, "60px", "the field grows with the grey words");
+    assert.equal(
+      m.ghost("dictation-ghost").style.height,
+      "60px",
+      "the ghost, placed again, covers the grown field",
+    );
+    assert.equal(
+      mirror.style.height,
+      undefined,
+      "measured, the copy is laid as tall as the field again",
+    );
+
+    fake.send({ kind: K.PARTIAL, utterance: 0, text: "short" });
+    await settle();
+    assert.equal(height, "20px", "a shorter partial shrinks it back");
+
+    fake.send({ kind: K.PARTIAL, utterance: 0, text: long });
+    await settle();
+    assert.equal(height, "60px");
+    fake.send({ kind: K.FINAL, utterance: 0, text: "Done." });
+    await settle();
+    assert.equal(m.el.value, "Done.");
+    assert.equal(height, "20px", "its final in, the field fits its text");
+
+    fake.send({ kind: K.PARTIAL, utterance: 1, text: long });
+    await settle();
+    assert.equal(height, "60px");
+    assert.equal(await m.press("x"), false, "another key cancels it");
+    await settle();
+    assert.equal(m.ghost("dictation-ghost"), undefined);
+    assert.equal(height, "20px", "the words dropped leave no height behind");
+  } finally {
+    await m.end();
+  }
+});
+
 test("Escape stops the dictation and never reaches the owner; another key cancels it and does", async () => {
   const fake = fakeDictation();
   const m = await mount(fake);
