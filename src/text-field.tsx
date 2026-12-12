@@ -11,6 +11,7 @@
 // (scroll-anchor.ts). Both dictate (dictation.tsx): Space in an empty field opens the microphone, and the settled
 // words reach the owner as typed text.
 import {
+  type FocusEvent,
   type InputHTMLAttributes,
   type KeyboardEvent,
   type Ref,
@@ -285,7 +286,15 @@ function useField<E extends HTMLTextAreaElement | HTMLInputElement>(
     }
     own?.(event);
   };
-  return { count: countState, change, keyDown, ghost: dictation.ghost };
+  // An empty field that gets the focus may dictate soon: the speech model loads ahead (dictation.tsx).
+  const focus = (
+    event: FocusEvent<E>,
+    own?: (event: FocusEvent<E>) => void,
+  ) => {
+    dictation.focus();
+    own?.(event);
+  };
+  return { count: countState, change, keyDown, focus, ghost: dictation.ghost };
 }
 
 export type TextFieldProps = Own<HTMLTextAreaElement> &
@@ -311,11 +320,12 @@ export function TextField({
   fit = true,
   maxLength,
   onKeyDown,
+  onFocus,
   ...rest
 }: TextFieldProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   const { soon: growSoon, fit: fitNow } = useGrowSoon(field);
-  const { count, change, keyDown, ghost } = useField(
+  const { count, change, keyDown, focus, ghost } = useField(
     field,
     text,
     onText,
@@ -332,6 +342,7 @@ export function TextField({
         maxLength={maxLength}
         defaultValue={text}
         onKeyDown={(event) => keyDown(event, onKeyDown)}
+        onFocus={(event) => focus(event, onFocus)}
         onChange={(event) => {
           change(event.target.value);
           if (grows) growSoon();
@@ -355,10 +366,11 @@ export function TextLine({
   onText,
   fieldRef,
   onKeyDown,
+  onFocus,
   ...rest
 }: TextLineProps) {
   const field = useRef<HTMLInputElement>(null);
-  const { change, keyDown, ghost } = useField(
+  const { change, keyDown, focus, ghost } = useField(
     field,
     text,
     onText,
@@ -373,6 +385,7 @@ export function TextLine({
         type="text"
         defaultValue={text}
         onKeyDown={(event) => keyDown(event, onKeyDown)}
+        onFocus={(event) => focus(event, onFocus)}
         onChange={(event) => change(event.target.value)}
       />
       {ghost}

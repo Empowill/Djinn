@@ -414,3 +414,107 @@ type closing struct {
 }
 
 func (c *closing) Close() { close(c.closed) }
+
+// TestDriverPrepare loads the model before the dictation that needs it: the first Space after a while waited some
+// seconds for it, 2.4 to 7 s on the developer's machine (W1946).
+func TestDriverPrepare(t *testing.T) {
+	t.Parallel()
+	t.Run("loads the model before the dictation", func(t *testing.T) {
+		t.Parallel()
+		opens := make(chan struct{}, 4)
+		loaded := make(chan struct{})
+		d := fakeDriver(recording(speech(2, [2]float64{0.3, 1.5}), 5))
+		d.Open = func() (Recognizer, error) {
+			opens <- struct{}{}
+			<-loaded
+			return &words{}, nil
+		}
+		if d.Prepare() || d.Loaded() {
+			t.Error("prepare tells the model loaded before it loads")
+		}
+		select {
+		case <-opens:
+		case <-time.After(5 * time.Second):
+			t.Fatal("prepare did not load the model")
+		}
+		if d.Prepare() {
+			t.Error("a second prepare tells the model loaded while it loads")
+		}
+		close(loaded)
+		deadline := time.Now().Add(5 * time.Second)
+		for !d.Prepare() {
+			if time.Now().After(deadline) {
+				t.Fatal("the model never told loaded")
+			}
+			time.Sleep(time.Millisecond)
+		}
+		// The dictation finds the model loaded: ready comes before the microphone's first level, and it is not loaded
+		// again.
+		dict, err := d.Start(t.Context(), "f")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var kinds []EventKind
+		for ev := range dict.Events {
+			kinds = append(kinds, ev.Kind)
+		}
+		if len(kinds) == 0 || kinds[0] != Ready || !slices.Contains(kinds, Final) {
+			t.Errorf("events %v: want ready first, then the text", kinds)
+		}
+		if n := len(opens); n != 0 {
+			t.Errorf("the model was loaded %d more times", n)
+		}
+	})
+	t.Run("the dictation loads the model while its microphone opens", func(t *testing.T) {
+		t.Parallel()
+		opened := make(chan *io.PipeWriter, 1)
+		opens := make(chan struct{}, 1)
+		d := fakeDriver(heldMic(opened))
+		d.Open = func() (Recognizer, error) {
+			opens <- struct{}{}
+			return &words{}, nil
+		}
+		start := startBeside(t.Context(), d, "f")
+		w := <-opened
+		select {
+		case <-opens:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the model waited for the microphone's first sound")
+		}
+		sendSound(t, w)
+		got := <-start
+		if got.err != nil {
+			t.Fatal(got.err)
+		}
+		_ = w.Close()
+		collect(t, got.dict)
+	})
+	t.Run("without a model, nothing", func(t *testing.T) {
+		t.Parallel()
+		d := &Driver{Paths: PathsIn(t.TempDir())}
+		if d.Prepare() || d.Loaded() {
+			t.Error("prepare tells a model loaded that is not installed")
+		}
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if d.loaded != nil {
+			t.Error("prepare loads a model that is not installed")
+		}
+	})
+	t.Run("a prepared model unloads when idle", func(t *testing.T) {
+		t.Parallel()
+		closed := make(chan struct{})
+		d := fakeDriver(nil)
+		d.Idle = 50 * time.Millisecond
+		d.Open = func() (Recognizer, error) { return &closing{closed: closed}, nil }
+		d.Prepare()
+		select {
+		case <-closed:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the model stayed loaded with no dictation")
+		}
+		if d.Loaded() {
+			t.Error("the model tells loaded once unloaded")
+		}
+	})
+}

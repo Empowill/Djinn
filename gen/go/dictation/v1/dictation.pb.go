@@ -142,7 +142,9 @@ type DictationServiceStatusResponse struct {
 	// The program that records the microphone (pw-record, parec, arecord, ffmpeg); empty when none is installed.
 	Microphone string `protobuf:"bytes,3,opt,name=microphone,proto3" json:"microphone,omitempty"`
 	// The field that dictates; empty when none does.
-	ActiveField   string `protobuf:"bytes,4,opt,name=active_field,json=activeField,proto3" json:"active_field,omitempty"`
+	ActiveField string `protobuf:"bytes,4,opt,name=active_field,json=activeField,proto3" json:"active_field,omitempty"`
+	// The speech model is loaded: a dictation's words come at once, without waiting for it.
+	Loaded        bool `protobuf:"varint,5,opt,name=loaded,proto3" json:"loaded,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -203,6 +205,13 @@ func (x *DictationServiceStatusResponse) GetActiveField() string {
 		return x.ActiveField
 	}
 	return ""
+}
+
+func (x *DictationServiceStatusResponse) GetLoaded() bool {
+	if x != nil {
+		return x.Loaded
+	}
+	return false
 }
 
 type DictationServiceInstallRequest struct {
@@ -445,6 +454,87 @@ func (x *DictationServiceStartResponse) GetSpeech() bool {
 	return false
 }
 
+type DictationServicePrepareRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DictationServicePrepareRequest) Reset() {
+	*x = DictationServicePrepareRequest{}
+	mi := &file_dictation_v1_dictation_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DictationServicePrepareRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DictationServicePrepareRequest) ProtoMessage() {}
+
+func (x *DictationServicePrepareRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dictation_v1_dictation_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DictationServicePrepareRequest.ProtoReflect.Descriptor instead.
+func (*DictationServicePrepareRequest) Descriptor() ([]byte, []int) {
+	return file_dictation_v1_dictation_proto_rawDescGZIP(), []int{6}
+}
+
+type DictationServicePrepareResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The model is loaded already; false while it loads, or before it is installed.
+	Loaded        bool `protobuf:"varint,1,opt,name=loaded,proto3" json:"loaded,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DictationServicePrepareResponse) Reset() {
+	*x = DictationServicePrepareResponse{}
+	mi := &file_dictation_v1_dictation_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DictationServicePrepareResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DictationServicePrepareResponse) ProtoMessage() {}
+
+func (x *DictationServicePrepareResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dictation_v1_dictation_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DictationServicePrepareResponse.ProtoReflect.Descriptor instead.
+func (*DictationServicePrepareResponse) Descriptor() ([]byte, []int) {
+	return file_dictation_v1_dictation_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *DictationServicePrepareResponse) GetLoaded() bool {
+	if x != nil {
+		return x.Loaded
+	}
+	return false
+}
+
 type DictationServiceStopRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Field         string                 `protobuf:"bytes,1,opt,name=field,proto3" json:"field,omitempty"`
@@ -454,7 +544,7 @@ type DictationServiceStopRequest struct {
 
 func (x *DictationServiceStopRequest) Reset() {
 	*x = DictationServiceStopRequest{}
-	mi := &file_dictation_v1_dictation_proto_msgTypes[6]
+	mi := &file_dictation_v1_dictation_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -466,7 +556,7 @@ func (x *DictationServiceStopRequest) String() string {
 func (*DictationServiceStopRequest) ProtoMessage() {}
 
 func (x *DictationServiceStopRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dictation_v1_dictation_proto_msgTypes[6]
+	mi := &file_dictation_v1_dictation_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -479,7 +569,7 @@ func (x *DictationServiceStopRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DictationServiceStopRequest.ProtoReflect.Descriptor instead.
 func (*DictationServiceStopRequest) Descriptor() ([]byte, []int) {
-	return file_dictation_v1_dictation_proto_rawDescGZIP(), []int{6}
+	return file_dictation_v1_dictation_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *DictationServiceStopRequest) GetField() string {
@@ -499,7 +589,7 @@ type DictationServiceStopResponse struct {
 
 func (x *DictationServiceStopResponse) Reset() {
 	*x = DictationServiceStopResponse{}
-	mi := &file_dictation_v1_dictation_proto_msgTypes[7]
+	mi := &file_dictation_v1_dictation_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -511,7 +601,7 @@ func (x *DictationServiceStopResponse) String() string {
 func (*DictationServiceStopResponse) ProtoMessage() {}
 
 func (x *DictationServiceStopResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dictation_v1_dictation_proto_msgTypes[7]
+	mi := &file_dictation_v1_dictation_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -524,7 +614,7 @@ func (x *DictationServiceStopResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DictationServiceStopResponse.ProtoReflect.Descriptor instead.
 func (*DictationServiceStopResponse) Descriptor() ([]byte, []int) {
-	return file_dictation_v1_dictation_proto_rawDescGZIP(), []int{7}
+	return file_dictation_v1_dictation_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *DictationServiceStopResponse) GetStopped() bool {
@@ -539,14 +629,15 @@ var File_dictation_v1_dictation_proto protoreflect.FileDescriptor
 const file_dictation_v1_dictation_proto_rawDesc = "" +
 	"\n" +
 	"\x1cdictation/v1/dictation.proto\x12\fdictation.v1\x1a\x1bbuf/validate/validate.proto\x1a\x16djinn/v1/options.proto\"\x1f\n" +
-	"\x1dDictationServiceStatusRequest\"\x9f\x01\n" +
+	"\x1dDictationServiceStatusRequest\"\xb7\x01\n" +
 	"\x1eDictationServiceStatusResponse\x12\x1c\n" +
 	"\tinstalled\x18\x01 \x01(\bR\tinstalled\x12\x1c\n" +
 	"\tsupported\x18\x02 \x01(\bR\tsupported\x12\x1e\n" +
 	"\n" +
 	"microphone\x18\x03 \x01(\tR\n" +
 	"microphone\x12!\n" +
-	"\factive_field\x18\x04 \x01(\tR\vactiveField\" \n" +
+	"\factive_field\x18\x04 \x01(\tR\vactiveField\x12\x16\n" +
+	"\x06loaded\x18\x05 \x01(\bR\x06loaded\" \n" +
 	"\x1eDictationServiceInstallRequest\"a\n" +
 	"\x1fDictationServiceInstallResponse\x12\x1d\n" +
 	"\n" +
@@ -566,7 +657,10 @@ const file_dictation_v1_dictation_proto_rawDesc = "" +
 	"compute_ms\x18\x05 \x01(\x03R\tcomputeMs\x12\x14\n" +
 	"\x05error\x18\x06 \x01(\tR\x05error\x12\x14\n" +
 	"\x05level\x18\a \x01(\x02R\x05level\x12\x16\n" +
-	"\x06speech\x18\b \x01(\bR\x06speech\"?\n" +
+	"\x06speech\x18\b \x01(\bR\x06speech\" \n" +
+	"\x1eDictationServicePrepareRequest\"9\n" +
+	"\x1fDictationServicePrepareResponse\x12\x16\n" +
+	"\x06loaded\x18\x01 \x01(\bR\x06loaded\"?\n" +
 	"\x1bDictationServiceStopRequest\x12 \n" +
 	"\x05field\x18\x01 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\x05field\"8\n" +
@@ -579,11 +673,12 @@ const file_dictation_v1_dictation_proto_rawDesc = "" +
 	"\x1aDICTATION_EVENT_KIND_FINAL\x10\x03\x12\x1f\n" +
 	"\x1bDICTATION_EVENT_KIND_FAILED\x10\x04\x12\x1e\n" +
 	"\x1aDICTATION_EVENT_KIND_LEVEL\x10\x05\x12\x1e\n" +
-	"\x1aDICTATION_EVENT_KIND_READY\x10\x062\xbc\x03\n" +
+	"\x1aDICTATION_EVENT_KIND_READY\x10\x062\xaa\x04\n" +
 	"\x10DictationService\x12i\n" +
 	"\x06Status\x12+.dictation.v1.DictationServiceStatusRequest\x1a,.dictation.v1.DictationServiceStatusResponse\"\x04\xc8\xf3\x18\x02\x12n\n" +
 	"\aInstall\x12,.dictation.v1.DictationServiceInstallRequest\x1a-.dictation.v1.DictationServiceInstallResponse\"\x04\xc8\xf3\x18\x020\x01\x12h\n" +
-	"\x05Start\x12*.dictation.v1.DictationServiceStartRequest\x1a+.dictation.v1.DictationServiceStartResponse\"\x04\xc8\xf3\x18\x020\x01\x12c\n" +
+	"\x05Start\x12*.dictation.v1.DictationServiceStartRequest\x1a+.dictation.v1.DictationServiceStartResponse\"\x04\xc8\xf3\x18\x020\x01\x12l\n" +
+	"\aPrepare\x12,.dictation.v1.DictationServicePrepareRequest\x1a-.dictation.v1.DictationServicePrepareResponse\"\x04\xc8\xf3\x18\x02\x12c\n" +
 	"\x04Stop\x12).dictation.v1.DictationServiceStopRequest\x1a*.dictation.v1.DictationServiceStopResponse\"\x04\xc8\xf3\x18\x02B\xae\x01\n" +
 	"\x10com.dictation.v1B\x0eDictationProtoP\x01Z9github.com/empowill/djinn/gen/go/dictation/v1;dictationv1\xa2\x02\x03DXX\xaa\x02\fDictation.V1\xca\x02\fDictation\\V1\xe2\x02\x18Dictation\\V1\\GPBMetadata\xea\x02\rDictation::V1b\x06proto3"
 
@@ -600,7 +695,7 @@ func file_dictation_v1_dictation_proto_rawDescGZIP() []byte {
 }
 
 var file_dictation_v1_dictation_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_dictation_v1_dictation_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_dictation_v1_dictation_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_dictation_v1_dictation_proto_goTypes = []any{
 	(DictationEventKind)(0),                 // 0: dictation.v1.DictationEventKind
 	(*DictationServiceStatusRequest)(nil),   // 1: dictation.v1.DictationServiceStatusRequest
@@ -609,24 +704,28 @@ var file_dictation_v1_dictation_proto_goTypes = []any{
 	(*DictationServiceInstallResponse)(nil), // 4: dictation.v1.DictationServiceInstallResponse
 	(*DictationServiceStartRequest)(nil),    // 5: dictation.v1.DictationServiceStartRequest
 	(*DictationServiceStartResponse)(nil),   // 6: dictation.v1.DictationServiceStartResponse
-	(*DictationServiceStopRequest)(nil),     // 7: dictation.v1.DictationServiceStopRequest
-	(*DictationServiceStopResponse)(nil),    // 8: dictation.v1.DictationServiceStopResponse
+	(*DictationServicePrepareRequest)(nil),  // 7: dictation.v1.DictationServicePrepareRequest
+	(*DictationServicePrepareResponse)(nil), // 8: dictation.v1.DictationServicePrepareResponse
+	(*DictationServiceStopRequest)(nil),     // 9: dictation.v1.DictationServiceStopRequest
+	(*DictationServiceStopResponse)(nil),    // 10: dictation.v1.DictationServiceStopResponse
 }
 var file_dictation_v1_dictation_proto_depIdxs = []int32{
-	0, // 0: dictation.v1.DictationServiceStartResponse.kind:type_name -> dictation.v1.DictationEventKind
-	1, // 1: dictation.v1.DictationService.Status:input_type -> dictation.v1.DictationServiceStatusRequest
-	3, // 2: dictation.v1.DictationService.Install:input_type -> dictation.v1.DictationServiceInstallRequest
-	5, // 3: dictation.v1.DictationService.Start:input_type -> dictation.v1.DictationServiceStartRequest
-	7, // 4: dictation.v1.DictationService.Stop:input_type -> dictation.v1.DictationServiceStopRequest
-	2, // 5: dictation.v1.DictationService.Status:output_type -> dictation.v1.DictationServiceStatusResponse
-	4, // 6: dictation.v1.DictationService.Install:output_type -> dictation.v1.DictationServiceInstallResponse
-	6, // 7: dictation.v1.DictationService.Start:output_type -> dictation.v1.DictationServiceStartResponse
-	8, // 8: dictation.v1.DictationService.Stop:output_type -> dictation.v1.DictationServiceStopResponse
-	5, // [5:9] is the sub-list for method output_type
-	1, // [1:5] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	0,  // 0: dictation.v1.DictationServiceStartResponse.kind:type_name -> dictation.v1.DictationEventKind
+	1,  // 1: dictation.v1.DictationService.Status:input_type -> dictation.v1.DictationServiceStatusRequest
+	3,  // 2: dictation.v1.DictationService.Install:input_type -> dictation.v1.DictationServiceInstallRequest
+	5,  // 3: dictation.v1.DictationService.Start:input_type -> dictation.v1.DictationServiceStartRequest
+	7,  // 4: dictation.v1.DictationService.Prepare:input_type -> dictation.v1.DictationServicePrepareRequest
+	9,  // 5: dictation.v1.DictationService.Stop:input_type -> dictation.v1.DictationServiceStopRequest
+	2,  // 6: dictation.v1.DictationService.Status:output_type -> dictation.v1.DictationServiceStatusResponse
+	4,  // 7: dictation.v1.DictationService.Install:output_type -> dictation.v1.DictationServiceInstallResponse
+	6,  // 8: dictation.v1.DictationService.Start:output_type -> dictation.v1.DictationServiceStartResponse
+	8,  // 9: dictation.v1.DictationService.Prepare:output_type -> dictation.v1.DictationServicePrepareResponse
+	10, // 10: dictation.v1.DictationService.Stop:output_type -> dictation.v1.DictationServiceStopResponse
+	6,  // [6:11] is the sub-list for method output_type
+	1,  // [1:6] is the sub-list for method input_type
+	1,  // [1:1] is the sub-list for extension type_name
+	1,  // [1:1] is the sub-list for extension extendee
+	0,  // [0:1] is the sub-list for field type_name
 }
 
 func init() { file_dictation_v1_dictation_proto_init() }
@@ -640,7 +739,7 @@ func file_dictation_v1_dictation_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_dictation_v1_dictation_proto_rawDesc), len(file_dictation_v1_dictation_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   8,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

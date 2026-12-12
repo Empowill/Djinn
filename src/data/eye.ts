@@ -50,6 +50,8 @@ export interface EyeSignals {
   batch?: BatchMood;
   // A field of the window dictates: the eye holds a microphone, by the field.
   dictating?: boolean;
+  // The dictation waits for its speech model, which loads: the microphone the eye holds stays unlit (W1946).
+  dictationLoading?: boolean;
   // The places shown now: "home" (the seal), "reading" (the questions' reading line), "pill" (Write to the Djinn), "q:<question id>", "tab:<view>", "dictation" (by the field that dictates).
   perches: ReadonlySet<string>;
   // The place of the element that has the focus, if it has one: its question, Write to the Djinn, its tab.
@@ -64,6 +66,9 @@ export interface EyeTarget {
   shine: boolean;
   // Set for 2.65 s after a batch finishes: double blink and gold flame burst.
   end?: "done";
+  // Dictating, the speech model still loads: the microphone held stays unlit, its waves still, until the words can
+  // come.
+  loading?: true;
 }
 
 export const questionPerch = (id: string) => `q:${id}`;
@@ -78,8 +83,15 @@ export const DICTATION_PERCH = "dictation";
 // listens on Write to the Djinn, the Djinn's own place; with that not shown, home. When a batch runs or failed, its
 // color overrides the mood; when a batch just finished, end="done" plays the gold flame burst. While a field dictates,
 // it holds a microphone: at the place of the field, if it has one, else by the field itself ("dictation"); with a
-// discreet presence, home.
+// discreet presence, home. The microphone stays unlit while the speech model loads (loading).
 export function eyeTarget(s: EyeSignals): EyeTarget {
+  const target = eyeAt(s);
+  return target.mood === "dictating" && s.dictationLoading
+    ? { ...target, loading: true }
+    : target;
+}
+
+function eyeAt(s: EyeSignals): EyeTarget {
   if (s.presence === "none")
     return { perch: "", mood: "resting", shine: false };
   const home = s.perches.has("home") ? "home" : "";

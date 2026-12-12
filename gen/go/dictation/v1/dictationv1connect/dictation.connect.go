@@ -43,6 +43,9 @@ const (
 	DictationServiceInstallProcedure = "/dictation.v1.DictationService/Install"
 	// DictationServiceStartProcedure is the fully-qualified name of the DictationService's Start RPC.
 	DictationServiceStartProcedure = "/dictation.v1.DictationService/Start"
+	// DictationServicePrepareProcedure is the fully-qualified name of the DictationService's Prepare
+	// RPC.
+	DictationServicePrepareProcedure = "/dictation.v1.DictationService/Prepare"
 	// DictationServiceStopProcedure is the fully-qualified name of the DictationService's Stop RPC.
 	DictationServiceStopProcedure = "/dictation.v1.DictationService/Stop"
 )
@@ -59,6 +62,10 @@ type DictationServiceClient interface {
 	// ends once the last final is sent. Fails with FAILED_PRECONDITION before the model is installed or when no
 	// microphone sends sound, UNIMPLEMENTED on a system without a speech engine.
 	Start(context.Context, *connect.Request[v1.DictationServiceStartRequest]) (*connect.ServerStreamForClient[v1.DictationServiceStartResponse], error)
+	// Load the speech model ahead of a dictation, for a field that may dictate soon (an empty field took the focus):
+	// the first words of the dictation then come without waiting for the model, some seconds. The model stays loaded
+	// as long as after a dictation. Does nothing before the model is installed.
+	Prepare(context.Context, *connect.Request[v1.DictationServicePrepareRequest]) (*connect.Response[v1.DictationServicePrepareResponse], error)
 	// Stop the dictation of a field: the microphone closes, the utterance under way gets its final, then the stream
 	// of Start ends. A field that does not dictate is left as it is.
 	Stop(context.Context, *connect.Request[v1.DictationServiceStopRequest]) (*connect.Response[v1.DictationServiceStopResponse], error)
@@ -93,6 +100,12 @@ func NewDictationServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(dictationServiceMethods.ByName("Start")),
 			connect.WithClientOptions(opts...),
 		),
+		prepare: connect.NewClient[v1.DictationServicePrepareRequest, v1.DictationServicePrepareResponse](
+			httpClient,
+			baseURL+DictationServicePrepareProcedure,
+			connect.WithSchema(dictationServiceMethods.ByName("Prepare")),
+			connect.WithClientOptions(opts...),
+		),
 		stop: connect.NewClient[v1.DictationServiceStopRequest, v1.DictationServiceStopResponse](
 			httpClient,
 			baseURL+DictationServiceStopProcedure,
@@ -107,6 +120,7 @@ type dictationServiceClient struct {
 	status  *connect.Client[v1.DictationServiceStatusRequest, v1.DictationServiceStatusResponse]
 	install *connect.Client[v1.DictationServiceInstallRequest, v1.DictationServiceInstallResponse]
 	start   *connect.Client[v1.DictationServiceStartRequest, v1.DictationServiceStartResponse]
+	prepare *connect.Client[v1.DictationServicePrepareRequest, v1.DictationServicePrepareResponse]
 	stop    *connect.Client[v1.DictationServiceStopRequest, v1.DictationServiceStopResponse]
 }
 
@@ -123,6 +137,11 @@ func (c *dictationServiceClient) Install(ctx context.Context, req *connect.Reque
 // Start calls dictation.v1.DictationService.Start.
 func (c *dictationServiceClient) Start(ctx context.Context, req *connect.Request[v1.DictationServiceStartRequest]) (*connect.ServerStreamForClient[v1.DictationServiceStartResponse], error) {
 	return c.start.CallServerStream(ctx, req)
+}
+
+// Prepare calls dictation.v1.DictationService.Prepare.
+func (c *dictationServiceClient) Prepare(ctx context.Context, req *connect.Request[v1.DictationServicePrepareRequest]) (*connect.Response[v1.DictationServicePrepareResponse], error) {
+	return c.prepare.CallUnary(ctx, req)
 }
 
 // Stop calls dictation.v1.DictationService.Stop.
@@ -142,6 +161,10 @@ type DictationServiceHandler interface {
 	// ends once the last final is sent. Fails with FAILED_PRECONDITION before the model is installed or when no
 	// microphone sends sound, UNIMPLEMENTED on a system without a speech engine.
 	Start(context.Context, *connect.Request[v1.DictationServiceStartRequest], *connect.ServerStream[v1.DictationServiceStartResponse]) error
+	// Load the speech model ahead of a dictation, for a field that may dictate soon (an empty field took the focus):
+	// the first words of the dictation then come without waiting for the model, some seconds. The model stays loaded
+	// as long as after a dictation. Does nothing before the model is installed.
+	Prepare(context.Context, *connect.Request[v1.DictationServicePrepareRequest]) (*connect.Response[v1.DictationServicePrepareResponse], error)
 	// Stop the dictation of a field: the microphone closes, the utterance under way gets its final, then the stream
 	// of Start ends. A field that does not dictate is left as it is.
 	Stop(context.Context, *connect.Request[v1.DictationServiceStopRequest]) (*connect.Response[v1.DictationServiceStopResponse], error)
@@ -172,6 +195,12 @@ func NewDictationServiceHandler(svc DictationServiceHandler, opts ...connect.Han
 		connect.WithSchema(dictationServiceMethods.ByName("Start")),
 		connect.WithHandlerOptions(opts...),
 	)
+	dictationServicePrepareHandler := connect.NewUnaryHandler(
+		DictationServicePrepareProcedure,
+		svc.Prepare,
+		connect.WithSchema(dictationServiceMethods.ByName("Prepare")),
+		connect.WithHandlerOptions(opts...),
+	)
 	dictationServiceStopHandler := connect.NewUnaryHandler(
 		DictationServiceStopProcedure,
 		svc.Stop,
@@ -186,6 +215,8 @@ func NewDictationServiceHandler(svc DictationServiceHandler, opts ...connect.Han
 			dictationServiceInstallHandler.ServeHTTP(w, r)
 		case DictationServiceStartProcedure:
 			dictationServiceStartHandler.ServeHTTP(w, r)
+		case DictationServicePrepareProcedure:
+			dictationServicePrepareHandler.ServeHTTP(w, r)
 		case DictationServiceStopProcedure:
 			dictationServiceStopHandler.ServeHTTP(w, r)
 		default:
@@ -207,6 +238,10 @@ func (UnimplementedDictationServiceHandler) Install(context.Context, *connect.Re
 
 func (UnimplementedDictationServiceHandler) Start(context.Context, *connect.Request[v1.DictationServiceStartRequest], *connect.ServerStream[v1.DictationServiceStartResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("dictation.v1.DictationService.Start is not implemented"))
+}
+
+func (UnimplementedDictationServiceHandler) Prepare(context.Context, *connect.Request[v1.DictationServicePrepareRequest]) (*connect.Response[v1.DictationServicePrepareResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("dictation.v1.DictationService.Prepare is not implemented"))
 }
 
 func (UnimplementedDictationServiceHandler) Stop(context.Context, *connect.Request[v1.DictationServiceStopRequest]) (*connect.Response[v1.DictationServiceStopResponse], error) {

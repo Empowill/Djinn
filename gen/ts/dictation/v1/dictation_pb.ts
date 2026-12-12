@@ -16,7 +16,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file dictation/v1/dictation.proto.
  */
 export const file_dictation_v1_dictation: GenFile = /*@__PURE__*/
-  fileDesc("ChxkaWN0YXRpb24vdjEvZGljdGF0aW9uLnByb3RvEgxkaWN0YXRpb24udjEiHwodRGljdGF0aW9uU2VydmljZVN0YXR1c1JlcXVlc3QicAoeRGljdGF0aW9uU2VydmljZVN0YXR1c1Jlc3BvbnNlEhEKCWluc3RhbGxlZBgBIAEoCBIRCglzdXBwb3J0ZWQYAiABKAgSEgoKbWljcm9waG9uZRgDIAEoCRIUCgxhY3RpdmVfZmllbGQYBCABKAkiIAoeRGljdGF0aW9uU2VydmljZUluc3RhbGxSZXF1ZXN0IkoKH0RpY3RhdGlvblNlcnZpY2VJbnN0YWxsUmVzcG9uc2USEgoKZG9uZV9ieXRlcxgBIAEoAxITCgt0b3RhbF9ieXRlcxgCIAEoAyI5ChxEaWN0YXRpb25TZXJ2aWNlU3RhcnRSZXF1ZXN0EhkKBWZpZWxkGAEgASgJQgq6SAdyBRABGIABIsYBCh1EaWN0YXRpb25TZXJ2aWNlU3RhcnRSZXNwb25zZRIuCgRraW5kGAEgASgOMiAuZGljdGF0aW9uLnYxLkRpY3RhdGlvbkV2ZW50S2luZBIRCgl1dHRlcmFuY2UYAiABKAUSDAoEdGV4dBgDIAEoCRISCgpsYXRlbmN5X21zGAQgASgDEhIKCmNvbXB1dGVfbXMYBSABKAMSDQoFZXJyb3IYBiABKAkSDQoFbGV2ZWwYByABKAISDgoGc3BlZWNoGAggASgIIjgKG0RpY3RhdGlvblNlcnZpY2VTdG9wUmVxdWVzdBIZCgVmaWVsZBgBIAEoCUIKukgHcgUQARiAASIvChxEaWN0YXRpb25TZXJ2aWNlU3RvcFJlc3BvbnNlEg8KB3N0b3BwZWQYASABKAgqgQIKEkRpY3RhdGlvbkV2ZW50S2luZBIkCiBESUNUQVRJT05fRVZFTlRfS0lORF9VTlNQRUNJRklFRBAAEiIKHkRJQ1RBVElPTl9FVkVOVF9LSU5EX0xJU1RFTklORxABEiAKHERJQ1RBVElPTl9FVkVOVF9LSU5EX1BBUlRJQUwQAhIeChpESUNUQVRJT05fRVZFTlRfS0lORF9GSU5BTBADEh8KG0RJQ1RBVElPTl9FVkVOVF9LSU5EX0ZBSUxFRBAEEh4KGkRJQ1RBVElPTl9FVkVOVF9LSU5EX0xFVkVMEAUSHgoaRElDVEFUSU9OX0VWRU5UX0tJTkRfUkVBRFkQBjK8AwoQRGljdGF0aW9uU2VydmljZRJpCgZTdGF0dXMSKy5kaWN0YXRpb24udjEuRGljdGF0aW9uU2VydmljZVN0YXR1c1JlcXVlc3QaLC5kaWN0YXRpb24udjEuRGljdGF0aW9uU2VydmljZVN0YXR1c1Jlc3BvbnNlIgTI8xgCEm4KB0luc3RhbGwSLC5kaWN0YXRpb24udjEuRGljdGF0aW9uU2VydmljZUluc3RhbGxSZXF1ZXN0Gi0uZGljdGF0aW9uLnYxLkRpY3RhdGlvblNlcnZpY2VJbnN0YWxsUmVzcG9uc2UiBMjzGAIwARJoCgVTdGFydBIqLmRpY3RhdGlvbi52MS5EaWN0YXRpb25TZXJ2aWNlU3RhcnRSZXF1ZXN0GisuZGljdGF0aW9uLnYxLkRpY3RhdGlvblNlcnZpY2VTdGFydFJlc3BvbnNlIgTI8xgCMAESYwoEU3RvcBIpLmRpY3RhdGlvbi52MS5EaWN0YXRpb25TZXJ2aWNlU3RvcFJlcXVlc3QaKi5kaWN0YXRpb24udjEuRGljdGF0aW9uU2VydmljZVN0b3BSZXNwb25zZSIEyPMYAkKuAQoQY29tLmRpY3RhdGlvbi52MUIORGljdGF0aW9uUHJvdG9QAVo5Z2l0aHViLmNvbS9lbXBvd2lsbC9kamlubi9nZW4vZ28vZGljdGF0aW9uL3YxO2RpY3RhdGlvbnYxogIDRFhYqgIMRGljdGF0aW9uLlYxygIMRGljdGF0aW9uXFYx4gIYRGljdGF0aW9uXFYxXEdQQk1ldGFkYXRh6gINRGljdGF0aW9uOjpWMWIGcHJvdG8z", [file_buf_validate_validate, file_djinn_v1_options]);
+  fileDesc("ChxkaWN0YXRpb24vdjEvZGljdGF0aW9uLnByb3RvEgxkaWN0YXRpb24udjEiHwodRGljdGF0aW9uU2VydmljZVN0YXR1c1JlcXVlc3QigAEKHkRpY3RhdGlvblNlcnZpY2VTdGF0dXNSZXNwb25zZRIRCglpbnN0YWxsZWQYASABKAgSEQoJc3VwcG9ydGVkGAIgASgIEhIKCm1pY3JvcGhvbmUYAyABKAkSFAoMYWN0aXZlX2ZpZWxkGAQgASgJEg4KBmxvYWRlZBgFIAEoCCIgCh5EaWN0YXRpb25TZXJ2aWNlSW5zdGFsbFJlcXVlc3QiSgofRGljdGF0aW9uU2VydmljZUluc3RhbGxSZXNwb25zZRISCgpkb25lX2J5dGVzGAEgASgDEhMKC3RvdGFsX2J5dGVzGAIgASgDIjkKHERpY3RhdGlvblNlcnZpY2VTdGFydFJlcXVlc3QSGQoFZmllbGQYASABKAlCCrpIB3IFEAEYgAEixgEKHURpY3RhdGlvblNlcnZpY2VTdGFydFJlc3BvbnNlEi4KBGtpbmQYASABKA4yIC5kaWN0YXRpb24udjEuRGljdGF0aW9uRXZlbnRLaW5kEhEKCXV0dGVyYW5jZRgCIAEoBRIMCgR0ZXh0GAMgASgJEhIKCmxhdGVuY3lfbXMYBCABKAMSEgoKY29tcHV0ZV9tcxgFIAEoAxINCgVlcnJvchgGIAEoCRINCgVsZXZlbBgHIAEoAhIOCgZzcGVlY2gYCCABKAgiIAoeRGljdGF0aW9uU2VydmljZVByZXBhcmVSZXF1ZXN0IjEKH0RpY3RhdGlvblNlcnZpY2VQcmVwYXJlUmVzcG9uc2USDgoGbG9hZGVkGAEgASgIIjgKG0RpY3RhdGlvblNlcnZpY2VTdG9wUmVxdWVzdBIZCgVmaWVsZBgBIAEoCUIKukgHcgUQARiAASIvChxEaWN0YXRpb25TZXJ2aWNlU3RvcFJlc3BvbnNlEg8KB3N0b3BwZWQYASABKAgqgQIKEkRpY3RhdGlvbkV2ZW50S2luZBIkCiBESUNUQVRJT05fRVZFTlRfS0lORF9VTlNQRUNJRklFRBAAEiIKHkRJQ1RBVElPTl9FVkVOVF9LSU5EX0xJU1RFTklORxABEiAKHERJQ1RBVElPTl9FVkVOVF9LSU5EX1BBUlRJQUwQAhIeChpESUNUQVRJT05fRVZFTlRfS0lORF9GSU5BTBADEh8KG0RJQ1RBVElPTl9FVkVOVF9LSU5EX0ZBSUxFRBAEEh4KGkRJQ1RBVElPTl9FVkVOVF9LSU5EX0xFVkVMEAUSHgoaRElDVEFUSU9OX0VWRU5UX0tJTkRfUkVBRFkQBjKqBAoQRGljdGF0aW9uU2VydmljZRJpCgZTdGF0dXMSKy5kaWN0YXRpb24udjEuRGljdGF0aW9uU2VydmljZVN0YXR1c1JlcXVlc3QaLC5kaWN0YXRpb24udjEuRGljdGF0aW9uU2VydmljZVN0YXR1c1Jlc3BvbnNlIgTI8xgCEm4KB0luc3RhbGwSLC5kaWN0YXRpb24udjEuRGljdGF0aW9uU2VydmljZUluc3RhbGxSZXF1ZXN0Gi0uZGljdGF0aW9uLnYxLkRpY3RhdGlvblNlcnZpY2VJbnN0YWxsUmVzcG9uc2UiBMjzGAIwARJoCgVTdGFydBIqLmRpY3RhdGlvbi52MS5EaWN0YXRpb25TZXJ2aWNlU3RhcnRSZXF1ZXN0GisuZGljdGF0aW9uLnYxLkRpY3RhdGlvblNlcnZpY2VTdGFydFJlc3BvbnNlIgTI8xgCMAESbAoHUHJlcGFyZRIsLmRpY3RhdGlvbi52MS5EaWN0YXRpb25TZXJ2aWNlUHJlcGFyZVJlcXVlc3QaLS5kaWN0YXRpb24udjEuRGljdGF0aW9uU2VydmljZVByZXBhcmVSZXNwb25zZSIEyPMYAhJjCgRTdG9wEikuZGljdGF0aW9uLnYxLkRpY3RhdGlvblNlcnZpY2VTdG9wUmVxdWVzdBoqLmRpY3RhdGlvbi52MS5EaWN0YXRpb25TZXJ2aWNlU3RvcFJlc3BvbnNlIgTI8xgCQq4BChBjb20uZGljdGF0aW9uLnYxQg5EaWN0YXRpb25Qcm90b1ABWjlnaXRodWIuY29tL2VtcG93aWxsL2RqaW5uL2dlbi9nby9kaWN0YXRpb24vdjE7ZGljdGF0aW9udjGiAgNEWFiqAgxEaWN0YXRpb24uVjHKAgxEaWN0YXRpb25cVjHiAhhEaWN0YXRpb25cVjFcR1BCTWV0YWRhdGHqAg1EaWN0YXRpb246OlYxYgZwcm90bzM", [file_buf_validate_validate, file_djinn_v1_options]);
 
 /**
  * @generated from message dictation.v1.DictationServiceStatusRequest
@@ -62,6 +62,13 @@ export type DictationServiceStatusResponse = Message<"dictation.v1.DictationServ
    * @generated from field: string active_field = 4;
    */
   activeField: string;
+
+  /**
+   * The speech model is loaded: a dictation's words come at once, without waiting for it.
+   *
+   * @generated from field: bool loaded = 5;
+   */
+  loaded: boolean;
 };
 
 /**
@@ -192,6 +199,38 @@ export const DictationServiceStartResponseSchema: GenMessage<DictationServiceSta
   messageDesc(file_dictation_v1_dictation, 5);
 
 /**
+ * @generated from message dictation.v1.DictationServicePrepareRequest
+ */
+export type DictationServicePrepareRequest = Message<"dictation.v1.DictationServicePrepareRequest"> & {
+};
+
+/**
+ * Describes the message dictation.v1.DictationServicePrepareRequest.
+ * Use `create(DictationServicePrepareRequestSchema)` to create a new message.
+ */
+export const DictationServicePrepareRequestSchema: GenMessage<DictationServicePrepareRequest> = /*@__PURE__*/
+  messageDesc(file_dictation_v1_dictation, 6);
+
+/**
+ * @generated from message dictation.v1.DictationServicePrepareResponse
+ */
+export type DictationServicePrepareResponse = Message<"dictation.v1.DictationServicePrepareResponse"> & {
+  /**
+   * The model is loaded already; false while it loads, or before it is installed.
+   *
+   * @generated from field: bool loaded = 1;
+   */
+  loaded: boolean;
+};
+
+/**
+ * Describes the message dictation.v1.DictationServicePrepareResponse.
+ * Use `create(DictationServicePrepareResponseSchema)` to create a new message.
+ */
+export const DictationServicePrepareResponseSchema: GenMessage<DictationServicePrepareResponse> = /*@__PURE__*/
+  messageDesc(file_dictation_v1_dictation, 7);
+
+/**
  * @generated from message dictation.v1.DictationServiceStopRequest
  */
 export type DictationServiceStopRequest = Message<"dictation.v1.DictationServiceStopRequest"> & {
@@ -206,7 +245,7 @@ export type DictationServiceStopRequest = Message<"dictation.v1.DictationService
  * Use `create(DictationServiceStopRequestSchema)` to create a new message.
  */
 export const DictationServiceStopRequestSchema: GenMessage<DictationServiceStopRequest> = /*@__PURE__*/
-  messageDesc(file_dictation_v1_dictation, 6);
+  messageDesc(file_dictation_v1_dictation, 8);
 
 /**
  * @generated from message dictation.v1.DictationServiceStopResponse
@@ -225,7 +264,7 @@ export type DictationServiceStopResponse = Message<"dictation.v1.DictationServic
  * Use `create(DictationServiceStopResponseSchema)` to create a new message.
  */
 export const DictationServiceStopResponseSchema: GenMessage<DictationServiceStopResponse> = /*@__PURE__*/
-  messageDesc(file_dictation_v1_dictation, 7);
+  messageDesc(file_dictation_v1_dictation, 9);
 
 /**
  * DictationEventKind says what a DictationServiceStartResponse carries.
@@ -329,6 +368,18 @@ export const DictationService: GenService<{
     methodKind: "server_streaming";
     input: typeof DictationServiceStartRequestSchema;
     output: typeof DictationServiceStartResponseSchema;
+  },
+  /**
+   * Load the speech model ahead of a dictation, for a field that may dictate soon (an empty field took the focus):
+   * the first words of the dictation then come without waiting for the model, some seconds. The model stays loaded
+   * as long as after a dictation. Does nothing before the model is installed.
+   *
+   * @generated from rpc dictation.v1.DictationService.Prepare
+   */
+  prepare: {
+    methodKind: "unary";
+    input: typeof DictationServicePrepareRequestSchema;
+    output: typeof DictationServicePrepareResponseSchema;
   },
   /**
    * Stop the dictation of a field: the microphone closes, the utterance under way gets its final, then the stream

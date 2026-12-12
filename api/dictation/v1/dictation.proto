@@ -27,6 +27,12 @@ service DictationService {
   rpc Start(DictationServiceStartRequest) returns (stream DictationServiceStartResponse) {
     option (djinn.v1.visibility) = VISIBILITY_INTERNAL;
   }
+  // Load the speech model ahead of a dictation, for a field that may dictate soon (an empty field took the focus):
+  // the first words of the dictation then come without waiting for the model, some seconds. The model stays loaded
+  // as long as after a dictation. Does nothing before the model is installed.
+  rpc Prepare(DictationServicePrepareRequest) returns (DictationServicePrepareResponse) {
+    option (djinn.v1.visibility) = VISIBILITY_INTERNAL;
+  }
   // Stop the dictation of a field: the microphone closes, the utterance under way gets its final, then the stream
   // of Start ends. A field that does not dictate is left as it is.
   rpc Stop(DictationServiceStopRequest) returns (DictationServiceStopResponse) {
@@ -45,6 +51,8 @@ message DictationServiceStatusResponse {
   string microphone = 3;
   // The field that dictates; empty when none does.
   string active_field = 4;
+  // The speech model is loaded: a dictation's words come at once, without waiting for it.
+  bool loaded = 5;
 }
 
 message DictationServiceInstallRequest {}
@@ -97,6 +105,13 @@ message DictationServiceStartResponse {
   float level = 7;
   // For LEVEL: the sound is speech, loud enough over the noise to be transcribed.
   bool speech = 8;
+}
+
+message DictationServicePrepareRequest {}
+
+message DictationServicePrepareResponse {
+  // The model is loaded already; false while it loads, or before it is installed.
+  bool loaded = 1;
 }
 
 message DictationServiceStopRequest {

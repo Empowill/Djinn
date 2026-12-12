@@ -47,6 +47,8 @@ type sherpaLib struct {
 	decode           func(r, s uintptr)
 	resultJSON       func(s uintptr) *byte
 	destroyJSON      func(p *byte)
+	// trim is glibc's malloc_trim, nil where there is none (macOS, musl): see Close.
+	trim func(pad uintptr) int32
 }
 
 var (
@@ -91,6 +93,13 @@ func loadLib(dir string) (*sherpaLib, error) {
 				return
 			}
 			purego.RegisterFunc(f.fn, sym)
+		}
+		if runtime.GOOS == "linux" {
+			if libc, err := purego.Dlopen("libc.so.6", purego.RTLD_NOW|purego.RTLD_GLOBAL); err == nil {
+				if sym, err := purego.Dlsym(libc, "malloc_trim"); err == nil {
+					purego.RegisterFunc(&l.trim, sym)
+				}
+			}
 		}
 		if v := l.version(); v != libVersion {
 			errLib = fmt.Errorf("speech engine is version %s, Djinn reads version %s", v, libVersion)
@@ -174,12 +183,18 @@ func (s *sherpaRecognizer) Transcribe(samples []float32) (string, error) {
 	return res.Text, nil
 }
 
+// Close unloads the model, and hands its memory back to the system: glibc keeps what the engine's threads freed in
+// their arenas, 600 MB to 2 GB after a few loads and unloads, never given back (W1946, measured: 655, 1451, then 2088 MB
+// left after the 1st, 3rd and 4th unload; 55 MB with malloc_trim).
 func (s *sherpaRecognizer) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.r != 0 {
 		s.lib.destroyRecog(s.r)
 		s.r = 0
+		if s.lib.trim != nil {
+			s.lib.trim(0)
+		}
 	}
 }
 

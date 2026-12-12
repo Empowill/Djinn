@@ -15,6 +15,7 @@ export { createRoot } from "react-dom/client";
 export { DjinnProvider } from "@/src/data/djinn.tsx";
 export { TextField, TextLine, useTyped, hasText } from "@/src/text-field.tsx";
 export { resetDictation } from "@/src/dictation.tsx";
+export { eyeDictation } from "@/src/djinn-eye.tsx";
 export { clipTo, dictationKey, joinFinal, levelBars, meterOf, partialAfter, percentOf, METER_SPEECH } from "@/src/data/dictation.ts";
 export { eyeTarget, DICTATION_PERCH } from "@/src/data/eye.ts";
 export { DictationEventKind } from "@/gen/ts/dictation/v1/dictation_pb.ts";`,
@@ -157,6 +158,7 @@ function fakeDictation({
   installed = true,
   supported = true,
   microphone = "pw-record",
+  loaded = false,
 } = {}) {
   const calls = [];
   let queue = [];
@@ -172,7 +174,11 @@ function fakeDictation({
     lastFinal: undefined,
     status: async () => {
       calls.push("status");
-      return { installed, supported, microphone, activeField: "" };
+      return { installed, supported, microphone, activeField: "", loaded };
+    },
+    prepare: async () => {
+      calls.push("prepare");
+      return { loaded };
     },
     install: async function* () {
       calls.push("install");
@@ -292,6 +298,7 @@ async function mount(fake, field = s.TextField, fieldProps = {}) {
     await settle();
     return event.prevented;
   };
+  const focus = () => s.act(async () => props(el).onFocus?.({ target: el }));
   const type = (value) =>
     s.act(() => {
       el.value = value;
@@ -317,7 +324,7 @@ async function mount(fake, field = s.TextField, fieldProps = {}) {
     for (const handle of process._getActiveHandles())
       if (handle?.constructor?.name === "MessagePort") handle.unref();
   };
-  return { el, seen, press, type, ghost, click, end };
+  return { el, seen, press, type, focus, ghost, click, end };
 }
 
 for (const [name, field] of [
@@ -493,6 +500,96 @@ test("until its speech model is loaded, the field says it loads; then that it li
   } finally {
     await m.end();
   }
+});
+
+test("an empty field that gets the focus has the speech model loaded ahead, once a while (W1946)", async () => {
+  for (const [name, field] of [
+    ["TextField", s.TextField],
+    ["TextLine", s.TextLine],
+  ]) {
+    const fake = fakeDictation();
+    const m = await mount(fake, field);
+    try {
+      await m.focus();
+      assert.deepEqual(fake.calls, ["prepare"], `${name}: the focus asks`);
+      await m.focus();
+      assert.deepEqual(
+        fake.calls,
+        ["prepare"],
+        `${name}: djinn up keeps it loaded, a second focus does not ask again`,
+      );
+    } finally {
+      await m.end();
+    }
+  }
+  const fake = fakeDictation();
+  const m = await mount(fake);
+  try {
+    await m.type("Some text");
+    await m.focus();
+    assert.deepEqual(fake.calls, [], "a field with text does not dictate");
+  } finally {
+    await m.end();
+  }
+});
+
+test("the eye's microphone stays unlit while the speech model loads, lit once ready or loaded ahead (W1946)", async () => {
+  const en = JSON.parse(
+    readFileSync(new URL("../locales/en.json", import.meta.url), "utf8"),
+  );
+  const fake = fakeDictation();
+  const m = await mount(fake);
+  try {
+    assert.equal(await m.press(" "), true);
+    assert.equal(s.eyeDictation(), "loading");
+    fake.send({ kind: K.READY });
+    await settle();
+    assert.equal(s.eyeDictation(), "listening");
+    assert.equal(await m.press(" "), true, "Space stops");
+    await settle();
+    assert.equal(s.eyeDictation(), "none");
+  } finally {
+    await m.end();
+  }
+  const ahead = fakeDictation({ loaded: true });
+  const n = await mount(ahead);
+  try {
+    assert.equal(await n.press(" "), true);
+    assert.equal(s.eyeDictation(), "listening", "loaded ahead: lit at once");
+    assert.equal(
+      textOf(n.ghost("dictation-listening")),
+      en["dictation.listening"],
+      "loaded ahead, the field never says it loads",
+    );
+  } finally {
+    await n.end();
+  }
+  const css = readFileSync(
+    new URL("../src/djinn-eye.css", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    css,
+    /\.djinn-eye\[data-mood="dictating"\]\[data-loading\] \.djinn-eye-mic-waves,[^{]*\{\s*animation: none;\s*opacity: 0;/,
+    "its waves are still while it loads",
+  );
+  assert.deepEqual(
+    s.eyeTarget({
+      presence: "alive",
+      live: true,
+      blocking: false,
+      needs: false,
+      dictating: true,
+      dictationLoading: true,
+      perches: new Set(["home", s.DICTATION_PERCH]),
+    }),
+    {
+      perch: s.DICTATION_PERCH,
+      mood: "dictating",
+      shine: false,
+      loading: true,
+    },
+  );
 });
 
 test("a dictating field's placeholder hides under the words heard, whatever its own rules (W1932)", () => {

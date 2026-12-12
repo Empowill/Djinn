@@ -262,6 +262,19 @@ html[data-motion="reduced"]
   animation: none;
   opacity: 0.8;
 }
+/* The speech model still loads (W1946): the microphone is held but unlit, its waves still, until the words can come;
+   the field says it loads (dictation.tsx). */
+.djinn-eye[data-mood="dictating"][data-loading] .djinn-eye-mic {
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+.djinn-eye[data-mood="dictating"][data-loading] .djinn-eye-mic-waves,
+html[data-motion="reduced"]
+  .djinn-eye[data-mood="dictating"][data-loading]
+  .djinn-eye-mic-waves {
+  animation: none;
+  opacity: 0;
+}
 .djinn-eye[data-flying] .djinn-eye-iris,
 .djinn-eye[data-looking] .djinn-eye-iris {
   transform: translate(var(--djinn-eye-look-x, 0), var(--djinn-eye-look-y, 0));

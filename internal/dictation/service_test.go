@@ -109,8 +109,8 @@ func TestServiceErrors(t *testing.T) {
 	}
 }
 
-// TestHandlerRefusesWorkers: a worker opens no microphone, downloads no model, stops no dictation, nor reads their
-// status; the streams are refused as the unary calls are.
+// TestHandlerRefusesWorkers: a worker opens no microphone, downloads no model, loads none, stops no dictation, nor
+// reads their status; the streams are refused as the unary calls are.
 func TestHandlerRefusesWorkers(t *testing.T) {
 	t.Parallel()
 	opened := make(chan *io.PipeWriter, 1)
@@ -147,4 +147,42 @@ func TestHandlerRefusesWorkers(t *testing.T) {
 	denied("Stop", err)
 	_, err = c.Status(ctx, connect.NewRequest(&dictationv1.DictationServiceStatusRequest{}))
 	denied("Status", err)
+	_, err = c.Prepare(ctx, connect.NewRequest(&dictationv1.DictationServicePrepareRequest{}))
+	denied("Prepare", err)
+}
+
+// TestServicePrepare loads the model when the window asks, before a dictation: the status says once it is loaded.
+func TestServicePrepare(t *testing.T) {
+	t.Parallel()
+	d := fakeDriver(silentMic)
+	c := serve(t, d)
+	ctx := t.Context()
+	status := func() bool {
+		t.Helper()
+		res, err := c.Status(ctx, connect.NewRequest(&dictationv1.DictationServiceStatusRequest{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Msg.GetLoaded()
+	}
+	if status() {
+		t.Error("the model is loaded before anything asked for it")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		res, err := c.Prepare(ctx, connect.NewRequest(&dictationv1.DictationServicePrepareRequest{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Msg.GetLoaded() {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("prepare never loaded the model")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if !status() {
+		t.Error("the status does not say the model loaded")
+	}
 }

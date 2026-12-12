@@ -489,8 +489,9 @@
                   European languages (French and English among them), run by sherpa-onnx inside Djinn. One field of the
                   window dictates at a time; the text of what you are saying comes first as a draft, shown grey, then
                   settles, shown white, half a second to a second after you pause. The model, about 700 MB, is downloaded
-                  once into Djinn's data folder, every file checked, and leaves memory five minutes after the last
-                  dictation. Djinn records the microphone with PipeWire, PulseAudio or ALSA's recorder; the engine runs
+                  once into Djinn's data folder, every file checked. It takes about a gigabyte of memory once loaded:
+                  Djinn loads it when an empty field gets the focus, so that your first words do not wait for it, and
+                  gives that memory back five minutes after the last dictation or focus. Djinn records the microphone with PipeWire, PulseAudio or ALSA's recorder; the engine runs
                   on Linux on x86-64 for now.
                 </p>
                 <p>
@@ -498,8 +499,9 @@
                   diff, the message to the Djinn, a task's instructions, the new wish. Press Space in an empty field: the
                   Djinn's eye comes by the field holding a microphone, and a meter on the field's top right lights its
                   bars with the loudness of what the microphone hears, in saffron while it hears speech: dark bars while
-                  you speak mean no sound reaches Djinn. The first dictation after a while says the speech model loads,
-                  a few seconds, what you say meanwhile kept. The words come grey as they are heard and turn white once
+                  you speak mean no sound reaches Djinn. If the speech model still loads, a few seconds, the field says
+                  so and the eye's microphone stays grey, its waves still, what you say meanwhile kept; it lights once
+                  the words can come. The words come grey as they are heard and turn white once
                   settled, written into the field as if typed, up to the field's length limit; a field that grows with
                   its text grows with the grey words too, so the end of a sentence is never cut. Space again,
                   Escape or a click stops it, the words under way kept; a click writes the grey words at once, so Send
