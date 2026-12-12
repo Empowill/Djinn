@@ -17,7 +17,7 @@ import (
 var ErrNoMicrophone = errors.New("no microphone")
 
 // Microphone opens the machine's microphone: the stream it returns is mono float32 little-endian at 16 kHz, until it
-// is closed.
+// is closed; pw-record's starts with a Sun AU header, which the driver drops (skipAU).
 type Microphone func(ctx context.Context) (io.ReadCloser, error)
 
 // captures are the programs that record the default microphone, in order of preference: PipeWire's, PulseAudio's,
