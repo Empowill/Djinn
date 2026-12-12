@@ -11,7 +11,8 @@
 // layer of its own; at rest it covers nothing and scrolls with its perch. A calm gate holds it while you type, press,
 // scroll, read a dialog, or the window rests; while you type, it goes nowhere but to the field you type in. It never takes the focus nor a click. It moves by transform and opacity
 // only, composed by the engine, and nothing of it loops: at rest, the window draws nothing for it. While a field dictates
-// (dictation.tsx), it holds a microphone whose waves pulse, by that field, until the dictation ends.
+// (dictation.tsx), it holds a microphone whose waves pulse, by that field, until the dictation ends; unlit, its waves
+// still, while the speech model loads.
 import {
   useCallback,
   useEffect,
@@ -89,6 +90,7 @@ const signals: {
   needs: boolean;
   speaking: boolean;
   dictating: boolean;
+  dictationLoading: boolean;
   batch?: BatchMood;
   live: boolean;
   everLive: boolean;
@@ -99,6 +101,7 @@ const signals: {
   needs: false,
   speaking: false,
   dictating: false,
+  dictationLoading: false,
   live: true,
   everLive: true,
   wishesReading: false,
@@ -140,10 +143,20 @@ export function useEyeSpeaking(speaking: boolean) {
   useEffect(() => () => signal("speaking", false), []);
 }
 
-// eyeDictating tells the eye whether a field dictates: it holds a microphone by that field (dictation.tsx).
-export function eyeDictating(dictating: boolean) {
+// eyeDictating tells the eye whether a field dictates: it holds a microphone by that field (dictation.tsx), unlit while
+// the speech model loads.
+export function eyeDictating(dictating: boolean, loading = false) {
+  signal("dictationLoading", dictating && loading);
   signal("dictating", dictating);
 }
+
+// eyeDictation is what the eye was told of the dictation, for the tests: none, the model loading, or listening.
+export const eyeDictation = () =>
+  signals.dictating
+    ? signals.dictationLoading
+      ? "loading"
+      : "listening"
+    : "none";
 
 // useEyeBatch tells the eye the state of the driven lead's batch: thinking, done, or failed.
 export function useEyeBatch(batch?: BatchMood) {
@@ -377,6 +390,7 @@ class Eye {
       needs: signals.needs,
       speaking: signals.speaking,
       dictating: signals.dictating,
+      dictationLoading: signals.dictationLoading,
       batch: signals.batch,
       perches: names,
       focus,
@@ -448,6 +462,7 @@ class Eye {
     if (target.end) this.el.dataset.end = target.end;
     else delete this.el.dataset.end;
     this.el.toggleAttribute("data-shine", this.shines(target));
+    this.el.toggleAttribute("data-loading", Boolean(target.loading));
     const wasSpeaking = this.speaking;
     this.speaking = Boolean(s?.speaking);
     if (this.speaking && !wasSpeaking && this.at === "pill" && !this.openTimer)

@@ -70,8 +70,14 @@ func (s *Service) Status(
 	installed, err := s.d.Paths.Installed()
 	return connect.NewResponse(&dictationv1.DictationServiceStatusResponse{
 		Installed: installed, Supported: !errors.Is(err, ErrUnsupported), Microphone: CaptureProgram(),
-		ActiveField: s.d.Active(),
+		ActiveField: s.d.Active(), Loaded: s.d.Loaded(),
 	}), nil
+}
+
+func (s *Service) Prepare(
+	context.Context, *connect.Request[dictationv1.DictationServicePrepareRequest],
+) (*connect.Response[dictationv1.DictationServicePrepareResponse], error) {
+	return connect.NewResponse(&dictationv1.DictationServicePrepareResponse{Loaded: s.d.Prepare()}), nil
 }
 
 func (s *Service) Install(

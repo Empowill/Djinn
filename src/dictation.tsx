@@ -9,7 +9,9 @@
 //
 // Every TextField and TextLine dictates (text-field.tsx): their owners hear the settled text as typed text. A model
 // not installed yet is offered for download first (Space downloads it, about 700 MB, once); a system without a speech
-// engine never takes Space.
+// engine never takes Space. An empty field that gets the focus has djinn up load the speech model ahead (Prepare):
+// loading it takes some seconds, which the first words of the first dictation after a while waited for (W1946). Until
+// it is loaded, the field says so and the eye's microphone stays unlit.
 import {
   type CSSProperties,
   type RefObject,
@@ -75,11 +77,16 @@ let installing: Promise<void> | undefined;
 const progressListeners = new Set<(percent: number) => void>();
 // The field that dictates: a Space in another one ends it.
 const dictating: { field?: FieldDictation } = {};
+// When the page last asked djinn up to load the model ahead (prepare), and how long until it asks again: djinn up keeps
+// it loaded five minutes from each ask, a focus does not need to ask at each field.
+let preparedAt = -Infinity;
+const PREPARE_MS = 30_000;
 
 // resetDictation forgets what the page learned of dictation, for the tests.
 export function resetDictation() {
   unsupported = false;
   installing = undefined;
+  preparedAt = -Infinity;
   progressListeners.clear();
   dictating.field?.cancel();
   dictating.field = undefined;
@@ -164,6 +171,21 @@ export class FieldDictation {
     }
   }
 
+  // prepare has djinn up load the speech model ahead, for an empty field that got the focus: Space there dictates, and
+  // its first words then come without waiting for the model. Once per PREPARE_MS for the page; a model not installed
+  // is left to Space.
+  prepare() {
+    const client = this.env.client();
+    if (!client || unsupported || this.phase !== "idle") return;
+    if ((this.env.field()?.value ?? "") !== "") return;
+    const now = Date.now();
+    if (now - preparedAt < PREPARE_MS) return;
+    preparedAt = now;
+    void client.prepare({}).catch(() => {
+      preparedAt = -Infinity;
+    });
+  }
+
   // start reads whether dictation can run, then listens; a model not installed is offered first.
   async start() {
     const client = this.env.client();
@@ -193,7 +215,7 @@ export class FieldDictation {
       this.fail(t("dictation.no_microphone"));
       return;
     }
-    await this.listen(client, gen);
+    await this.listen(client, gen, status.loaded);
   }
 
   // install downloads the model, once for the whole page, then listens if the field still waits for it.
@@ -231,15 +253,17 @@ export class FieldDictation {
     );
   }
 
-  private async listen(client: Client, gen: number) {
+  // listen opens the microphone; loaded tells whether the speech model is loaded already, else the field and the eye
+  // say it loads until READY.
+  private async listen(client: Client, gen: number, loaded: boolean) {
     const abort = new AbortController();
     this.abort = abort;
     this.keep = true;
     this.heard = -1;
     this.settled = undefined;
     this.hear(0);
-    this.set({ phase: "listening", partial: "", note: "", ready: false });
-    eyeDictating(true);
+    this.set({ phase: "listening", partial: "", note: "", ready: loaded });
+    eyeDictating(true, !loaded);
     try {
       for await (const event of client.start(
         { field: this.id },
@@ -260,6 +284,7 @@ export class FieldDictation {
             break;
           case DictationEventKind.READY:
             this.set({ ready: true });
+            if (dictating.field === this) eyeDictating(true);
             break;
           case DictationEventKind.LEVEL:
             // While it stops, the microphone is closed: the meter stays dark.
@@ -456,6 +481,8 @@ export function useDictation(
 
   return {
     key: (e: KeyPress) => dictation.key(e),
+    // focus, on the field's focus: an empty field may dictate soon, the model loads ahead.
+    focus: () => dictation.prepare(),
     ghost: on ? (
       <DictationGhost
         field={field}

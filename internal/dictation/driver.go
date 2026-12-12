@@ -63,17 +63,15 @@ func (o *opening) cancel() { o.once.Do(func() { close(o.cancelled) }) }
 
 // Start opens the microphone and dictates into field until Stop, or until ctx ends. A dictation under way in
 // another field is stopped first: its last final still comes. It fails with ErrNoModel before the model is
-// installed, ErrNoMicrophone when no sound comes.
+// installed, ErrNoMicrophone when no sound comes. The model starts loading at once, beside the microphone opening,
+// if Prepare has not loaded it already: the sound heard meanwhile waits for it.
 func (d *Driver) Start(ctx context.Context, field string) (*Dictation, error) {
-	if d.Open == nil {
-		ok, err := d.Paths.Installed()
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			return nil, ErrNoModel
-		}
+	if err := d.installed(); err != nil {
+		return nil, err
 	}
+	d.mu.Lock()
+	d.load()
+	d.mu.Unlock()
 	// The previous dictation ends, and a start under way is cancelled, before this one opens the microphone: two
 	// Starts never leave two microphones open, and only the last one dictates.
 	open := &opening{field: field, cancelled: make(chan struct{})}
@@ -136,20 +134,28 @@ func (d *Driver) Start(ctx context.Context, field string) (*Dictation, error) {
 		d.idle.Stop()
 	}
 	d.active = dict
+	// A model loaded already (Prepare, or a dictation within Idle) is the dictation's at once: ready is its first
+	// event.
+	rec := d.rec
 	d.mu.Unlock()
-	logx.L().Info("dictation listens", "field", field)
+	logx.L().Info("dictation listens", "field", field, "loaded", rec != nil)
 
-	dict.sess.start()
-	go func() {
-		rec, err := d.recognizer()
-		if err != nil {
-			dict.sess.fail(err.Error())
-			dict.end()
-			dict.sess.close()
-			return
-		}
+	if rec != nil {
 		dict.sess.setRecognizer(rec)
-	}()
+	}
+	dict.sess.start()
+	if rec == nil {
+		go func() {
+			rec, err := d.recognizer()
+			if err != nil {
+				dict.sess.fail(err.Error())
+				dict.end()
+				dict.sess.close()
+				return
+			}
+			dict.sess.setRecognizer(rec)
+		}()
+	}
 	go dict.listen(first)
 	go func() {
 		select {
@@ -283,9 +289,59 @@ func (d *Driver) firstSound(ctx context.Context, open *opening, sound io.Reader)
 	}
 }
 
+// installed is nil when the model is in place, ErrNoModel before, ErrUnsupported on a system without an engine.
+func (d *Driver) installed() error {
+	if d.Open != nil {
+		return nil
+	}
+	ok, err := d.Paths.Installed()
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrNoModel
+	}
+	return nil
+}
+
+// Prepare loads the model ahead of a dictation, in the background, for a field that may dictate soon: loading it takes
+// some seconds (2.4 to 7 s measured, W1946), which the first words would wait for. A model loaded already stays loaded
+// Idle from now. It tells whether the model is loaded; before the model is installed it does nothing.
+func (d *Driver) Prepare() bool {
+	if d.installed() != nil {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.rec != nil {
+		d.release()
+		return true
+	}
+	d.load()
+	return false
+}
+
+// Loaded tells whether the model is loaded: a dictation's words come without waiting for it.
+func (d *Driver) Loaded() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.rec != nil
+}
+
 // recognizer loads the model once, and waits for a load under way.
 func (d *Driver) recognizer() (Recognizer, error) {
 	d.mu.Lock()
+	loaded := d.load()
+	d.mu.Unlock()
+	<-loaded
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.rec, d.recErr
+}
+
+// load starts loading the model unless it is loaded or loading, and returns the channel closed once it is loaded or
+// failed. Once loaded with no dictation under way, it unloads after Idle. Under d.mu.
+func (d *Driver) load() chan struct{} {
 	if d.loaded == nil {
 		loaded := make(chan struct{})
 		d.loaded = loaded
@@ -304,17 +360,12 @@ func (d *Driver) recognizer() (Recognizer, error) {
 			if err != nil {
 				d.loaded = nil // The next dictation tries again.
 			}
-			d.release() // The dictation may be over already.
+			d.release() // The dictation may be over already, or none came after a Prepare.
 			d.mu.Unlock()
 			close(loaded)
 		}()
 	}
-	loaded := d.loaded
-	d.mu.Unlock()
-	<-loaded
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.rec, d.recErr
+	return d.loaded
 }
 
 func (d *Driver) openSherpa() (Recognizer, error) {
@@ -339,14 +390,17 @@ func (d *Driver) release() {
 	}
 	d.idle = time.AfterFunc(idle, func() {
 		d.mu.Lock()
-		defer d.mu.Unlock()
 		if d.active != nil || d.rec == nil {
+			d.mu.Unlock()
 			return
 		}
-		if c, ok := d.rec.(interface{ Close() }); ok {
+		rec := d.rec
+		d.rec, d.loaded = nil, nil
+		d.mu.Unlock()
+		// Out of d.mu: unloading takes about 100 ms (W1946), a Status or a Start need not wait for it.
+		if c, ok := rec.(interface{ Close() }); ok {
 			c.Close()
 		}
-		d.rec, d.loaded = nil, nil
 	})
 }
 
