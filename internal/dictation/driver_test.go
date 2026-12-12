@@ -1,6 +1,7 @@
 package dictation
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -104,8 +105,48 @@ func sendSound(t *testing.T, w *io.PipeWriter) {
 	go func() { _, _ = w.Write(b) }()
 }
 
+// pwRecordHeader is the Sun AU header pw-record 1.6.2 writes into a pipe before its samples (recorded on the
+// developer's machine): its data size, unknown, is 0xffffffff, a NaN read as a float32.
+var pwRecordHeader = []byte{
+	'd', 'n', 's', '.', 0x18, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 6, 0, 0, 0, 0x80, 0x3e, 0, 0, 1, 0, 0, 0,
+}
+
+// pwRecord is a microphone that sends pw-record's header, then sound, in reads of at most cut bytes.
+func pwRecord(sound []float32, cut int) Microphone {
+	return func(ctx context.Context) (io.ReadCloser, error) {
+		rec, _ := recording(sound, 5)(ctx)
+		return struct {
+			io.Reader
+			io.Closer
+		}{&cutReader{io.MultiReader(bytes.NewReader(pwRecordHeader), rec), cut}, rec}, nil
+	}
+}
+
+// cutReader reads at most n bytes at a time: a pipe may end a read inside a sample.
+type cutReader struct {
+	r io.Reader
+	n int
+}
+
+func (c *cutReader) Read(p []byte) (int, error) { return c.r.Read(p[:min(len(p), c.n)]) }
+
 func TestDriverStart(t *testing.T) {
 	t.Parallel()
+	t.Run("drops pw-record's header", func(t *testing.T) {
+		t.Parallel()
+		// The developer's dictation of 12/12 heard 26 s of sound and wrote nothing: loudest=NaN speech=0s, the header's
+		// NaN in the first frame (W1937). Reads of 1278 bytes end inside samples, the first too.
+		for _, cut := range []int{4 * chunk, 1278, 30} {
+			d := fakeDriver(pwRecord(speech(3, [2]float64{0.5, 2}), cut))
+			dict, err := d.Start(t.Context(), "f")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if text := judge(t, collect(t, dict)); text == "" {
+				t.Errorf("reads of %d bytes: no text", cut)
+			}
+		}
+	})
 	t.Run("dictates a recording", func(t *testing.T) {
 		t.Parallel()
 		d := fakeDriver(recording(speech(4, [2]float64{0.5, 2}, [2]float64{2.8, 3.5}), 5))

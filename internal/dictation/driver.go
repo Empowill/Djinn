@@ -217,10 +217,11 @@ func (dict *Dictation) end() {
 }
 
 // listen hands the microphone's sound to the session until it ends.
-func (dict *Dictation) listen(first []float32) {
-	dict.sess.push(first)
-	buf := make([]byte, 4*sampleRate/50) // 20 ms
-	var carry []byte
+func (dict *Dictation) listen(first []byte) {
+	whole := len(first) / 4 * 4
+	dict.sess.push(floats(first[:whole]))
+	carry := append([]byte(nil), first[whole:]...) // A read may end inside a sample.
+	buf := make([]byte, 4*sampleRate/50)           // 20 ms
 	for {
 		n, err := dict.mic.Read(buf)
 		if n > 0 {
@@ -241,9 +242,9 @@ func (dict *Dictation) listen(first []float32) {
 	}
 }
 
-// firstSound waits for the microphone's first sound: a capture program without a device waits, or ends. A Stop, another
-// Start or the end of ctx cancels the wait.
-func (d *Driver) firstSound(ctx context.Context, open *opening, sound io.Reader) ([]float32, error) {
+// firstSound waits for the microphone's first sound, its bytes without pw-record's header: a capture program without a
+// device waits, or ends. A Stop, another Start or the end of ctx cancels the wait.
+func (d *Driver) firstSound(ctx context.Context, open *opening, sound io.Reader) ([]byte, error) {
 	limit := d.FirstSound
 	if limit == 0 {
 		limit = 3 * time.Second
@@ -255,15 +256,24 @@ func (d *Driver) firstSound(ctx context.Context, open *opening, sound io.Reader)
 	got := make(chan read, 1)
 	go func() {
 		b := make([]byte, 4*sampleRate/50)
-		n, err := io.ReadAtLeast(sound, b, 4)
-		got <- read{b[:n/4*4], err}
+		n, err := io.ReadAtLeast(sound, b, auHeader)
+		b = b[:n]
+		if err == nil {
+			b, err = skipAU(sound, b)
+		}
+		if err == nil && len(b) < 4 {
+			// Only the header came: the sound is still to come.
+			m, rerr := io.ReadAtLeast(sound, b[len(b):cap(b)], 4-len(b))
+			b, err = b[:len(b)+m], rerr
+		}
+		got <- read{b, err}
 	}()
 	select {
 	case r := <-got:
 		if r.err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrNoMicrophone, r.err)
 		}
-		return floats(r.b), nil
+		return r.b, nil
 	case <-open.cancelled:
 		return nil, context.Canceled
 	case <-ctx.Done():
@@ -340,11 +350,38 @@ func (d *Driver) release() {
 	})
 }
 
-// floats reads float32 little-endian samples.
+// auHeader is the size of a Sun AU header without annotation, the one pw-record writes.
+const auHeader = 24
+
+// skipAU drops the Sun AU header pw-record writes before its samples (little-endian, magic "dns.", then the offset of
+// the samples). Into a pipe it cannot write the size of its data: that word stays 0xffffffff, a NaN read as a sample,
+// and a NaN in the first frame made the segmenter's noise floor NaN for the whole dictation: no speech, no text (W1937).
+// Other capture programs send raw samples, returned as they came.
+func skipAU(r io.Reader, b []byte) ([]byte, error) {
+	if len(b) < auHeader || string(b[:4]) != "dns." {
+		return b, nil
+	}
+	off := int64(binary.LittleEndian.Uint32(b[4:]))
+	if off < auHeader || off > 1<<16 {
+		off = auHeader
+	}
+	if off > int64(len(b)) {
+		_, err := io.CopyN(io.Discard, r, off-int64(len(b)))
+		return b[:0], err
+	}
+	return b[off:], nil
+}
+
+// floats reads float32 little-endian samples. A sample that is not a number counts as silence: one NaN would stop the
+// segmenter and the meter for the rest of the dictation.
 func floats(b []byte) []float32 {
 	out := make([]float32, len(b)/4)
 	for i := range out {
-		out[i] = math.Float32frombits(binary.LittleEndian.Uint32(b[i*4:]))
+		v := math.Float32frombits(binary.LittleEndian.Uint32(b[i*4:]))
+		if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
+			v = 0
+		}
+		out[i] = v
 	}
 	return out
 }
