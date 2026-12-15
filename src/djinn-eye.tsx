@@ -31,6 +31,7 @@ import {
   calmWait,
   clampTo,
   DICTATION_PERCH,
+  dropsMicrophone,
   eyeLook,
   type EyeSignals,
   type EyeTarget,
@@ -428,6 +429,10 @@ class Eye {
     if (target.perch === this.at && !this.parked) {
       this.show(target, s);
       return;
+    }
+    if (dropsMicrophone(this.el.dataset.mood, target)) {
+      this.el.dataset.mood = "resting";
+      this.el.removeAttribute("data-loading");
     }
     const wait = calmWait({
       now: performance.now(),

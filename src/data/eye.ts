@@ -91,6 +91,16 @@ export function eyeTarget(s: EyeSignals): EyeTarget {
     : target;
 }
 
+// dropsMicrophone is whether the eye, shown in a mood, puts its microphone down before it may leave for its target: the
+// dictation ended. The calm gate can hold it by the field as long as the field keeps the focus or the window is at rest,
+// and a microphone still lit there would say that the field listens (W1949).
+export function dropsMicrophone(
+  shown: string | undefined,
+  target: EyeTarget,
+): boolean {
+  return shown === "dictating" && target.mood !== "dictating";
+}
+
 function eyeAt(s: EyeSignals): EyeTarget {
   if (s.presence === "none")
     return { perch: "", mood: "resting", shine: false };
