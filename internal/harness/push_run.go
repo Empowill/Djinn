@@ -31,7 +31,10 @@ type pushRun struct {
 // startPushRun notes that the push of branch, of the wish wishID in the project projectID, runs now; stop ends that.
 func (h *Harness) startPushRun(wishID, projectID, branch string) *pushRun {
 	h.pushingMu.Lock()
-	h.pushing = pushKey(wishID, projectID, branch)
+	if h.pushing == nil {
+		h.pushing = map[string]bool{}
+	}
+	h.pushing[pushKey(wishID, projectID, branch)] = true
 	h.pushingMu.Unlock()
 	return &pushRun{h: h, wishID: wishID, projectID: projectID, branch: branch, start: timestamppb.New(h.now())}
 }
@@ -39,7 +42,7 @@ func (h *Harness) startPushRun(wishID, projectID, branch string) *pushRun {
 // stop notes that the push no longer runs.
 func (r *pushRun) stop() {
 	r.h.pushingMu.Lock()
-	r.h.pushing = ""
+	delete(r.h.pushing, pushKey(r.wishID, r.projectID, r.branch))
 	r.h.pushingMu.Unlock()
 }
 
@@ -52,7 +55,7 @@ func pushKey(wishID, projectID, branch string) string {
 func (h *Harness) pushRunning(wishID, projectID, branch string) bool {
 	h.pushingMu.Lock()
 	defer h.pushingMu.Unlock()
-	return h.pushing != "" && h.pushing == pushKey(wishID, projectID, branch)
+	return h.pushing[pushKey(wishID, projectID, branch)]
 }
 
 // ended is the run at stage: ended now, unless it runs still (CHECKING, PUSHING); note says why it ended so.

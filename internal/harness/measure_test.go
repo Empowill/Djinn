@@ -3,6 +3,7 @@ package harness
 import (
 	"errors"
 	"os"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -233,5 +234,22 @@ func TestWorkerRing(t *testing.T) {
 	if res.GetP50MemoryBytes() != 600 || res.GetP60MemoryBytes() != 700 || res.GetP70MemoryBytes() != 800 ||
 		res.GetP80MemoryBytes() != 900 || res.GetP95MemoryBytes() != 1050 {
 		t.Errorf("set: %v", res)
+	}
+}
+
+// TestUsesInCodeOrder: two workers that use as much are listed by their codes' numbers, W999 before W1000.
+func TestUsesInCodeOrder(t *testing.T) {
+	testx.Portable(t)
+	t.Parallel()
+	h := &Harness{runs: map[string]*run{}}
+	for _, code := range []string{"W1000", "W999"} {
+		h.runs[code] = &run{use: &machinev1.WorkerUse{Code: code, Resources: &planv1.Resources{MemoryBytes: 200 << 20}}}
+	}
+	var got []string
+	for _, u := range h.Uses() {
+		got = append(got, u.GetCode())
+	}
+	if want := []string{"W999", "W1000"}; !slices.Equal(got, want) {
+		t.Errorf("uses = %v, want %v", got, want)
 	}
 }

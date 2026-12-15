@@ -218,7 +218,11 @@ func TestPushDue(t *testing.T) {
 	watcher := func(code string, status planv1.TaskStatus, partOf string) *planv1.Task {
 		return &planv1.Task{Id: code, Code: code, Status: status, Kind: planv1.TaskKind_TASK_KIND_WORK, Provider: planv1.Provider_PROVIDER_WATCH, PartOf: partOf}
 	}
+	study := func(code string, kind planv1.TaskKind, status planv1.TaskStatus, partOf string) *planv1.Task {
+		return &planv1.Task{Id: code, Code: code, Status: status, Kind: kind, PartOf: partOf}
+	}
 	done, running := planv1.TaskStatus_TASK_STATUS_DONE, planv1.TaskStatus_TASK_STATUS_RUNNING
+	investigation, mockup := planv1.TaskKind_TASK_KIND_INVESTIGATION, planv1.TaskKind_TASK_KIND_MOCKUP
 	committed, pending := planv1.IntegrationState_INTEGRATION_STATE_COMMITTED, planv1.IntegrationState_INTEGRATION_STATE_PENDING
 	none := planv1.IntegrationState_INTEGRATION_STATE_UNSPECIFIED
 	t1 := &planv1.Task{Id: "a", Code: "T1", Kind: planv1.TaskKind_TASK_KIND_AZIMA}
@@ -243,6 +247,18 @@ func TestPushDue(t *testing.T) {
 		{"an azima whose azima part has only its watcher running", []*planv1.Task{w1}, []*planv1.Task{t1, w1, t2, task("W6", done, committed, "b"), watcher("W7", running, "b")}, 0, "the azima T1 ends"},
 		{"an azima with its watcher and a part running", []*planv1.Task{w1}, []*planv1.Task{t1, w1, watcher("W7", running, "a"), task("W4", running, none, "a")}, 0, ""},
 		{"an azima with its watcher and a part still open", []*planv1.Task{w1}, []*planv1.Task{t1, w1, watcher("W7", running, "a"), task("W4", planv1.TaskStatus_TASK_STATUS_PENDING, none, "a")}, 0, ""},
+		// W1864: an investigation or a mockup never commits: running or planned, it holds no push (T131 waited 39 min).
+		{"an azima with an investigation running", []*planv1.Task{w1}, []*planv1.Task{t1, w1, study("W8", investigation, running, "a")}, 0, "the azima T1 ends"},
+		{"an azima with an investigation planned", []*planv1.Task{w1}, []*planv1.Task{t1, w1, study("W8", investigation, planv1.TaskStatus_TASK_STATUS_PENDING, "a")}, 0, "the azima T1 ends"},
+		{"an azima with a mockup running", []*planv1.Task{w1}, []*planv1.Task{t1, w1, study("W8", mockup, running, "a")}, 0, "the azima T1 ends"},
+		// An azima part whose only parts never commit holds no push: without them it would read open (W1873).
+		{"an azima whose azima part has only an investigation done", []*planv1.Task{w1}, []*planv1.Task{t1, w1, t2, study("W8", investigation, done, "b")}, 0, "the azima T1 ends"},
+		{"an azima whose azima part has only an investigation running", []*planv1.Task{w1}, []*planv1.Task{t1, w1, t2, study("W8", investigation, running, "b")}, 0, "the azima T1 ends"},
+		{"an azima whose nested azimas have only a mockup", []*planv1.Task{w1}, []*planv1.Task{t1, w1, t2, {Id: "c", Code: "T3", Kind: planv1.TaskKind_TASK_KIND_AZIMA, PartOf: "b"}, study("W8", mockup, done, "c")}, 0, "the azima T1 ends"},
+		{"an azima whose azima part has an investigation and a part running", []*planv1.Task{w1}, []*planv1.Task{t1, w1, t2, study("W8", investigation, done, "b"), task("W6", running, none, "b")}, 0, ""},
+		// An azima part with no part yet is work still to plan: it holds the push.
+		{"an azima whose azima part is empty", []*planv1.Task{w1}, []*planv1.Task{t1, w1, t2}, 0, ""},
+		{"an azima with an investigation and a part running", []*planv1.Task{w1}, []*planv1.Task{t1, w1, study("W8", investigation, running, "a"), task("W4", running, none, "a")}, 0, ""},
 		{"three tasks, 59 minutes", []*planv1.Task{w2, w3, task("W5", done, committed, "")}, nil, 59 * time.Minute, ""},
 		{"three tasks, an hour", []*planv1.Task{w2, w3, task("W5", done, committed, "")}, nil, time.Hour, ""},
 		{"three tasks, more than an hour", []*planv1.Task{w2, w3, task("W5", done, committed, "")}, nil, time.Hour + time.Second,
@@ -252,6 +268,10 @@ func TestPushDue(t *testing.T) {
 		if got := pushDue(c.committed, c.tasks, nil, now.Add(-c.since), now, time.Hour, 3); got != c.want {
 			t.Errorf("%s: %q; want %q", c.name, got, c.want)
 		}
+	}
+	// The push of an azima's own branch follows the same rule (W1864).
+	if got := pushDueAzima(t1, []*planv1.Task{w1}, []*planv1.Task{t1, w1, study("W8", investigation, running, "a")}, nil, now, now, time.Hour, 3); got != "the azima T1 ends" {
+		t.Errorf("azima branch with an investigation running: %q; want the azima T1 ends", got)
 	}
 	// An azima whose only live work is its watcher ends for the push and reads watching all the same (W86).
 	for _, tasks := range [][]*planv1.Task{

@@ -152,11 +152,12 @@ type Harness struct {
 	installing       string                // the commit installed now, guarded by mu
 	installed        map[string]string     // by projectID: sha of last installed build, guarded by mu
 	uninstalledDelay time.Duration         // how long a build waits uninstalled before asking; 0: defaultUninstalledDelay
-	pushMu           sync.Mutex            // held while an integration branch is pushed: its push checks use the push worktree
+	pushDirsMu       sync.Mutex            // guards pushDirs
+	pushDirs         map[string]*pushLock  // by pushDir, made on first use: held while a branch is pushed, its push checks in that worktree
 	pushJobsMu       sync.Mutex            // guards pushJobs
 	pushJobs         map[string]*pushJob   // by pushKey: the pushes run apart from the pass (push_apart.go)
 	pushingMu        sync.Mutex            // guards pushing
-	pushing          string                // the push that runs now (pushKey), "" between pushes
+	pushing          map[string]bool       // the pushes that run now, by pushKey, made on first use; guarded by pushingMu
 	built            func(Built)           // nil: no build is proposed
 	mainTested       map[string]mainTested // by mainLine.key; owned by the integration's pass
 	pushWaits        map[string]bool       // by wish/project/branch: a push due waits for merges, said (repair.go); owned by the integration's pass
@@ -196,6 +197,8 @@ type Harness struct {
 
 	// The freeing of finished tasks' worktrees and scratch (free.go).
 	free freeing
+	// The teardowns of the worktrees gone, by project (teardown.go).
+	teardowns teardowns
 
 	// Babysitting what tasks open (babysit.go).
 	babysitting sync.WaitGroup // one per look for what a task opened; Close waits for them
@@ -459,6 +462,8 @@ func (h *Harness) Close() {
 	h.net.wg.Wait()
 	h.disk.wg.Wait()
 	h.quota.wg.Wait()
+	// The teardowns stopped as h.ctx ended: the record of one cut short stays for the next djinn up.
+	h.teardowns.wg.Wait()
 	h.children.close() // What the workers left running stops with them.
 	h.writeCuts()
 }
@@ -581,6 +586,8 @@ func (h *Harness) Recover(ctx context.Context) error {
 			return fmt.Errorf("recover task %s: %w", t.GetCode(), err)
 		}
 	}
+	// Interrupted now, a task the last djinn up left running whose worktree is gone has its teardown queued too.
+	h.recoverTeardowns(ctx, tasks)
 	var resumed, watchers []string
 	if h.resumeHeld == "" {
 		resumed, watchers, err = h.queueInterrupted(ctx, tasks)
@@ -2716,6 +2723,9 @@ func (h *Harness) end(r *run, res Result) {
 	if integrate || t.GetCorrection() != nil || t.GetReview() != nil {
 		h.kickIntegrate()
 	}
+	if t.GetStatus() == planv1.TaskStatus_TASK_STATUS_DONE && !integrate {
+		h.Free() // Its work settled, nothing to merge, its worktree goes at once (Q957).
+	}
 	if decision != nil {
 		h.decideLater(t, decision)
 	}
@@ -3577,7 +3587,8 @@ func (h *Harness) Clean(ctx context.Context, procedure string, req *planv1.TaskS
 	if err != nil {
 		return nil, plan.Status(err)
 	}
-	if err := removeWorktree(ctx, project.GetDirectory(), task.GetWorktree(), req.GetForce()); err != nil {
+	left, err := h.leaveWorktree(ctx, project, task, task.GetWorktree(), req.GetForce(), teardownCleaned)
+	if err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("task %s: %w", task.GetCode(), err))
 	}
 	if task.GetScratch() != "" {
@@ -3588,7 +3599,7 @@ func (h *Harness) Clean(ctx context.Context, procedure string, req *planv1.TaskS
 	if task.GetBranch() != "" {
 		text += ", branch " + task.GetBranch() + " kept"
 	}
-	task.Worktree = ""
+	task.Worktree = left // Its path stays only when its teardown could not be recorded: the next djinn up queues it.
 	err = h.store.Tx(ctx, func(tx *store.Tx) error {
 		if err := tx.Journal(actorLocal, procedure, req); err != nil {
 			return err

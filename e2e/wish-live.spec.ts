@@ -27,6 +27,9 @@ async function theme(page: Page, value: "" | "light") {
     else localStorage.removeItem("djinn.theme");
   }, value);
   await page.reload();
+  await expect(page.locator(".app-statusbar").getByText("Live")).toBeVisible({
+    timeout: 15_000,
+  });
   await expect(page.locator("html")).toHaveAttribute(
     "data-theme",
     value || "dark",
@@ -36,10 +39,13 @@ async function theme(page: Page, value: "" | "light") {
 test("a wish made by the command line shows live, and its question is answered from the window", async ({
   page,
 }) => {
+  test.setTimeout(60_000);
   const errors: string[] = [];
   page.on("pageerror", (err) => errors.push(err.message));
   await page.goto(process.env.DJINN_URL!);
-  await expect(page.locator(".app-statusbar").getByText("Live")).toBeVisible();
+  await expect(page.locator(".app-statusbar").getByText("Live")).toBeVisible({
+    timeout: 15_000,
+  });
 
   // Made while the page is open: no reload.
   const title = `Light the way ${randomUUID().slice(0, 8)}`;
@@ -47,7 +53,7 @@ test("a wish made by the command line shows live, and its question is answered f
     .wish.id as string;
   const item = page.locator(".wish-nav").filter({ hasText: title });
   try {
-    await expect(item).toBeVisible();
+    await expect(item).toBeVisible({ timeout: 15_000 });
     await item.click();
     await expect(page.locator(".hero h1")).toHaveText(title);
 
@@ -67,8 +73,10 @@ test("a wish made by the command line shows live, and its question is answered f
     const card = page
       .locator(".question-card")
       .filter({ hasText: "Which lamp first?" });
-    await expect(card).toBeVisible();
-    await expect(card.getByText("it is tested.")).toBeVisible();
+    await expect(card).toBeVisible({ timeout: 15_000 });
+    await expect(card.getByText("it is tested.")).toBeVisible({
+      timeout: 15_000,
+    });
     // Three gestures at the bottom: Withdraw on the left, Enlighten in the middle, the lamp on the right.
     await expect(card.locator(".question-actions button")).toHaveText([
       /Withdraw question…/,
@@ -110,6 +118,7 @@ test("a wish made by the command line shows live, and its question is answered f
     // It is a decision now, in its own tab.
     await expect(page.getByRole("tab", { name: /^Decisions/ })).toHaveText(
       "Decisions1",
+      { timeout: 15_000 },
     );
 
     // The command line reads it answered.

@@ -41,6 +41,10 @@ func TestReadProjectConfig(t *testing.T) {
 			file: "djinn.yaml", pids: 64, unknown: []string{"workers"}},
 		{name: "unknown nested fields", files: map[string]string{agents: "containers:\n  memroy_mib: 8192\n  pids: 99\n  cpu: 2\n"},
 			file: agents, pids: 99, unknown: []string{"containers.cpu", "containers.memroy_mib"}},
+		// A Djinn older than a setting (settings.teardown before L154) reads the file all the same, and says it does
+		// not know the setting.
+		{name: "unknown setting", files: map[string]string{agents: "containers: {pids: 64}\nsettings:\n  setup: npm ci\n" +
+			"  teardown_after: >-\n    docker ps | sh\n"}, file: agents, pids: 64, unknown: []string{"settings.teardown_after"}},
 		{name: "unknown field beside a wrong type", files: map[string]string{"djinn.yaml": "containers: {pids: many}\nworkers: 3\n"},
 			file: "djinn.yaml", unknown: []string{"workers"}, err: []string{"djinn.yaml", "pids"}},
 		{name: "invalid YAML", files: map[string]string{"djinn.yaml": "containers: [\n"},
