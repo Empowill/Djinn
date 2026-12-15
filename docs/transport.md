@@ -46,6 +46,14 @@ fastest path their webview and kernel allow; Windows gets a path that works.
   It answers 501 to a request whose handler wrote neither a header nor a byte, where net/http answers 200; an empty
   message in binary Protobuf is no byte at all, and connect-go then writes nothing (`TerminalService.Write`,
   `Resize`). `server.Handler` writes the 200 itself for the services.
+- **The pipes of `wails://` are close-on-exec** (`server.KeepPipes`, Linux). Wails answers each request through a
+  pipe it makes without `FD_CLOEXEC`: every process Djinn started while a response was open (git, a worker, the
+  microphone's `pw-record`) kept a copy of its writing end, and the page saw the end of that response only once the
+  last of them exited. A dictation stopped stayed "stopping" until the window cut it (W1932); a unary call answered
+  as a long-lived process started waited as long as it lived. `KeepPipes` marks the process's pipes that lack the
+  flag right after a response's header makes its pipe: a process started between the two inherits it for that
+  moment only. It reads the process's descriptors once per response: about 100 µs at 300 descriptors (the window
+  holds about 130).
 
 ## Measurements
 

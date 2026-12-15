@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/empowill/djinn/gen/go/dictation/v1/dictationv1connect"
 	"github.com/empowill/djinn/gen/go/plan/v1/planv1connect"
 	"github.com/empowill/djinn/gen/go/terminal/v1/terminalv1connect"
 	"github.com/empowill/djinn/internal/plan"
@@ -58,13 +59,15 @@ const (
 // yourActions are the requests of the window that are the developer's own actions. The window's other requests (it
 // reads, it follows) come with it open, touched or not. Its touches (UiService.Touch) say so themselves.
 var yourActions = map[string]bool{
-	terminalv1connect.TerminalServiceWriteProcedure: true,
-	planv1connect.QuestionServiceAnswerProcedure:    true,
-	planv1connect.QuestionServiceEnlightenProcedure: true,
-	planv1connect.MarkServicePutProcedure:           true,
-	planv1connect.LeadServiceChooseProcedure:        true,
-	planv1connect.LeadServiceTellProcedure:          true,
-	planv1connect.TaskServiceSendProcedure:          true,
+	terminalv1connect.TerminalServiceWriteProcedure:   true,
+	dictationv1connect.DictationServiceStartProcedure: true,
+	dictationv1connect.DictationServiceStopProcedure:  true,
+	planv1connect.QuestionServiceAnswerProcedure:      true,
+	planv1connect.QuestionServiceEnlightenProcedure:   true,
+	planv1connect.MarkServicePutProcedure:             true,
+	planv1connect.LeadServiceChooseProcedure:          true,
+	planv1connect.LeadServiceTellProcedure:            true,
+	planv1connect.TaskServiceSendProcedure:            true,
 }
 
 // Touching passes every request on to next, and counts the developer's as their presence: any request of djinn's

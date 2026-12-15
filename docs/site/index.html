@@ -490,6 +490,44 @@
                   a yellow dot marks its entry until one is set up.
                 </p>
               </article>
+              <article class="card word" id="word-dictation">
+                <h3><a href="#the-window">Dictation</a></h3>
+                <p>
+                  Djinn turns your voice into text on your machine, with no network: NVIDIA's Parakeet TDT 0.6B v3, 25
+                  European languages (French and English among them), run by sherpa-onnx inside Djinn. One field of the
+                  window dictates at a time; the text of what you are saying comes first as a draft, shown grey, then
+                  settles, shown white, half a second to a second after you pause. The model, about 700 MB, is downloaded
+                  once into Djinn's data folder, every file checked. It takes about a gigabyte of memory once loaded:
+                  Djinn loads it when an empty field gets the focus, so that your first words do not wait for it, and
+                  gives that memory back five minutes after the last dictation or focus. Djinn records the microphone with PipeWire, PulseAudio or ALSA's recorder; the engine runs
+                  on Linux on x86-64 for now.
+                </p>
+                <p>
+                  Every free-text field of the window dictates: a question's answer and note, a comment on a tilasm or a
+                  diff, the message to the Djinn, a task's instructions, the new wish. Press Space in an empty field: the
+                  Djinn's eye comes by the field holding a microphone, and a meter on the field's top right lights its
+                  bars with the loudness of what the microphone hears, in saffron while it hears speech: dark bars while
+                  you speak mean no sound reaches Djinn. If the speech model still loads, a few seconds, the field says
+                  so and the eye's microphone stays grey, its waves still, what you say meanwhile kept; it lights once
+                  the words can come. The words come grey as they are heard and turn white once
+                  settled, written into the field as if typed, up to the field's length limit; a field that grows with
+                  its text grows with the grey words too, so the end of a sentence is never cut. Space again,
+                  Escape or a click stops it, the words under way kept; a click writes the grey words at once, so Send
+                  sends them with the message. Another window taking the focus, or Djinn's window hidden, stops it too,
+                  the words under way kept: the microphone never stays open behind your back, and the eye puts its own
+                  down. Any other key stops it and goes on to the field. Space in a field that
+                  holds text types a space, as ever. Only the window dictates: a worker never opens the microphone. The first time, the field offers the model: Space or the microphone button downloads it, and
+                  dictation starts once it is in place. Djinn's log tells each dictation's end: how long it heard, how
+                  loud, how much was speech, and how many words it wrote, never the words themselves.
+                </p>
+                <p>
+                  A microphone button, left of the paper clip in the message to the Djinn and in a question's note, and
+                  beside the comments on a tilasm, does the same with a click, in a field that already holds text too: a
+                  click starts, another stops, and the button stays saffron in between. The words go in at the cursor,
+                  grey then white, in place of the text selected if any; the text before and after never changes. When
+                  dictation cannot run on the system, or the speech model does not load, a click says why under the field.
+                </p>
+              </article>
               <article class="card word" id="word-usage">
                 <h3><a href="#usage-and-cost">Usage and cost</a></h3>
                 <p>

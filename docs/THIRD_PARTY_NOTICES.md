@@ -561,3 +561,52 @@ LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
 ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## purego 0.11.3 (loads the speech engine of dictation, internal/dictation)
+
+https://github.com/ebitengine/purego/tree/v0.11.3
+
+Licensed under the Apache License, Version 2.0: its text is the LICENSE file beside this one. Copyright 2022-2026 The
+Ebitengine Authors. Its internal/fakecgo package, in Djinn's binary when it is built without CGO on Linux and macOS,
+holds code of the Go runtime under these terms:
+
+Copyright (c) 2009 The Go Authors. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google Inc. nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## sherpa-onnx 2.0.3, ONNX Runtime and Parakeet TDT 0.6B v3 (downloaded by dictation, not in Djinn)
+
+Djinn's binary holds none of them: dictation downloads them once into the data folder, at fixed versions, each file
+checked against its SHA-256 (internal/dictation/install.go).
+
+- sherpa-onnx 2.0.3, https://github.com/k2-fsa/sherpa-onnx, Apache License 2.0: its shared library, with ONNX Runtime's
+  (MIT License, Copyright (c) Microsoft Corporation), from the wheel sherpa-onnx-core 2.0.3 on PyPI. Djinn calls its C
+  API; the offsets of the recognizer's configuration in internal/dictation/sherpa.go were read in its c-api.h.
+- Parakeet TDT 0.6B v3 by NVIDIA, Creative Commons Attribution 4.0
+  (https://creativecommons.org/licenses/by/4.0/), as exported to ONNX and quantized to int8 by sherpa-onnx:
+  https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 at commit
+  ed5d745623472f97cfc2e6c2916ee248798fc5a8. Djinn uses the model unchanged.

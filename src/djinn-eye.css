@@ -206,6 +206,75 @@
 .djinn-eye[data-mood="failed"] .djinn-eye-flame {
   transform: scaleX(calc(var(--eye-slit) * 0.7)) scaleY(0.8);
 }
+/* A field dictates (dictation.tsx): the eye, its lid up, looks down at the microphone it holds by its lower right, in
+   the flame's saffron; the microphone's waves widen and fade while it listens, by transform and opacity alone, and
+   stop with the dictation. */
+.djinn-eye-mic {
+  position: absolute;
+  left: 70%;
+  top: 48%;
+  width: 0.875rem;
+  height: 0.875rem;
+  opacity: 0;
+  transform: scale(0.5);
+  transform-origin: 30% 30%;
+  transition:
+    opacity 0.2s ease,
+    transform 0.24s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+.djinn-eye-mic-waves {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+.djinn-eye[data-mood="dictating"] {
+  --eye-lid-down: 0;
+}
+.djinn-eye[data-mood="dictating"] .djinn-eye-mic {
+  opacity: 1;
+  transform: none;
+}
+.djinn-eye[data-mood="dictating"] .djinn-eye-iris {
+  transform: translate(0.125rem, 0.0625rem);
+}
+.djinn-eye[data-mood="dictating"] .djinn-eye-mic-waves {
+  animation: mic-waves 1.2s ease-out infinite;
+}
+@keyframes mic-waves {
+  from {
+    opacity: 0.9;
+    transform: scale(0.75);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .djinn-eye[data-mood="dictating"] .djinn-eye-mic-waves {
+    animation: none;
+    opacity: 0.8;
+  }
+}
+html[data-motion="reduced"]
+  .djinn-eye[data-mood="dictating"]
+  .djinn-eye-mic-waves {
+  animation: none;
+  opacity: 0.8;
+}
+/* The speech model still loads (W1946): the microphone is held but unlit, its waves still, until the words can come;
+   the field says it loads (dictation.tsx). */
+.djinn-eye[data-mood="dictating"][data-loading] .djinn-eye-mic {
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+.djinn-eye[data-mood="dictating"][data-loading] .djinn-eye-mic-waves,
+html[data-motion="reduced"]
+  .djinn-eye[data-mood="dictating"][data-loading]
+  .djinn-eye-mic-waves {
+  animation: none;
+  opacity: 0;
+}
 .djinn-eye[data-flying] .djinn-eye-iris,
 .djinn-eye[data-looking] .djinn-eye-iris {
   transform: translate(var(--djinn-eye-look-x, 0), var(--djinn-eye-look-y, 0));
@@ -318,6 +387,10 @@ html[data-motion="reduced"] .djinn-eye[data-end="done"] .djinn-eye-shine {
   inset: 0;
   z-index: 45;
   pointer-events: none;
+}
+/* To a field that dictates, which may be in a dialog: above the dialogs, as the field's ghost (dictation.css). */
+.djinn-eye-flight[data-over-dialogs] {
+  z-index: 1001;
 }
 .djinn-eye-flight > .djinn-eye {
   left: 0;

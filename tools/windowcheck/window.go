@@ -19,7 +19,7 @@ func showWindow(ctx context.Context, url string, assets http.Handler) error {
 		Mac:  application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
 	}
 	if assets != nil {
-		opts.Assets = application.AssetOptions{Handler: server.WholeWrites(assets)}
+		opts.Assets = application.AssetOptions{Handler: server.KeepPipes(server.WholeWrites(assets))}
 	}
 	app := application.New(opts)
 	app.Window.NewWithOptions(application.WebviewWindowOptions{Title: "Djinn window check", Width: 480, Height: 220, URL: url})
