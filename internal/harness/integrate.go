@@ -2790,7 +2790,7 @@ func (h *Harness) draftAzimaPR(ctx context.Context, azima *planv1.Task, parts []
 	b.WriteString("\n\n### Parts\n")
 	sortedParts := slices.Clone(parts)
 	slices.SortStableFunc(sortedParts, func(a, b *planv1.Task) int {
-		return cmp.Compare(a.GetCode(), b.GetCode())
+		return plan.CompareCodes(a.GetCode(), b.GetCode())
 	})
 	for _, p := range sortedParts {
 		b.WriteString("\n- **")

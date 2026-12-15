@@ -138,7 +138,7 @@ func (h *Harness) resumeNotchPaused(ctx context.Context) {
 		if !startA.Equal(startB) {
 			return startA.Before(startB)
 		}
-		return a.t.GetCode() < b.t.GetCode()
+		return plan.CompareCodes(a.t.GetCode(), b.t.GetCode()) < 0
 	}
 
 	slices.SortFunc(candidates, func(a, b candidate) int {

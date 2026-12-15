@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -327,6 +328,42 @@ func List[T proto.Message](ctx context.Context, r Reader, where Where) ([]T, err
 	var out []T
 	err := list(ctx, r, mt, where, "id", func(m proto.Message) bool { out = append(out, m.(T)); return true })
 	return out, err
+}
+
+// Values returns the indexed text field named field of the entities of type T that match where, in no order, the empty
+// ones left out: read from the columns, through the index of a unique group of where's fields and field when there is
+// one, where List reads and decodes every entity.
+func Values[T proto.Message](ctx context.Context, r Reader, where Where, field string) ([]string, error) {
+	var zero T
+	mt := zero.ProtoReflect().Type()
+	t, conds, args, err := conditions(r, mt, where)
+	if err != nil {
+		return nil, err
+	}
+	if fd := t.column(field); fd == nil || fd.Kind() != protoreflect.StringKind {
+		return nil, fmt.Errorf("%s: %s is not an indexed text field", mt.Descriptor().Name(), field)
+	}
+	// The conditions of a unique group's index (table.unique), word for word: SQLite reads a partial index only for a
+	// query that repeats them.
+	for _, k := range append(slices.Sorted(maps.Keys(where)), field) {
+		if t.column(k).Kind() == protoreflect.StringKind {
+			conds = append(conds, quote(k)+" <> ''")
+		}
+	}
+	rows, err := r.query(ctx, `SELECT `+quote(field)+` FROM `+quote(t.name)+` WHERE `+strings.Join(conds, " AND "), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
 }
 
 // Each is List for a type known at run time only: it calls f on the entities of type mt that match where, oldest

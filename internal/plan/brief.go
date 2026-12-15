@@ -1085,7 +1085,7 @@ func azimasBrief(b *strings.Builder, tasks []*planv1.Task, codes map[string]stri
 	b.WriteString("\n## Azimas\n\n")
 	b.WriteString("The plan as a graph, in rank order: Djinn starts the work of the first azimas first " +
 		"(`djinn task rank <azima> --top`, `--before T07`, `--after T07`). Spawn their work `--part-of <azima>`.\n\n")
-	status := map[*planv1.Task]string{}
+	status, explained := map[*planv1.Task]string{}, citing(tilasms)
 	for _, t := range live {
 		e := t.GetAzima()
 		text := "open"
@@ -1101,7 +1101,7 @@ func azimasBrief(b *strings.Builder, tasks []*planv1.Task, codes map[string]stri
 				text += fmt.Sprintf(", %d running", r)
 			}
 		}
-		if ls := citing(tilasms, t.GetId()); len(ls) > 0 {
+		if ls := explained[strings.ToLower(t.GetId())]; len(ls) > 0 {
 			text += "; explained by " + strings.Join(ls, ", ")
 		}
 		if perAzima {
@@ -1154,7 +1154,7 @@ func azimasBrief(b *strings.Builder, tasks []*planv1.Task, codes map[string]stri
 		needs := make([]string, len(proof))
 		for i, t := range proof {
 			needs[i] = t.GetCode() + " needs " + NeedsWords(t.GetProofNeeds())
-			if ls := citing(tilasms, t.GetId()); len(ls) > 0 {
+			if ls := explained[strings.ToLower(t.GetId())]; len(ls) > 0 {
 				needs[i] += " (explained by " + strings.Join(ls, ", ") + ")"
 			}
 			if perAzima {
@@ -1173,7 +1173,7 @@ func azimasBrief(b *strings.Builder, tasks []*planv1.Task, codes map[string]stri
 			if m := MergedText(t); m != "" {
 				names[i] += " (" + m + ")"
 			}
-			if ls := citing(tilasms, t.GetId()); len(ls) > 0 {
+			if ls := explained[strings.ToLower(t.GetId())]; len(ls) > 0 {
 				names[i] += " (explained by " + strings.Join(ls, ", ") + ")"
 			}
 		}
@@ -1186,7 +1186,7 @@ func azimasBrief(b *strings.Builder, tasks []*planv1.Task, codes map[string]stri
 		names := make([]string, len(drafts))
 		for i, t := range drafts {
 			item := fmt.Sprintf("%s %s — open with djinn task open %s", t.GetCode(), clipLine(t.GetTitle()), t.GetCode())
-			if ls := citing(tilasms, t.GetId()); len(ls) > 0 {
+			if ls := explained[strings.ToLower(t.GetId())]; len(ls) > 0 {
 				item += " (explained by " + strings.Join(ls, ", ") + ")"
 			}
 			names[i] = item

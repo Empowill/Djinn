@@ -208,7 +208,7 @@ func (h *Harness) Uses() []*machinev1.WorkerUse {
 		return cmp.Or(
 			cmp.Compare(b.GetResources().GetCpuPercent(), a.GetResources().GetCpuPercent()),
 			cmp.Compare(b.GetResources().GetMemoryBytes(), a.GetResources().GetMemoryBytes()),
-			cmp.Compare(a.GetCode(), b.GetCode()),
+			plan.CompareCodes(a.GetCode(), b.GetCode()),
 		)
 	})
 	return out

@@ -18,7 +18,7 @@ message Tilasm {
   // Wish the tilasm belongs to.
   string wish_id = 2;
   // Short code to dictate, like L01, unique within the wish.
-  string code = 3 [(buf.validate.field).string.pattern = "^L([0-9]{2,5}|100000)$"];
+  string code = 3 [(buf.validate.field).string.pattern = "^L([0-9]{2,4}|10000)$"];
   // Title, in a line.
   string title = 4 [(buf.validate.field).string.max_len = 1000];
   // Who made it: a task's code (W12), the lead, the developer.
@@ -77,7 +77,7 @@ message TilasmRef {
   oneof ref {
     option (buf.validate.oneof).required = true;
     // Short code, like L01.
-    string code = 1 [(buf.validate.field).string.pattern = "^[Ll]([0-9]{2,5}|100000)$"];
+    string code = 1 [(buf.validate.field).string.pattern = "^[Ll]([0-9]{2,4}|10000)$"];
     // Identifier, a UUID.
     string id = 2 [(buf.validate.field).string.uuid = true];
   }
@@ -117,7 +117,7 @@ message TilasmComment {
   // The wish of that tilasm.
   string wish_id = 3;
   // Short code within the tilasm, like C3: L42 C3 names it.
-  string code = 4 [(buf.validate.field).string.pattern = "^C([0-9]{1,5}|100000)$"];
+  string code = 4 [(buf.validate.field).string.pattern = "^C([0-9]{1,4}|10000)$"];
   // What the developer wrote.
   string text = 5 [(buf.validate.field).string.max_len = 8000];
   // Where it is; unset: the whole tilasm.
@@ -479,7 +479,7 @@ message TilasmServiceReplyRequest {
   // The comment, by its code within the tilasm (C3).
   string comment = 2 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.pattern = "^[Cc]([0-9]{1,5}|100000)$"
+    (buf.validate.field).string.pattern = "^[Cc]([0-9]{1,4}|10000)$"
   ];
   // The reply: what you did with the comment, or why not; a question back when you did not understand it.
   string text = 3 [(buf.validate.field).string.max_len = 4000];
@@ -515,7 +515,7 @@ message TilasmServicePlaceCommentsRequest {
   // The version of the page they were looked for in.
   int32 version = 2 [(buf.validate.field).int32.gte = 1];
   // Each comment placed, with how its anchor stands there.
-  repeated CommentPlace places = 3 [(buf.validate.field).repeated.max_items = 100000];
+  repeated CommentPlace places = 3 [(buf.validate.field).repeated.max_items = 10000];
 }
 
 // CommentPlace is how a comment's anchor stands in a version of its tilasm.
@@ -658,7 +658,7 @@ message TilasmServicePutRequest {
   // The tilasm to put again, by its code (L01): a new version of it. Without it, a new tilasm with the next code.
   string code = 4 [
     (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
-    (buf.validate.field).string.pattern = "^[Ll]([0-9]{2,5}|100000)$"
+    (buf.validate.field).string.pattern = "^[Ll]([0-9]{2,4}|10000)$"
   ];
   // An azima or a task of the wish it explains, by code (T29, W12) or identifier; repeat it for each. A new version
   // keeps what it cited unless some are given.

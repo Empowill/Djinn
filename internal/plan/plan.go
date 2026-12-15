@@ -1455,8 +1455,8 @@ func (q *Questions) Ask(
 		if linkWarnings, err = linkTilasms(ctx, tx, question); err != nil {
 			return err
 		}
-		if err := Ask(ctx, tx, question); err != nil {
-			return err
+		if err := Ask(ctx, tx, question); err != nil || len(m.GetHolds()) == 0 {
+			return err // A new question holds nothing yet: no task to release, so none to read.
 		}
 		return setHolds(ctx, tx, question, m.GetHolds())
 	})
@@ -1489,15 +1489,11 @@ func NextQuestionCode(ctx context.Context, r store.Reader, wishID string) (strin
 	if err != nil {
 		return "", err
 	}
-	asked, err := store.List[*planv1.Question](ctx, r, store.Where{"wish_id": wishID})
+	codes, err := store.Values[*planv1.Question](ctx, r, store.Where{"wish_id": wishID}, "code")
 	if err != nil {
 		return "", err
 	}
-	codes := wish.GetRetiredCodes()
-	for _, a := range asked {
-		codes = append(codes, a.GetCode())
-	}
-	return nextCode(codes, "Q", 2, "this wish", "question")
+	return questionSeries.next(append(codes, wish.GetRetiredCodes()...), "this wish")
 }
 
 // Ask stores question, new, in tx with the next code of its wish. The caller journals the command that asks it.
@@ -1908,7 +1904,7 @@ func (q *Questions) Move(
 						letter = strings.ToUpper(string(r))
 					}
 				}
-				if t.Code, err = nextCode(slices.Collect(maps.Keys(takenCodes)), letter, 1, "the wish", taskCodeWord(letter)); err != nil {
+				if t.Code, err = taskSeries(letter).next(slices.Collect(maps.Keys(takenCodes)), "the wish"); err != nil {
 					return err
 				}
 			}

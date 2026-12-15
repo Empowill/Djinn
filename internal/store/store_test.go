@@ -169,6 +169,30 @@ func TestIndexed(t *testing.T) {
 	}
 }
 
+func TestValues(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := open(t)
+	if err := put(ctx, s,
+		&planv1.Question{Id: "a", WishId: "w", Code: "Q01"}, &planv1.Question{Id: "b", WishId: "w", Code: "Q1000"},
+		&planv1.Question{Id: "c", WishId: "w"}, &planv1.Question{Id: "d", WishId: "x", Code: "Q02"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Values[*planv1.Question](ctx, s, Where{"wish_id": "W"}, "code")
+	if slices.Sort(got); err != nil || !slices.Equal(got, []string{"Q01", "Q1000"}) {
+		t.Errorf("Values = %v, %v; want the codes of w, the empty one left out", got, err)
+	}
+	if _, err := Values[*planv1.Question](ctx, s, nil, "text"); err == nil {
+		t.Error("Values of a field without a column: no error")
+	}
+	// Read from the index alone: the next code of a wish decodes none of its questions (W1971).
+	if p := queryPlan(t, s, `SELECT "code" FROM "question" WHERE "wish_id" = ? AND "wish_id" <> '' AND "code" <> ''`); !strings.Contains(
+		p, "COVERING INDEX question_unique_wish_id_code") {
+		t.Errorf("plan = %q, want the covering index of the unique group", p)
+	}
+}
+
 func TestListAfter(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
