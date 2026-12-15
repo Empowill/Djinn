@@ -749,7 +749,8 @@ func TestDependencyWorkIntegration(t *testing.T) {
 	repo := gitRepo(t)
 	mainBranch := plan.CheckedOutBranch(t.Context(), repo)
 
-	e := up(t, t.TempDir(), WithCapacity((&limit{slots: 2}).capacity), WithTick(time.Hour))
+	lim := &limit{slots: 2}
+	e := up(t, t.TempDir(), WithCapacity(lim.capacity), WithTick(time.Hour))
 	wishID, projectID := e.wish(t, repo)
 
 	// Create branch b1 with unmerged commit.
@@ -791,7 +792,9 @@ func TestDependencyWorkIntegration(t *testing.T) {
 	}
 
 	// 2. Cleared record with unmerged commits -> dependent waits.
-	// Give W1 a committed integration record first, then clear it with --force.
+	// Give W1 a committed integration record first, then clear it with --force. No slot is free between the two: a
+	// pass that read the committed record (the one the spawn of W2 asked for, late under load) would start W2.
+	lim.set(0, "")
 	w1 = e.get(t, w1.GetId())
 	w1.Integration = &planv1.TaskIntegration{
 		State: planv1.IntegrationState_INTEGRATION_STATE_COMMITTED,
@@ -814,13 +817,16 @@ func TestDependencyWorkIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("task update: %v", err)
 	}
+	lim.set(2, "")
 
 	e.h.wake()
-	time.Sleep(15 * time.Millisecond)
-	curr2 := e.get(t, w2.GetId())
-	if curr2.GetStatus() != planv1.TaskStatus_TASK_STATUS_PENDING || curr2.GetWaitReason() != wantWait || curr2.GetStartTime() != nil {
-		t.Fatalf("w2 after clearing integration record: status=%v, waitReason=%q, want %q", curr2.GetStatus(), curr2.GetWaitReason(), wantWait)
-	}
+	settle(t, "w2 waits for W1's work once its integration record is cleared", func() bool {
+		curr2 := e.get(t, w2.GetId())
+		if curr2.GetStartTime() != nil || curr2.GetStatus() != planv1.TaskStatus_TASK_STATUS_PENDING {
+			t.Fatalf("w2 after clearing integration record: status=%v, waitReason=%q, want %q", curr2.GetStatus(), curr2.GetWaitReason(), wantWait)
+		}
+		return curr2.GetWaitReason() == wantWait
+	})
 
 	// 3. Cleared record with merged commits -> dependent starts.
 	if _, err := git(t.Context(), repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "merge", "--no-ff", "-m", "merge b1", b1); err != nil {

@@ -270,6 +270,9 @@ const (
 	TaskServiceWatchProcedure = "/plan.v1.TaskService/Watch"
 	// TaskServiceCleanProcedure is the fully-qualified name of the TaskService's Clean RPC.
 	TaskServiceCleanProcedure = "/plan.v1.TaskService/Clean"
+	// TaskServiceCleanFinishedProcedure is the fully-qualified name of the TaskService's CleanFinished
+	// RPC.
+	TaskServiceCleanFinishedProcedure = "/plan.v1.TaskService/CleanFinished"
 	// TaskServiceDependProcedure is the fully-qualified name of the TaskService's Depend RPC.
 	TaskServiceDependProcedure = "/plan.v1.TaskService/Depend"
 	// TaskServiceGroupProcedure is the fully-qualified name of the TaskService's Group RPC.
@@ -3562,6 +3565,11 @@ type TaskServiceClient interface {
 	Watch(context.Context, *connect.Request[v1.TaskServiceWatchRequest]) (*connect.ServerStreamForClient[v1.TaskServiceWatchResponse], error)
 	// Remove the worktree and scratch folder of a finished task. Its branch stays.
 	Clean(context.Context, *connect.Request[v1.TaskServiceCleanRequest]) (*connect.Response[v1.TaskServiceCleanResponse], error)
+	// Remove the worktrees and scratch folders of the finished tasks of every wish, done or cancelled: their branches stay.
+	// A worktree holding changes not committed stays, unless --force. A running task's worktree, or a planned, paused,
+	// failed or stopped one's, is never touched. Dry run by default: it says how many and how much; pass --yes to remove
+	// them.
+	CleanFinished(context.Context, *connect.Request[v1.TaskServiceCleanFinishedRequest]) (*connect.Response[v1.TaskServiceCleanFinishedResponse], error)
 	// Set what a task waits for: the tasks of its wish that must be done first (--after), in place of those it had; with
 	// --also, several tasks at once, all or none. The tasks of a wish form a graph without cycle: a dependency that
 	// would close one is refused, naming it, and nothing changes. A task not started yet waits for its new
@@ -3710,6 +3718,12 @@ func NewTaskServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(taskServiceMethods.ByName("Clean")),
 			connect.WithClientOptions(opts...),
 		),
+		cleanFinished: connect.NewClient[v1.TaskServiceCleanFinishedRequest, v1.TaskServiceCleanFinishedResponse](
+			httpClient,
+			baseURL+TaskServiceCleanFinishedProcedure,
+			connect.WithSchema(taskServiceMethods.ByName("CleanFinished")),
+			connect.WithClientOptions(opts...),
+		),
 		depend: connect.NewClient[v1.TaskServiceDependRequest, v1.TaskServiceDependResponse](
 			httpClient,
 			baseURL+TaskServiceDependProcedure,
@@ -3805,32 +3819,33 @@ func NewTaskServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 
 // taskServiceClient implements TaskServiceClient.
 type taskServiceClient struct {
-	spawn        *connect.Client[v1.TaskServiceSpawnRequest, v1.TaskServiceSpawnResponse]
-	list         *connect.Client[v1.TaskServiceListRequest, v1.TaskServiceListResponse]
-	overlaps     *connect.Client[v1.TaskServiceOverlapsRequest, v1.TaskServiceOverlapsResponse]
-	get          *connect.Client[v1.TaskServiceGetRequest, v1.TaskServiceGetResponse]
-	diff         *connect.Client[v1.TaskServiceDiffRequest, v1.TaskServiceDiffResponse]
-	stop         *connect.Client[v1.TaskServiceStopRequest, v1.TaskServiceStopResponse]
-	pause        *connect.Client[v1.TaskServicePauseRequest, v1.TaskServicePauseResponse]
-	resume       *connect.Client[v1.TaskServiceResumeRequest, v1.TaskServiceResumeResponse]
-	start        *connect.Client[v1.TaskServiceStartRequest, v1.TaskServiceStartResponse]
-	watch        *connect.Client[v1.TaskServiceWatchRequest, v1.TaskServiceWatchResponse]
-	clean        *connect.Client[v1.TaskServiceCleanRequest, v1.TaskServiceCleanResponse]
-	depend       *connect.Client[v1.TaskServiceDependRequest, v1.TaskServiceDependResponse]
-	group        *connect.Client[v1.TaskServiceGroupRequest, v1.TaskServiceGroupResponse]
-	delete       *connect.Client[v1.TaskServiceDeleteRequest, v1.TaskServiceDeleteResponse]
-	done         *connect.Client[v1.TaskServiceDoneRequest, v1.TaskServiceDoneResponse]
-	cancel       *connect.Client[v1.TaskServiceCancelRequest, v1.TaskServiceCancelResponse]
-	_continue    *connect.Client[v1.TaskServiceContinueRequest, v1.TaskServiceContinueResponse]
-	send         *connect.Client[v1.TaskServiceSendRequest, v1.TaskServiceSendResponse]
-	update       *connect.Client[v1.TaskServiceUpdateRequest, v1.TaskServiceUpdateResponse]
-	describe     *connect.Client[v1.TaskServiceDescribeRequest, v1.TaskServiceDescribeResponse]
-	open         *connect.Client[v1.TaskServiceOpenRequest, v1.TaskServiceOpenResponse]
-	move         *connect.Client[v1.TaskServiceMoveRequest, v1.TaskServiceMoveResponse]
-	rank         *connect.Client[v1.TaskServiceRankRequest, v1.TaskServiceRankResponse]
-	comment      *connect.Client[v1.TaskServiceCommentRequest, v1.TaskServiceCommentResponse]
-	turnComments *connect.Client[v1.TaskServiceTurnCommentsRequest, v1.TaskServiceTurnCommentsResponse]
-	updateModels *connect.Client[v1.TaskServiceUpdateModelsRequest, v1.TaskServiceUpdateModelsResponse]
+	spawn         *connect.Client[v1.TaskServiceSpawnRequest, v1.TaskServiceSpawnResponse]
+	list          *connect.Client[v1.TaskServiceListRequest, v1.TaskServiceListResponse]
+	overlaps      *connect.Client[v1.TaskServiceOverlapsRequest, v1.TaskServiceOverlapsResponse]
+	get           *connect.Client[v1.TaskServiceGetRequest, v1.TaskServiceGetResponse]
+	diff          *connect.Client[v1.TaskServiceDiffRequest, v1.TaskServiceDiffResponse]
+	stop          *connect.Client[v1.TaskServiceStopRequest, v1.TaskServiceStopResponse]
+	pause         *connect.Client[v1.TaskServicePauseRequest, v1.TaskServicePauseResponse]
+	resume        *connect.Client[v1.TaskServiceResumeRequest, v1.TaskServiceResumeResponse]
+	start         *connect.Client[v1.TaskServiceStartRequest, v1.TaskServiceStartResponse]
+	watch         *connect.Client[v1.TaskServiceWatchRequest, v1.TaskServiceWatchResponse]
+	clean         *connect.Client[v1.TaskServiceCleanRequest, v1.TaskServiceCleanResponse]
+	cleanFinished *connect.Client[v1.TaskServiceCleanFinishedRequest, v1.TaskServiceCleanFinishedResponse]
+	depend        *connect.Client[v1.TaskServiceDependRequest, v1.TaskServiceDependResponse]
+	group         *connect.Client[v1.TaskServiceGroupRequest, v1.TaskServiceGroupResponse]
+	delete        *connect.Client[v1.TaskServiceDeleteRequest, v1.TaskServiceDeleteResponse]
+	done          *connect.Client[v1.TaskServiceDoneRequest, v1.TaskServiceDoneResponse]
+	cancel        *connect.Client[v1.TaskServiceCancelRequest, v1.TaskServiceCancelResponse]
+	_continue     *connect.Client[v1.TaskServiceContinueRequest, v1.TaskServiceContinueResponse]
+	send          *connect.Client[v1.TaskServiceSendRequest, v1.TaskServiceSendResponse]
+	update        *connect.Client[v1.TaskServiceUpdateRequest, v1.TaskServiceUpdateResponse]
+	describe      *connect.Client[v1.TaskServiceDescribeRequest, v1.TaskServiceDescribeResponse]
+	open          *connect.Client[v1.TaskServiceOpenRequest, v1.TaskServiceOpenResponse]
+	move          *connect.Client[v1.TaskServiceMoveRequest, v1.TaskServiceMoveResponse]
+	rank          *connect.Client[v1.TaskServiceRankRequest, v1.TaskServiceRankResponse]
+	comment       *connect.Client[v1.TaskServiceCommentRequest, v1.TaskServiceCommentResponse]
+	turnComments  *connect.Client[v1.TaskServiceTurnCommentsRequest, v1.TaskServiceTurnCommentsResponse]
+	updateModels  *connect.Client[v1.TaskServiceUpdateModelsRequest, v1.TaskServiceUpdateModelsResponse]
 }
 
 // Spawn calls plan.v1.TaskService.Spawn.
@@ -3886,6 +3901,11 @@ func (c *taskServiceClient) Watch(ctx context.Context, req *connect.Request[v1.T
 // Clean calls plan.v1.TaskService.Clean.
 func (c *taskServiceClient) Clean(ctx context.Context, req *connect.Request[v1.TaskServiceCleanRequest]) (*connect.Response[v1.TaskServiceCleanResponse], error) {
 	return c.clean.CallUnary(ctx, req)
+}
+
+// CleanFinished calls plan.v1.TaskService.CleanFinished.
+func (c *taskServiceClient) CleanFinished(ctx context.Context, req *connect.Request[v1.TaskServiceCleanFinishedRequest]) (*connect.Response[v1.TaskServiceCleanFinishedResponse], error) {
+	return c.cleanFinished.CallUnary(ctx, req)
 }
 
 // Depend calls plan.v1.TaskService.Depend.
@@ -4003,6 +4023,11 @@ type TaskServiceHandler interface {
 	Watch(context.Context, *connect.Request[v1.TaskServiceWatchRequest], *connect.ServerStream[v1.TaskServiceWatchResponse]) error
 	// Remove the worktree and scratch folder of a finished task. Its branch stays.
 	Clean(context.Context, *connect.Request[v1.TaskServiceCleanRequest]) (*connect.Response[v1.TaskServiceCleanResponse], error)
+	// Remove the worktrees and scratch folders of the finished tasks of every wish, done or cancelled: their branches stay.
+	// A worktree holding changes not committed stays, unless --force. A running task's worktree, or a planned, paused,
+	// failed or stopped one's, is never touched. Dry run by default: it says how many and how much; pass --yes to remove
+	// them.
+	CleanFinished(context.Context, *connect.Request[v1.TaskServiceCleanFinishedRequest]) (*connect.Response[v1.TaskServiceCleanFinishedResponse], error)
 	// Set what a task waits for: the tasks of its wish that must be done first (--after), in place of those it had; with
 	// --also, several tasks at once, all or none. The tasks of a wish form a graph without cycle: a dependency that
 	// would close one is refused, naming it, and nothing changes. A task not started yet waits for its new
@@ -4147,6 +4172,12 @@ func NewTaskServiceHandler(svc TaskServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(taskServiceMethods.ByName("Clean")),
 		connect.WithHandlerOptions(opts...),
 	)
+	taskServiceCleanFinishedHandler := connect.NewUnaryHandler(
+		TaskServiceCleanFinishedProcedure,
+		svc.CleanFinished,
+		connect.WithSchema(taskServiceMethods.ByName("CleanFinished")),
+		connect.WithHandlerOptions(opts...),
+	)
 	taskServiceDependHandler := connect.NewUnaryHandler(
 		TaskServiceDependProcedure,
 		svc.Depend,
@@ -4261,6 +4292,8 @@ func NewTaskServiceHandler(svc TaskServiceHandler, opts ...connect.HandlerOption
 			taskServiceWatchHandler.ServeHTTP(w, r)
 		case TaskServiceCleanProcedure:
 			taskServiceCleanHandler.ServeHTTP(w, r)
+		case TaskServiceCleanFinishedProcedure:
+			taskServiceCleanFinishedHandler.ServeHTTP(w, r)
 		case TaskServiceDependProcedure:
 			taskServiceDependHandler.ServeHTTP(w, r)
 		case TaskServiceGroupProcedure:
@@ -4342,6 +4375,10 @@ func (UnimplementedTaskServiceHandler) Watch(context.Context, *connect.Request[v
 
 func (UnimplementedTaskServiceHandler) Clean(context.Context, *connect.Request[v1.TaskServiceCleanRequest]) (*connect.Response[v1.TaskServiceCleanResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("plan.v1.TaskService.Clean is not implemented"))
+}
+
+func (UnimplementedTaskServiceHandler) CleanFinished(context.Context, *connect.Request[v1.TaskServiceCleanFinishedRequest]) (*connect.Response[v1.TaskServiceCleanFinishedResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("plan.v1.TaskService.CleanFinished is not implemented"))
 }
 
 func (UnimplementedTaskServiceHandler) Depend(context.Context, *connect.Request[v1.TaskServiceDependRequest]) (*connect.Response[v1.TaskServiceDependResponse], error) {

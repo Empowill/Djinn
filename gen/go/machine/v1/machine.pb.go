@@ -904,7 +904,8 @@ func (x *Disk) GetFreeing() *DiskFreeing {
 }
 
 // DiskFreeing is how far a pass that frees the worktrees, scratch and local branches of finished tasks is (Q75): a
-// task done 30 days ago with its work integrated (Q81), one of an azima validated, one of a wish granted. A window bar follows it.
+// task done with its work settled (Q957), one of an azima validated, one of a wish granted, or the finished tasks of
+// every wish cleaned on request (djinn task clean-finished). A window bar follows it.
 type DiskFreeing struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The tasks the pass frees, and how many of them it has looked at, freed or kept.
@@ -1207,8 +1208,9 @@ type DiskFolder struct {
 	Kind string `protobuf:"bytes,4,opt,name=kind,proto3" json:"kind,omitempty"`
 	// Name of the project whose worktrees or scratch these are.
 	Project string `protobuf:"bytes,5,opt,name=project,proto3" json:"project,omitempty"`
-	// Of the worktrees or scratch, the folders of tasks done with their work integrated, in bytes: what the freeing pass
-	// frees by itself 30 days after their end (Q81), by the same predicate.
+	// Of the worktrees or scratch, the folders of tasks done with their work settled (merged, nothing to merge, dropped),
+	// in bytes: what the freeing pass frees by itself at once (Q957), by the same predicate; what is left of them holds
+	// changes not committed, or commits saved nowhere else.
 	IntegratedBytes uint64 `protobuf:"varint,6,opt,name=integrated_bytes,json=integratedBytes,proto3" json:"integrated_bytes,omitempty"`
 	// How many task folders the worktrees or scratch hold; how many entries the "~" row of kind home sums.
 	Count int32 `protobuf:"varint,7,opt,name=count,proto3" json:"count,omitempty"`
@@ -1216,8 +1218,8 @@ type DiskFolder struct {
 	IntegratedCount int32 `protobuf:"varint,8,opt,name=integrated_count,json=integratedCount,proto3" json:"integrated_count,omitempty"`
 	// When the folder was last walked.
 	MeasureTime *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=measure_time,json=measureTime,proto3" json:"measure_time,omitempty"`
-	// Of the worktrees or scratch, the folders of the other tasks finished (cancelled, failed, stopped, done with their
-	// work dropped or not integrated), in bytes: what the freeing pass frees on top once their azima is validated or
+	// Of the worktrees or scratch, the folders of the other tasks finished (cancelled, failed, stopped, done with its
+	// work not merged yet or its merge failed), in bytes: what the freeing pass frees on top once their azima is validated or
 	// their wish granted. A task Djinn no longer knows counts in neither: Djinn never frees its folder.
 	CascadeBytes uint64 `protobuf:"varint,10,opt,name=cascade_bytes,json=cascadeBytes,proto3" json:"cascade_bytes,omitempty"`
 	// How many of them are those tasks'.
