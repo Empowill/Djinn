@@ -17,7 +17,7 @@ export { TextField, TextLine, useTyped, hasText } from "@/src/text-field.tsx";
 export { resetDictation } from "@/src/dictation.tsx";
 export { eyeDictation } from "@/src/djinn-eye.tsx";
 export { clipTo, dictationKey, joinFinal, levelBars, meterOf, partialAfter, percentOf, METER_SPEECH } from "@/src/data/dictation.ts";
-export { eyeTarget, DICTATION_PERCH } from "@/src/data/eye.ts";
+export { dropsMicrophone, eyeTarget, DICTATION_PERCH } from "@/src/data/eye.ts";
 export { DictationEventKind } from "@/gen/ts/dictation/v1/dictation_pb.ts";`,
 );
 const h = s.createElement;
@@ -712,6 +712,76 @@ test("Escape stops the dictation and never reaches the owner; another key cancel
   } finally {
     await m.end();
   }
+});
+
+// What the native window does (measured, W1949): another window in front sends the field a blur; a hidden window keeps
+// the page's focus and sends none, only a visibilitychange.
+for (const [name, lose] of [
+  ["losing the focus", (on) => on.blur({})],
+  [
+    "hidden with its focus kept",
+    (on) => {
+      globalThis.document.hidden = true;
+      on.visibilitychange({});
+    },
+  ],
+])
+  test(`the window ${name} closes the microphone, the words still grey settled into the field (W1949)`, async () => {
+    const fake = fakeDictation({ loaded: true });
+    const m = await mount(fake);
+    const on = {};
+    const listen = (type, fn) => (on[type] = fn);
+    const forget = (type) => delete on[type];
+    Object.assign(m.el, {
+      addEventListener: listen,
+      removeEventListener: forget,
+    });
+    Object.assign(globalThis.document, {
+      addEventListener: listen,
+      removeEventListener: forget,
+    });
+    try {
+      assert.equal(await m.press(" "), true);
+      fake.send({ kind: K.PARTIAL, utterance: 0, text: "half a" });
+      await settle();
+      on.visibilitychange?.({});
+      await settle();
+      assert.equal(
+        fake.calls.filter((c) => c.startsWith("stop ")).length,
+        0,
+        "a window that shows again stops nothing",
+      );
+      fake.lastFinal = "Half a sentence.";
+      await s.act(async () => lose(on));
+      await settle();
+      assert.equal(fake.calls.filter((c) => c.startsWith("stop ")).length, 1);
+      assert.equal(m.el.value, "Half a sentence.");
+      assert.equal(m.ghost("dictation-ghost"), undefined);
+      assert.equal(s.eyeDictation(), "none");
+      assert.deepEqual(Object.keys(on), [], "it listens to the window no more");
+    } finally {
+      globalThis.document.hidden = false;
+      await m.end();
+    }
+  });
+
+test("the eye puts its microphone down once the dictation ends, even held by the field it types in (W1949)", () => {
+  const signals = {
+    presence: "alive",
+    live: true,
+    blocking: false,
+    needs: false,
+    perches: new Set(["home", "pill", s.DICTATION_PERCH]),
+  };
+  const listens = s.eyeTarget({ ...signals, dictating: true });
+  const ended = s.eyeTarget({ ...signals, dictating: false });
+  assert.equal(s.dropsMicrophone("dictating", listens), false);
+  assert.equal(s.dropsMicrophone("dictating", ended), true);
+  assert.equal(
+    s.dropsMicrophone("reading", ended),
+    false,
+    "a mood without the microphone waits for the flight, as before",
+  );
 });
 
 test("a click on Send sends the words still grey, and their final is not written into the emptied field", async () => {

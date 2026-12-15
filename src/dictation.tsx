@@ -453,7 +453,9 @@ export function useDictation(
   useEffect(() => () => dictation.cancel(), [dictation]);
 
   const on = view.phase !== "idle";
-  // A click anywhere, or the field losing the focus, stops it.
+  // A click anywhere, the field losing the focus (the window losing it takes it from the field too), or the window
+  // going out of sight, stops it: hidden, WebKitGTK keeps the page's focus and sends no blur, and the microphone stayed
+  // open in a window nobody sees (W1949).
   useEffect(() => {
     if (!on || view.phase === "failed") return;
     const el = field.current;
@@ -463,10 +465,15 @@ export function useDictation(
       dictation.settle();
       dictation.stop();
     };
+    const unseen = () => {
+      if (document.hidden) stop();
+    };
     window.addEventListener("pointerdown", click, true);
+    document.addEventListener("visibilitychange", unseen);
     el?.addEventListener("blur", stop);
     return () => {
       window.removeEventListener("pointerdown", click, true);
+      document.removeEventListener("visibilitychange", unseen);
       el?.removeEventListener("blur", stop);
     };
   }, [on, view.phase, dictation, field]);
