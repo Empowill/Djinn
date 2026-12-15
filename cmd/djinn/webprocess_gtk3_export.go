@@ -5,6 +5,7 @@ package main
 // A file with an //export holds no C definition: its preamble goes into two C files (cgo's rule).
 
 /*
+#cgo CFLAGS: -I${SRCDIR}
 #include <stdint.h>
 */
 import "C"

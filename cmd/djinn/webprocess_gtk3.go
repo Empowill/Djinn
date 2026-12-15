@@ -2,7 +2,10 @@
 
 package main
 
+// The first CFLAGS give each worktree its own entry in the Go build cache (TestCgoCachedPerFolder, docs/pitfalls.md).
+
 /*
+#cgo CFLAGS: -I${SRCDIR}
 #cgo linux pkg-config: gtk+-3.0 webkit2gtk-4.1
 #include <stdint.h>
 #include <stdlib.h>
