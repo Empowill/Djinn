@@ -473,13 +473,28 @@ func (h *Harness) Ranks(ctx context.Context, taskIDs []string) map[string]int {
 	if err != nil {
 		return nil
 	}
+	h.mu.Lock()
+	wishIDs := make(map[string]string, len(taskIDs))
+	if h.runs != nil {
+		for _, id := range taskIDs {
+			if r, ok := h.runs[id]; ok && r.wish != "" {
+				wishIDs[id] = r.wish
+			}
+		}
+	}
+	h.mu.Unlock()
+
 	out := map[string]int{}
 	for _, id := range taskIDs {
-		t, err := store.Get[*planv1.Task](ctx, h.store, id)
-		if err != nil {
-			continue
+		wishID, ok := wishIDs[id]
+		if !ok {
+			t, err := store.Get[*planv1.Task](ctx, h.store, id)
+			if err != nil {
+				continue
+			}
+			wishID = t.GetWishId()
 		}
-		if i := slices.IndexFunc(active, func(w *planv1.Wish) bool { return w.GetId() == t.GetWishId() }); i >= 0 {
+		if i := slices.IndexFunc(active, func(w *planv1.Wish) bool { return w.GetId() == wishID }); i >= 0 {
 			out[id] = i
 		}
 	}

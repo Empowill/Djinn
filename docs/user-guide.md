@@ -350,6 +350,13 @@ Every task, wish, and the flying carpet show token breakdowns (input, output, ca
 on (not on Windows yet). A worker that holds a gate alone, or waits for one, is not paused; one that only shares its
 gates (a light command under a gate's name) is, since no one waits for them.
 
+A task done loses its worktree and scratch as soon as it ends, its branch kept, whether its work merged, brought
+nothing to merge, or was dropped (`djinn task done --drop`); a cancelled one, as it is cancelled; granting a wish
+removes those of its tasks done or cancelled even with changes not committed. A failed or stopped task keeps them: it
+may be continued. `djinn task clean-finished` says how many finished tasks of every wish, done or cancelled, still
+hold folders and how much they take; `--yes` removes them, branches kept, and prints the space freed; `--force` removes
+those holding changes not committed too.
+
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="screenshots/readme/tasks-light.png">
   <img alt="A wish: its tasks and what they cost" src="screenshots/readme/tasks-dark.png">

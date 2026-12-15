@@ -365,7 +365,8 @@ export const DiskSchema: GenMessage<Disk> = /*@__PURE__*/
 
 /**
  * DiskFreeing is how far a pass that frees the worktrees, scratch and local branches of finished tasks is (Q75): a
- * task done 30 days ago with its work integrated (Q81), one of an azima validated, one of a wish granted. A window bar follows it.
+ * task done with its work settled (Q957), one of an azima validated, one of a wish granted, or the finished tasks of
+ * every wish cleaned on request (djinn task clean-finished). A window bar follows it.
  *
  * @generated from message machine.v1.DiskFreeing
  */
@@ -580,8 +581,9 @@ export type DiskFolder = Message<"machine.v1.DiskFolder"> & {
   project: string;
 
   /**
-   * Of the worktrees or scratch, the folders of tasks done with their work integrated, in bytes: what the freeing pass
-   * frees by itself 30 days after their end (Q81), by the same predicate.
+   * Of the worktrees or scratch, the folders of tasks done with their work settled (merged, nothing to merge, dropped),
+   * in bytes: what the freeing pass frees by itself at once (Q957), by the same predicate; what is left of them holds
+   * changes not committed, or commits saved nowhere else.
    *
    * @generated from field: uint64 integrated_bytes = 6;
    */
@@ -609,8 +611,8 @@ export type DiskFolder = Message<"machine.v1.DiskFolder"> & {
   measureTime?: Timestamp | undefined;
 
   /**
-   * Of the worktrees or scratch, the folders of the other tasks finished (cancelled, failed, stopped, done with their
-   * work dropped or not integrated), in bytes: what the freeing pass frees on top once their azima is validated or
+   * Of the worktrees or scratch, the folders of the other tasks finished (cancelled, failed, stopped, done with its
+   * work not merged yet or its merge failed), in bytes: what the freeing pass frees on top once their azima is validated or
    * their wish granted. A task Djinn no longer knows counts in neither: Djinn never frees its folder.
    *
    * @generated from field: uint64 cascade_bytes = 10;

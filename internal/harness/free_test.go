@@ -210,57 +210,43 @@ func dropped(task *planv1.Task) {
 	task.Closed = &planv1.Closure{Actor: planv1.Closer_CLOSER_LEAD, CreateTime: task.GetEndTime(), Note: "not needed"}
 }
 
-// TestFreeAge (Q75, Q81): a task done 31 days ago with its work integrated loses its worktree and scratch, its branch
-// kept; one done 29 days ago keeps them, until it turns 30 days old.
-func TestFreeAge(t *testing.T) {
+// TestFreeDone (Q957): a task done with its work integrated loses its worktree and scratch at the first pass, a minute
+// after its end, its branch kept: no 30 days wait any more (Q81), which left 508 worktrees on the disk.
+func TestFreeDone(t *testing.T) {
 	t.Parallel()
 	e := newFreeEnv(t, planv1.WishState_WISH_STATE_ACTIVE)
-	day := 24 * time.Hour
-	young := e.task(t, "W1", planv1.TaskStatus_TASK_STATUS_DONE, 29*day, committed)
-	old := e.task(t, "W2", planv1.TaskStatus_TASK_STATUS_DONE, 31*day, committed)
+	task := e.task(t, "W2", planv1.TaskStatus_TASK_STATUS_DONE, time.Minute, committed)
 
 	e.h.freePass(t.Context())
 
-	if !exists(young.GetWorktree()) || !exists(young.GetScratch()) {
-		t.Error("W1 lost its folders at 29 days")
-	}
-	if got := e.get(t, young); got.GetFreed() != nil || got.GetWorktree() == "" {
-		t.Errorf("W1 recorded freed: %v", got.GetFreed())
-	}
-	if exists(old.GetWorktree()) || exists(old.GetScratch()) {
+	if exists(task.GetWorktree()) || exists(task.GetScratch()) {
 		t.Error("W2 keeps its folders")
 	}
-	if !e.hasBranch(t, old.GetBranch()) {
+	if !e.hasBranch(t, task.GetBranch()) {
 		t.Error("W2 lost its branch")
 	}
-	got := e.get(t, old)
+	got := e.get(t, task)
 	if got.GetWorktree() != "" || got.GetScratch() != "" {
 		t.Errorf("W2 still records worktree %q, scratch %q", got.GetWorktree(), got.GetScratch())
 	}
-	if f := got.GetFreed(); f.GetRule() != planv1.FreeRule_FREE_RULE_AGE || f.GetBranchDeleted() {
-		t.Errorf("W2 freed = %v, want by age, branch kept", f)
+	if f := got.GetFreed(); f.GetRule() != planv1.FreeRule_FREE_RULE_DONE || f.GetBranchDeleted() {
+		t.Errorf("W2 freed = %v, want as done, branch kept", f)
 	}
-	texts := e.statusTexts(t, old)
+	texts := e.statusTexts(t, task)
 	if len(texts) == 0 || !strings.Contains(texts[len(texts)-1],
-		"worktree and scratch freed; branch "+old.GetBranch()+" kept (it ended 30 days ago, its work integrated)") {
+		"worktree and scratch freed; branch "+task.GetBranch()+" kept (it ended done, its work integrated)") {
 		t.Errorf("W2 events = %q", texts)
 	}
 	p := e.h.Freeing()
 	if p.GetTotal() != 1 || p.GetDone() != 1 || p.GetKept() != 0 || p.GetFreedBytes() == 0 || p.GetEndTime() == nil {
 		t.Errorf("progress = %v, want 1 of 1 done, bytes freed, ended", p)
 	}
-
-	// The young one turns 30 days old.
-	e.clock.set(e.clock.now().Add(2 * day))
-	e.h.freePass(t.Context())
-	if exists(young.GetWorktree()) {
-		t.Error("W1 keeps its worktree past 30 days")
-	}
 }
 
-// TestFreeAgeOneStatus (Q81 A): a task cancelled, done with its work dropped or left unmerged, failed or stopped is not
-// freed by its age: it keeps its folders at 30 days and long after, and each is freed once its azima is validated.
-func TestFreeAgeOneStatus(t *testing.T) {
+// TestFreeDoneOneStatus (Q81 A, Q957): a task cancelled, done with its work not merged (red), failed or stopped is not
+// freed as done: it keeps its folders a year after, and each is freed once its azima is validated. A task failed or
+// stopped may be continued; a cancelled one lost its worktree when it was cancelled (Cancel).
+func TestFreeDoneOneStatus(t *testing.T) {
 	t.Parallel()
 	day := 24 * time.Hour
 	for _, c := range []struct {
@@ -270,15 +256,11 @@ func TestFreeAgeOneStatus(t *testing.T) {
 	}{
 		{"cancelled", planv1.TaskStatus_TASK_STATUS_CANCELLED, nil},
 		{"cancelled integrated", planv1.TaskStatus_TASK_STATUS_CANCELLED, committed},
-		{"done dropped", planv1.TaskStatus_TASK_STATUS_DONE, dropped},
-		{"done by hand, nothing integrated", planv1.TaskStatus_TASK_STATUS_DONE, func(task *planv1.Task) {
-			task.Closed = &planv1.Closure{Actor: planv1.Closer_CLOSER_DEVELOPER, CreateTime: task.GetEndTime()}
-		}},
-		{"done with problems", planv1.TaskStatus_TASK_STATUS_DONE, func(task *planv1.Task) {
-			task.Refused = &planv1.TaskRefusals{Count: 1}
-		}},
 		{"done red", planv1.TaskStatus_TASK_STATUS_DONE, func(task *planv1.Task) {
 			task.Integration = &planv1.TaskIntegration{State: planv1.IntegrationState_INTEGRATION_STATE_RED, Branch: "djinn/payroll"}
+		}},
+		{"done merging", planv1.TaskStatus_TASK_STATUS_DONE, func(task *planv1.Task) {
+			task.Integration = &planv1.TaskIntegration{State: planv1.IntegrationState_INTEGRATION_STATE_PENDING}
 		}},
 		{"failed", planv1.TaskStatus_TASK_STATUS_FAILED, nil},
 		{"stopped", planv1.TaskStatus_TASK_STATUS_STOPPED, nil},
@@ -287,7 +269,7 @@ func TestFreeAgeOneStatus(t *testing.T) {
 			t.Parallel()
 			e := newFreeEnv(t, planv1.WishState_WISH_STATE_ACTIVE)
 			a := e.azima(t, "T1", func(a *planv1.Task) { a.Azima.Branch = "djinn/payroll" })
-			task := e.task(t, "W1", c.status, 31*day, func(task *planv1.Task) {
+			task := e.task(t, "W1", c.status, time.Minute, func(task *planv1.Task) {
 				task.PartOf = a.GetId()
 				if c.mod != nil {
 					c.mod(task)
@@ -300,10 +282,13 @@ func TestFreeAgeOneStatus(t *testing.T) {
 			e.h.freePass(t.Context())
 
 			if !exists(task.GetWorktree()) || !exists(task.GetScratch()) || !e.hasBranch(t, task.GetBranch()) {
-				t.Fatalf("%s freed by its age", c.name)
+				t.Fatalf("%s freed as done", c.name)
 			}
 			if got := e.get(t, task); got.GetFreed() != nil {
 				t.Fatalf("%s recorded freed: %v", c.name, got.GetFreed())
+			}
+			if c.name == "done merging" {
+				return // Its work merging, no cascade frees it either.
 			}
 
 			a.Azima.Merged = &planv1.AzimaMerged{Time: timestamppb.New(e.clock.now()), MainBranch: "main"}
@@ -320,46 +305,54 @@ func TestFreeAgeOneStatus(t *testing.T) {
 	}
 }
 
-// TestFreeAgeNothingToMerge (Q84 B): a task done with nothing to merge, its worker ended done with no commit of its own
-// or an investigation whose commits are never merged, is freed at 30 days as one merged: its worktree and scratch go,
-// its branch stays. One cancelled, or done with its work dropped, with no commit either, keeps them (Q81 A).
-func TestFreeAgeNothingToMerge(t *testing.T) {
+// TestFreeDoneNothingToMerge (Q957, the cause of Q957's 508 worktrees): a task done with no integration record, its
+// worker ended done with no commit of its own, an investigation whose commits are never merged, a task done with its
+// work dropped (done --drop), closed by hand, or done with problems, is settled: its worktree and scratch go at the
+// first pass, its branch stays. Before, it waited 30 days, or its wish's grant, which a long wish never has.
+func TestFreeDoneNothingToMerge(t *testing.T) {
 	t.Parallel()
 	e := newFreeEnv(t, planv1.WishState_WISH_STATE_ACTIVE)
-	day := 24 * time.Hour
-	empty := e.emptyTask(t, "W1", planv1.TaskStatus_TASK_STATUS_DONE, 31*day, nil)
-	young := e.emptyTask(t, "W2", planv1.TaskStatus_TASK_STATUS_DONE, 29*day, nil)
-	investigation := e.task(t, "W3", planv1.TaskStatus_TASK_STATUS_DONE, 31*day, func(task *planv1.Task) {
+	empty := e.emptyTask(t, "W1", planv1.TaskStatus_TASK_STATUS_DONE, time.Minute, nil)
+	investigation := e.task(t, "W3", planv1.TaskStatus_TASK_STATUS_DONE, time.Minute, func(task *planv1.Task) {
 		task.Kind = planv1.TaskKind_TASK_KIND_INVESTIGATION
 	})
-	cancelled := e.emptyTask(t, "W4", planv1.TaskStatus_TASK_STATUS_CANCELLED, 31*day, nil)
-	drop := e.emptyTask(t, "W5", planv1.TaskStatus_TASK_STATUS_DONE, 31*day, dropped)
+	drop := e.task(t, "W5", planv1.TaskStatus_TASK_STATUS_DONE, time.Minute, dropped)
+	byHand := e.emptyTask(t, "W6", planv1.TaskStatus_TASK_STATUS_DONE, time.Minute, func(task *planv1.Task) {
+		task.Closed = &planv1.Closure{Actor: planv1.Closer_CLOSER_DEVELOPER, CreateTime: task.GetEndTime()}
+	})
+	problems := e.emptyTask(t, "W7", planv1.TaskStatus_TASK_STATUS_DONE, time.Minute, func(task *planv1.Task) {
+		task.Refused = &planv1.TaskRefusals{Count: 1}
+	})
+	dirty := e.emptyTask(t, "W8", planv1.TaskStatus_TASK_STATUS_DONE, time.Minute, nil)
+	writeFile(t, dirty.GetWorktree(), "draft.txt", "not committed")
 
 	e.h.freePass(t.Context())
 
 	has := e.branches(t)
-	for _, task := range []*planv1.Task{empty, investigation} {
+	for _, task := range []*planv1.Task{empty, investigation, drop, byHand, problems} {
 		if exists(task.GetWorktree()) || exists(task.GetScratch()) {
-			t.Errorf("%s keeps its folders past 30 days", task.GetCode())
+			t.Errorf("%s keeps its folders", task.GetCode())
 		}
 		if !has[task.GetBranch()] {
 			t.Errorf("%s lost its branch", task.GetCode())
 		}
-		if f := e.get(t, task).GetFreed(); f.GetRule() != planv1.FreeRule_FREE_RULE_AGE || f.GetBranchDeleted() {
-			t.Errorf("%s freed = %v, want by age, branch kept", task.GetCode(), f)
-		}
-		texts := e.statusTexts(t, task)
-		if len(texts) == 0 || !strings.Contains(texts[len(texts)-1], "(it ended 30 days ago, nothing to merge)") {
-			t.Errorf("%s events = %q", task.GetCode(), texts)
+		if f := e.get(t, task).GetFreed(); f.GetRule() != planv1.FreeRule_FREE_RULE_DONE || f.GetBranchDeleted() {
+			t.Errorf("%s freed = %v, want as done, branch kept", task.GetCode(), f)
 		}
 	}
-	for _, task := range []*planv1.Task{young, cancelled, drop} {
-		if !exists(task.GetWorktree()) || !exists(task.GetScratch()) {
-			t.Errorf("%s lost its folders", task.GetCode())
+	for task, want := range map[*planv1.Task]string{
+		empty: "(it ended done, nothing to merge)", drop: "(it was closed as done, nothing to merge)",
+	} {
+		texts := e.statusTexts(t, task)
+		if len(texts) == 0 || !strings.Contains(texts[len(texts)-1], want) {
+			t.Errorf("%s events = %q, want %q", task.GetCode(), texts, want)
 		}
-		if got := e.get(t, task); got.GetFreed() != nil {
-			t.Errorf("%s recorded freed: %v", task.GetCode(), got.GetFreed())
-		}
+	}
+	if !exists(dirty.GetWorktree()) || !has[dirty.GetBranch()] {
+		t.Error("W8 lost its changes not committed: only a grant or clean-finished --force removes them")
+	}
+	if texts := e.statusTexts(t, dirty); len(texts) != 1 || !strings.Contains(texts[0], "worktree kept: it holds changes not committed") {
+		t.Errorf("W8 events = %q", texts)
 	}
 }
 
@@ -427,8 +420,12 @@ func TestFreeAzimaValidated(t *testing.T) {
 	if e.get(t, w2).GetFreed() != nil {
 		t.Error("W2 recorded freed")
 	}
-	if !exists(w4.GetWorktree()) || !has[w4.GetBranch()] {
-		t.Error("W4, of an open azima, was freed")
+	// W4, of an open azima, is done with its work integrated: its worktree goes, its branch stays (Q957).
+	if exists(w4.GetWorktree()) || !has[w4.GetBranch()] {
+		t.Error("W4, of an open azima, keeps its worktree or lost its branch")
+	}
+	if f := e.get(t, w4).GetFreed(); f.GetRule() != planv1.FreeRule_FREE_RULE_DONE || f.GetBranchDeleted() {
+		t.Errorf("W4 freed = %v, want as done, branch kept", f)
 	}
 	texts := e.statusTexts(t, merged)
 	want := []string{"freeing its tasks' folders: 1/2", "freeing its tasks' folders: 2/2"}
@@ -560,12 +557,12 @@ func TestUnsavedMissingTips(t *testing.T) {
 func TestFreedContinueSaysFork(t *testing.T) {
 	t.Parallel()
 	e := newFreeEnv(t, planv1.WishState_WISH_STATE_ACTIVE)
-	task := e.task(t, "W1", planv1.TaskStatus_TASK_STATUS_DONE, 31*24*time.Hour, committed)
+	task := e.task(t, "W1", planv1.TaskStatus_TASK_STATUS_DONE, time.Minute, committed)
 	e.h.freePass(t.Context())
 	got := e.get(t, task)
 	gone := connect.NewError(connect.CodeFailedPrecondition, &worktreeGoneError{task: got, why: "has no worktree any more"})
 	err := e.h.forkInstead(t.Context(), gone, got, "")
-	for _, want := range []string{"Djinn freed it once the task was finished, 30 days after it ended", "--fork W1"} {
+	for _, want := range []string{"Djinn freed it once the task was finished, its work settled", "--fork W1"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("refusal = %q, want %q", err, want)
 		}
