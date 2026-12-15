@@ -8,8 +8,8 @@
 // The text it renders with is written into the field when it differs from it: cleared once sent, another wish's.
 // A textarea fits its height to its text, up to its CSS max-height, at the next frame after keys, once for all of
 // them. A field with max shows its count from 80 % of it, warming at 95 %, the count kept out of the reader's place
-// (scroll-anchor.ts). Both dictate (dictation.tsx): Space in an empty field opens the microphone, and the settled
-// words reach the owner as typed text.
+// (scroll-anchor.ts). Both dictate (dictation.tsx): Space in an empty field, or a DictateButton beside it, opens the
+// microphone, and the settled words reach the owner as typed text.
 import {
   type FocusEvent,
   type InputHTMLAttributes,
@@ -26,7 +26,6 @@ import {
 } from "react";
 
 import { NOTE_MAX } from "./data/format";
-import { clipTo } from "./data/dictation";
 import { useDictation } from "./dictation";
 import { onTextSize } from "./text-size";
 
@@ -251,19 +250,22 @@ function useField<E extends HTMLTextAreaElement | HTMLInputElement>(
   };
   const dictation = useDictation(
     field,
-    (said) => {
+    (value, start, end) => {
       const el = field.current;
       if (!el) return;
-      // Written by script, the text is not cut by the browser: it keeps the field's limit (a TextLine's comes in its
-      // props, on the element).
-      const value = clipTo(
-        said,
-        max ?? (typeof el.maxLength === "number" ? el.maxLength : undefined),
-      );
+      const { scrollHeight, scrollTop } = el;
       el.value = value;
       change(value);
       written?.();
+      // A field left meanwhile keeps its focus away: some browsers give it back with a selection.
+      if (document.activeElement !== el) return;
+      el.setSelectionRange(start, end);
+      // A field that scrolls keeps its cursor's line where it was, as while one types.
+      el.scrollTop = scrollTop + Math.max(0, el.scrollHeight - scrollHeight);
     },
+    // Written by script, the text is not cut by the browser: it keeps the field's limit (a TextLine's comes in its
+    // props, on the element).
+    () => max ?? field.current?.maxLength,
     written,
   );
   const keyDown = (

@@ -23,6 +23,20 @@
 .dictation-said {
   color: transparent;
 }
+/* Words heard in a field with text: the copy shows its text, which makes room for them at the cursor, and the field
+   hides its own, its cursor kept. */
+.dictation-mirror.in-text .dictation-said {
+  color: inherit;
+}
+[data-dictating-text] {
+  -webkit-text-fill-color: transparent;
+}
+/* The selected words give way to those heard, whatever the theme's own selection is. */
+[data-dictating-text]::selection {
+  background: transparent !important;
+  color: transparent !important;
+  -webkit-text-fill-color: transparent;
+}
 .dictation-partial,
 .dictation-listening {
   color: var(--muted);
@@ -107,4 +121,31 @@
 }
 .dictation-meter[data-speech] .dictation-meter-bar.is-lit {
   background: var(--eye-flame);
+}
+/* The microphone left of a field's paper clip: in the flame's saffron, on its tint, while the field dictates. */
+.dictate {
+  flex: none;
+}
+html .dictate.dictate[data-dictate="on"],
+html .dictate.dictate[data-dictate="on"]:hover {
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--eye-flame) 18%, transparent);
+  color: var(--eye-flame);
+}
+.dictate:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+/* A field without a paper clip, the button on its right. */
+.dictate-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.375rem;
+}
+.dictate-row > .note-field {
+  flex: 1;
+  min-width: 0;
+}
+.dictate-row > .dictate {
+  margin-top: 0.375rem;
 }

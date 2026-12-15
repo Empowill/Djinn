@@ -10,13 +10,13 @@ import { setupMockDom } from "./screens.mjs";
 
 const s = await bundle(
   "dictation",
-  `export { createElement, act } from "react";
+  `export { createElement, act, useRef } from "react";
 export { createRoot } from "react-dom/client";
 export { DjinnProvider } from "@/src/data/djinn.tsx";
 export { TextField, TextLine, useTyped, hasText } from "@/src/text-field.tsx";
-export { resetDictation } from "@/src/dictation.tsx";
+export { DictateButton, resetDictation } from "@/src/dictation.tsx";
 export { eyeDictation } from "@/src/djinn-eye.tsx";
-export { clipTo, dictationKey, joinFinal, levelBars, meterOf, partialAfter, percentOf, METER_SPEECH } from "@/src/data/dictation.ts";
+export { clipTo, dictationKey, insertSaid, joinFinal, levelBars, meterOf, percentOf, METER_SPEECH } from "@/src/data/dictation.ts";
 export { dropsMicrophone, eyeTarget, DICTATION_PERCH } from "@/src/data/eye.ts";
 export { DictationEventKind } from "@/gen/ts/dictation/v1/dictation_pb.ts";`,
 );
@@ -84,15 +84,12 @@ test("dictationKey: while it runs, Space and Escape stop it, another key cancels
   assert.equal(s.dictationKey({ key: "Escape" }, "", "absent", true), "stop");
 });
 
-test("joinFinal and partialAfter join the words to the text with one space", () => {
+test("joinFinal joins the words to the text with one space", () => {
   assert.equal(s.joinFinal("", "Hello."), "Hello.");
   assert.equal(s.joinFinal("Hello.", " Again. "), "Hello. Again.");
   assert.equal(s.joinFinal("Hello. ", "Again."), "Hello. Again.");
   assert.equal(s.joinFinal("Line\n", "next"), "Line\nnext");
   assert.equal(s.joinFinal("Hello.", ""), "Hello.", "an empty final is noise");
-  assert.equal(s.partialAfter("", "hel"), "hel");
-  assert.equal(s.partialAfter("Hello.", "aga"), " aga");
-  assert.equal(s.partialAfter("Hello.", " "), "");
   assert.equal(s.percentOf(50n, 200n), 25);
   assert.equal(s.percentOf(5n, 0n), 0);
 });
@@ -187,6 +184,10 @@ function fakeDictation({
       installed = true;
       yield { doneBytes: 4n, totalBytes: 4n };
     },
+    close: () => {
+      closed = true;
+      poke();
+    },
     finishInstall: () => installDone.resolve?.(),
     start: async function* (req, { signal }) {
       calls.push(`start ${req.field}`);
@@ -268,12 +269,19 @@ async function mount(fake, field = s.TextField, fieldProps = {}) {
   function Owner() {
     const typed = s.useTyped(s.hasText);
     seen.typed = typed;
-    return h(field, {
-      ...fieldProps,
-      text: typed.text,
-      onText: typed.type,
-      onKeyDown: (event) => seen.ownKeys.push(event.key),
-    });
+    const ref = s.useRef(null);
+    return h(
+      "div",
+      null,
+      h(field, {
+        ...fieldProps,
+        fieldRef: ref,
+        text: typed.text,
+        onText: typed.type,
+        onKeyDown: (event) => seen.ownKeys.push(event.key),
+      }),
+      h(s.DictateButton, { field: ref }),
+    );
   }
   const djinn = {
     store: { start: () => () => {} },
@@ -310,10 +318,12 @@ async function mount(fake, field = s.TextField, fieldProps = {}) {
         .split(" ")
         .includes(cls),
     );
-  // click is a pointer down anywhere, then what the clicked button does.
-  const click = async (then = () => {}) => {
+  const button = () => below(container).find((n) => n.nodeName === "BUTTON");
+  // click is a pointer down anywhere, or on target, then what the clicked button does.
+  const click = async (then = () => {}, target = undefined) => {
     await s.act(async () => {
-      for (const fn of [...(listeners.get("pointerdown") ?? [])]) fn({});
+      for (const fn of [...(listeners.get("pointerdown") ?? [])])
+        fn({ target });
       then();
     });
     await settle();
@@ -324,7 +334,7 @@ async function mount(fake, field = s.TextField, fieldProps = {}) {
     for (const handle of process._getActiveHandles())
       if (handle?.constructor?.name === "MessagePort") handle.unref();
   };
-  return { el, seen, press, type, focus, ghost, click, end };
+  return { el, seen, press, type, focus, ghost, button, click, end };
 }
 
 for (const [name, field] of [
@@ -918,4 +928,108 @@ test("a system without a speech engine says so once, then leaves Space to the fi
   } finally {
     await m.end();
   }
+});
+
+// W1969: the microphone button, left of the paper clip, dictates in the middle of a text, Space never does.
+test("a click on the microphone dictates at the cursor, in place of the selection, the text around untouched; another click stops", async () => {
+  const fake = fakeDictation({ loaded: true });
+  const m = await mount(fake);
+  const button = () => m.button();
+  const clicked = async () => {
+    const mouse = {
+      prevented: false,
+      preventDefault: () => (mouse.prevented = true),
+    };
+    // The window hears the pointer first: on the button, it stops nothing.
+    await m.click(() => {}, { closest: () => button() });
+    await s.act(async () => props(button()).onMouseDown(mouse));
+    assert.ok(mouse.prevented, "the field keeps the focus");
+    await s.act(async () => props(button()).onClick({}));
+    await settle();
+  };
+  try {
+    await m.type("Call them about it.");
+    globalThis.document.activeElement = m.el;
+    m.el.selectionStart = 5;
+    m.el.selectionEnd = 9;
+    m.el.setSelectionRange = (start, end) =>
+      Object.assign(m.el, { selectionStart: start, selectionEnd: end });
+
+    await clicked();
+    assert.equal(button().attributes["aria-label"], "Stop dictating");
+    fake.send({ kind: K.PARTIAL, utterance: 0, text: "Al" });
+    await settle();
+    assert.equal(m.el.value, "Call them about it.", "grey, nothing is written");
+    assert.equal(textOf(m.ghost("dictation-mirror")), "Call Al about it.");
+    assert.equal(textOf(m.ghost("dictation-partial")), "Al");
+
+    fake.send({ kind: K.FINAL, utterance: 0, text: "Alex" });
+    await settle();
+    assert.equal(m.el.value, "Call Alex about it.");
+    assert.equal(m.seen.typed.read(), "Call Alex about it.");
+    assert.equal(m.el.selectionStart, 9, "the cursor follows the words");
+    fake.send({ kind: K.PARTIAL, utterance: 1, text: "and" });
+    await settle();
+    fake.lastFinal = "and Sam";
+    await clicked();
+    assert.equal(m.el.value, "Call Alex and Sam about it.");
+    assert.equal(m.el.selectionEnd, 17);
+    assert.equal(fake.calls.filter((c) => c.startsWith("start ")).length, 1);
+    assert.equal(button().attributes["aria-label"], "Dictate");
+  } finally {
+    globalThis.document.activeElement = undefined;
+    await m.end();
+  }
+});
+
+test("the microphone button says why dictation cannot run: no engine on this system, a model that does not load", async () => {
+  const fake = fakeDictation({ supported: false });
+  const m = await mount(fake);
+  try {
+    await m.type("Some text");
+    globalThis.document.activeElement = m.el;
+    for (const time of ["first", "second"]) {
+      await s.act(async () => props(m.button()).onClick({}));
+      await settle();
+      assert.match(
+        textOf(m.ghost("dictation-note")),
+        /does not run on this system/,
+        `${time} click`,
+      );
+    }
+  } finally {
+    await m.end();
+  }
+  const broken = fakeDictation();
+  const n = await mount(broken);
+  try {
+    globalThis.document.activeElement = n.el;
+    await s.act(async () => props(n.button()).onClick({}));
+    await settle();
+    broken.send({ kind: K.FAILED, utterance: -1, error: "broken model" });
+    broken.close();
+    await settle();
+    assert.equal(
+      textOf(n.ghost("dictation-note")),
+      "Dictation does not work: broken model",
+    );
+  } finally {
+    globalThis.document.activeElement = undefined;
+    await n.end();
+  }
+});
+
+test("insertSaid keeps the text around, one space each side, and cuts the words at the field's limit", () => {
+  const at = (before, after, picked = "") => ({ before, picked, after });
+  const said = (spot, text, max) => {
+    const { before, after } = s.insertSaid(spot, text, max);
+    return `${before}|${after}`;
+  };
+  assert.equal(said(at("a ", "b"), "x"), "a x| b");
+  assert.equal(said(at("a", "."), "x"), "a x|.");
+  assert.equal(said(at("(", ")"), "x"), "(x|)");
+  assert.equal(said(at("", "b"), "long words", 6), "long| b");
+  assert.equal(said(at("ab", "cd"), "x", 4), "ab|cd", "full, nothing changes");
+  const picked = at("a ", " b", "old");
+  assert.equal(s.insertSaid(picked, " "), picked, "noise keeps the selection");
 });

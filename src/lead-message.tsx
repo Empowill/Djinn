@@ -51,6 +51,7 @@ import {
 } from "./attachments";
 import { t } from "./i18n";
 import { useInstructionDraft } from "./instruction-draft";
+import { DictateButton } from "./dictation";
 import { TextField } from "./text-field";
 import { platformShortcut, TooltipButton } from "./tooltip";
 import { WorkspaceAction } from "./workspace-action";
@@ -474,6 +475,11 @@ export function LeadMessage({
                       : t("lead_message.sent")}
                   </span>
                 )}
+                <DictateButton
+                  field={box}
+                  className="workspace-action-attach workspace-action-dictate"
+                  disabled={state.busy}
+                />
                 <AttachButton
                   className="workspace-action-attach"
                   disabled={state.busy || state.files.length >= maxFiles}

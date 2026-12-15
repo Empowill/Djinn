@@ -52,12 +52,40 @@ export function dictationKey(
 }
 
 // joinFinal is the field's text with an utterance's settled text after it, a space between them unless the text ends
-// with one or a new line. An empty final (noise) leaves the text as it is.
+// with one, a new line, an opening bracket or an apostrophe. An empty final (noise) leaves the text as it is.
 export function joinFinal(text: string, final: string): string {
   const said = final.trim();
   if (!said) return text;
-  if (text === "" || /\s$/.test(text)) return text + said;
+  if (text === "" || /[\s([{'\u2019]$/.test(text)) return text + said;
   return `${text} ${said}`;
+}
+
+// Spot is where a dictation writes in its field: the text before the cursor, the text selected there, which the first
+// words replace as typed ones do, and the text after it.
+export interface Spot {
+  before: string;
+  picked: string;
+  after: string;
+}
+
+// spotText is the whole text of the field a spot was read in.
+export const spotText = (spot: Spot) => spot.before + spot.picked + spot.after;
+
+// insertSaid writes words said at a spot: after the text before it, in place of the text selected, a space between
+// them and the text after unless it starts with one or with a closing mark. The text around is never changed, so a
+// field's limit (max) cuts the words, not it. Words of nothing, or a full field, leave the spot as it is.
+export function insertSaid(spot: Spot, text: string, max?: number): Spot {
+  const { before, after } = spot;
+  const said = joinFinal(before, text).slice(before.length);
+  if (!said) return spot;
+  const gap = after === "" || /^[\s,.;:!?)\]}\u2026]/.test(after) ? "" : " ";
+  const room =
+    max === undefined || max < 0
+      ? undefined
+      : Math.max(0, max - before.length - gap.length - after.length);
+  const kept = clipTo(said, room);
+  if (!kept.trim()) return spot;
+  return { before: before + kept, picked: "", after: gap + after };
 }
 
 // clipTo is text cut to a field's maxLength (undefined or negative: no limit), counted as the browser counts it, in
@@ -66,13 +94,6 @@ export function clipTo(text: string, max: number | undefined): string {
   if (max === undefined || max < 0 || text.length <= max) return text;
   const end = max > 0 && /[\uD800-\uDBFF]/.test(text[max - 1]) ? max - 1 : max;
   return text.slice(0, end);
-}
-
-// partialAfter is the partial as shown after the field's text: grey, past a space when the text needs one.
-export function partialAfter(text: string, partial: string): string {
-  const said = partial.trim();
-  if (!said) return "";
-  return text === "" || /\s$/.test(text) ? said : ` ${said}`;
 }
 
 // percentOf is an install's progress, from 0 to 100, rounded down; 0 while the total is not known.
