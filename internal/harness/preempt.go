@@ -97,7 +97,7 @@ func (h *Harness) lowestWorkTask(ctx context.Context, forSlot bool) (*planv1.Tas
 	// isLowerPriority reports whether candidate a has lower priority than candidate b:
 	// 1. Last wish by rank (highest index in ranks; unranked/unknown is math.MaxInt)
 	// 2. Most recently started (later StartTime)
-	// 3. Task code descending
+	// 3. Last task by its code's number, W1000 before W999
 	isLowerPriority := func(a, b candidate) bool {
 		rankA, okA := ranks[a.t.GetId()]
 		if !okA {
@@ -120,7 +120,7 @@ func (h *Harness) lowestWorkTask(ctx context.Context, forSlot bool) (*planv1.Tas
 		if !startA.Equal(startB) {
 			return startA.After(startB)
 		}
-		return a.t.GetCode() > b.t.GetCode()
+		return plan.CompareCodes(a.t.GetCode(), b.t.GetCode()) > 0
 	}
 
 	lowest := candidates[0]

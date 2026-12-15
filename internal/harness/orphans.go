@@ -16,6 +16,7 @@ import (
 
 	"github.com/empowill/djinn/internal/fsx"
 	"github.com/empowill/djinn/internal/logx"
+	"github.com/empowill/djinn/internal/plan"
 )
 
 // runDir is the folder of Djinn's data folder where it records each process it starts as long as it runs: a worker,
@@ -54,6 +55,23 @@ func (c child) label() string {
 		return c.Kind
 	}
 	return c.Task + "'s " + c.Kind
+}
+
+// compareLabels orders labels by their tasks' codes, W999's before W1000's, then by what they are; those without a task
+// come last.
+func compareLabels(a, b string) int {
+	codeA, _, taskA := strings.Cut(a, "'s ")
+	codeB, _, taskB := strings.Cut(b, "'s ")
+	if taskA != taskB {
+		if taskA {
+			return -1
+		}
+		return 1
+	}
+	if c := plan.CompareCodes(codeA, codeB); taskA && c != 0 {
+		return c
+	}
+	return strings.Compare(a, b)
 }
 
 // children records the processes Djinn starts, and guards them: they die with Djinn (the sentinel on Unix, a job
@@ -317,7 +335,7 @@ func orphansPart(labels []string) string {
 		}
 		counts[l]++
 	}
-	slices.Sort(order)
+	slices.SortFunc(order, compareLabels)
 	names := make([]string, len(order))
 	for i, l := range order {
 		names[i] = l

@@ -53,6 +53,10 @@ func TestPickBrake(t *testing.T) {
 			[]brakeCandidate{admitted("W1", 5000, at), withGit(admitted("W2", 300, at.Add(time.Minute)))}, false, "W1"},
 		{"admitted ones, grants unknown: the most grown",
 			[]brakeCandidate{admitted("W1", 300, time.Time{}), admitted("W2", 900, time.Time{})}, false, "W2"},
+		{"grown as much outside the gates: the first by its code's number",
+			[]brakeCandidate{escaped("W1000", 300), escaped("W999", 300)}, false, "W999"},
+		{"admitted together, grown as much: the first by its code's number",
+			[]brakeCandidate{admitted("W1000", 300, at), admitted("W999", 300, at)}, false, "W999"},
 		{"an admitted one that does not grow is left", []brakeCandidate{admitted("W1", 10, at.Add(time.Hour)), admitted("W2", 300, at)}, false, "W2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

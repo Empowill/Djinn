@@ -599,7 +599,7 @@ func pickBrake(cands []brakeCandidate, least int64, pending bool) *brakeCandidat
 		}
 		if !c.admitted {
 			escapes = true
-			if !c.git && (out == nil || c.growth > out.growth || c.growth == out.growth && c.code < out.code) {
+			if !c.git && (out == nil || c.growth > out.growth || c.growth == out.growth && plan.CompareCodes(c.code, out.code) < 0) {
 				out = c
 			}
 			continue
@@ -608,7 +608,7 @@ func pickBrake(cands []brakeCandidate, least int64, pending bool) *brakeCandidat
 			continue
 		}
 		if in == nil || c.granted.After(in.granted) ||
-			c.granted.Equal(in.granted) && (c.growth > in.growth || c.growth == in.growth && c.code < in.code) {
+			c.granted.Equal(in.granted) && (c.growth > in.growth || c.growth == in.growth && plan.CompareCodes(c.code, in.code) < 0) {
 			in = c
 		}
 	}

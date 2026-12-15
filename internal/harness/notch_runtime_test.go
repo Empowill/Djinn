@@ -412,3 +412,32 @@ func TestNotchRuntimeAutoNeverPauses(t *testing.T) {
 	e.ended(t, w1.GetId())
 	e.ended(t, w2.GetId())
 }
+
+// TestLowestPausedWorkTaskInCodeOrder: for a task of the same wish that started at the same time, only a paused worker
+// after it by its code's number is interrupted; of two, the last, W1000 before W999.
+func TestLowestPausedWorkTaskInCodeOrder(t *testing.T) {
+	testx.Portable(t)
+	t.Parallel()
+	at := time.Now()
+	for _, tc := range []struct {
+		name   string
+		paused []string
+		code   string
+		role   planv1.TaskRole
+		want   string // "" for none
+	}{
+		{"the paused one comes after", []string{"W1000"}, "W999", planv1.TaskRole_TASK_ROLE_UNSPECIFIED, "W1000"},
+		{"the paused one comes before", []string{"W999"}, "W1000", planv1.TaskRole_TASK_ROLE_UNSPECIFIED, ""},
+		{"an investigator takes the last of two", []string{"W999", "W1000"}, "W1001", planv1.TaskRole_TASK_ROLE_INVESTIGATOR, "W1000"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := workersAt(t, planv1.TaskStatus_TASK_STATUS_PAUSED, at, tc.paused...)
+			got, _ := h.lowestPausedWorkTask(t.Context(), &planv1.Task{
+				Id: tc.code, Code: tc.code, WishId: "wish", Role: tc.role, StartTime: timestamppb.New(at),
+			})
+			if got.GetCode() != tc.want {
+				t.Errorf("interrupted for %s = %q, want %q", tc.code, got.GetCode(), tc.want)
+			}
+		})
+	}
+}
