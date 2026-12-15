@@ -16,7 +16,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -306,7 +305,7 @@ func DependencyAzimas(azima *planv1.Task, tasks []*planv1.Task) []*planv1.Task {
 		res = append(res, da)
 	}
 	slices.SortStableFunc(res, func(a, b *planv1.Task) int {
-		return strings.Compare(a.GetCode(), b.GetCode())
+		return CompareCodes(a.GetCode(), b.GetCode())
 	})
 	return res
 }
@@ -582,24 +581,6 @@ func taskMergingOrFailed(t *planv1.Task) bool {
 		s == planv1.IntegrationState_INTEGRATION_STATE_INTEGRATING ||
 		s == planv1.IntegrationState_INTEGRATION_STATE_CONFLICT ||
 		s == planv1.IntegrationState_INTEGRATION_STATE_RED
-}
-
-// CompareCodes orders task codes as a person reads them: by letter, then by number, T2 before T10.
-func CompareCodes(a, b string) int {
-	split := func(s string) (string, int) {
-		i := strings.IndexFunc(s, func(r rune) bool { return r >= '0' && r <= '9' })
-		if i < 0 {
-			return strings.ToUpper(s), -1
-		}
-		n, err := strconv.Atoi(s[i:])
-		if err != nil {
-			return strings.ToUpper(s), -1
-		}
-		return strings.ToUpper(s[:i]), n
-	}
-	pa, na := split(a)
-	pb, nb := split(b)
-	return cmp.Or(strings.Compare(pa, pb), cmp.Compare(na, nb), strings.Compare(a, b))
 }
 
 // AzimaOrder returns the azimas among tasks in their rank (Task.rank): the ranked ones first, from rank 1, then those

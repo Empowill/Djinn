@@ -538,7 +538,7 @@ func (h *Harness) resumeAfterNetwork(ctx context.Context, tasks []*planv1.Task) 
 			-boolCompare(repairTask(a.t), repairTask(b.t)),
 			cmp.Compare(rank(a.t), rank(b.t)),
 			a.t.GetStartTime().AsTime().Compare(b.t.GetStartTime().AsTime()),
-			strings.Compare(a.t.GetCode(), b.t.GetCode()),
+			plan.CompareCodes(a.t.GetCode(), b.t.GetCode()),
 		)
 	})
 	first := paused[0].t

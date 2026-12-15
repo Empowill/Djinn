@@ -84,7 +84,7 @@ const MAX = {
   path: 2000,
   fingerprint: 2000,
   id: 100,
-  places: 10000,
+  places: 100000,
 };
 const STATUSES: readonly string[] = ["found", "changed", "lost"];
 

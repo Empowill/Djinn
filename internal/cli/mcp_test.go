@@ -162,7 +162,7 @@ func TestTools(t *testing.T) {
 	if c := props["choice"]; c.Type != "string" || !slices.Equal(c.Enum, []string{"yes", "no", "a", "b", "c", "d"}) {
 		t.Errorf("choice %+v", c)
 	}
-	if q := props["question"]; q.Type != "string" || !strings.Contains(q.Description, "Expects a match of ^Q[0-9]{2,3}$ or a UUID.") {
+	if q := props["question"]; q.Type != "string" || !strings.Contains(q.Description, "Expects a match of ^Q([0-9]{2,5}|100000)$ or a UUID.") {
 		t.Errorf("question %+v", q)
 	}
 	ask := list.Tools[slices.Index(names, "question_ask")].InputSchema.Properties["options"]
@@ -201,7 +201,7 @@ func TestServeMCP(t *testing.T) {
 		},
 		{
 			name: "arguments are checked before sending", request: call("question_answer", `{"choice":"b","task_id":"X1"}`), isError: true,
-			want: "question: value is required; expected a match of ^Q[0-9]{2,3}$ or a UUID\ntask_id: must be a valid UUID; expected a UUID",
+			want: "question: value is required; expected a match of ^Q([0-9]{2,5}|100000)$ or a UUID\ntask_id: must be a valid UUID; expected a UUID",
 		},
 		{
 			name: "the server's error", request: call("question_answer", `{"question":"Q99","choice":"a"}`), isError: true,

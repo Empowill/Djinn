@@ -2,7 +2,6 @@ package plan
 
 import (
 	"context"
-	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -28,14 +27,15 @@ func NextTaskNumber(ctx context.Context, r store.Reader, wishID, letter string) 
 	for _, t := range tasks {
 		codes = append(codes, t.GetCode())
 	}
-	last := 0
-	for _, c := range codes {
-		var n int
-		if _, err := fmt.Sscanf(strings.ToUpper(c), letter+"%d", &n); err == nil && n > last {
-			last = n
-		}
+	return nextCode(codes, letter, 1, "this wish", taskCodeWord(letter))
+}
+
+// taskCodeWord is what the codes lettered letter name, T the azimas and W the work.
+func taskCodeWord(letter string) string {
+	if letter == "T" {
+		return "azima"
 	}
-	return fmt.Sprintf("%s%d", letter, last+1), nil
+	return "task"
 }
 
 // ClosesCycle tells whether task, waiting for deps and part of azima, would reach itself through tasks, following what

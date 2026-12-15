@@ -1854,3 +1854,16 @@ test("canCloseWish and grantHolds list the obstacles holding back a finished wis
     ],
   );
 });
+
+// Q999 was once the last code of a wish (W1962): the codes past it come after it, never between Q100 and Q101.
+test("codes past three digits sort by their number", () => {
+  const codes = ["Q1000", "Q101", "Q999", "Q100000", "Q100", "Q01"];
+  assert.deepEqual(codes.sort(f.compareCodes), [
+    "Q01",
+    "Q100",
+    "Q101",
+    "Q999",
+    "Q1000",
+    "Q100000",
+  ]);
+});
