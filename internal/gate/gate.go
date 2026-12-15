@@ -770,7 +770,7 @@ func (g *Gates) readEvery(w *waiter) time.Duration {
 func (g *Gates) demote(w *waiter, limit time.Duration) {
 	outside := g.outside(w.taskID) // Read without g.mu, as give and Share do.
 	g.mu.Lock()
-	if !g.holds(w) || w.leaving || w.shared && !w.heavy {
+	if !g.holds(w) || w.leaving || w.shared && !w.heavy || !w.demoted.IsZero() {
 		g.mu.Unlock()
 		return // Given back, or shared by djinn gate share, meanwhile.
 	}
@@ -778,12 +778,7 @@ func (g *Gates) demote(w *waiter, limit time.Duration) {
 	before := g.interval(w, outside)
 	now := time.Now()
 	before.ReleaseTime = timestamppb.New(now)
-	if g.held[w.name] == w {
-		delete(g.held, w.name)
-	}
 	heavy := w.heavy
-	w.shared, w.exclusive, w.heavy, w.demoted = true, false, false, now
-	g.shared[w] = true
 	held := rounded(now.Sub(w.since))
 	g.mu.Unlock()
 	lctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -803,6 +798,17 @@ func (g *Gates) demote(w *waiter, limit time.Duration) {
 		g.tasks.HoldsLong(w.taskID, fmt.Sprintf("Djinn: %s %s gate %s for %s, past the limit of %s: the gate is now "+
 			"shared, the next in line passes; the command runs on.", w.who, what, w.name, held, limit))
 	}
+	g.mu.Lock()
+	if !g.holds(w) || w.leaving || w.shared && !w.heavy || !w.demoted.IsZero() {
+		g.mu.Unlock()
+		return
+	}
+	if g.held[w.name] == w {
+		delete(g.held, w.name)
+	}
+	w.shared, w.exclusive, w.heavy, w.demoted = true, false, false, now
+	g.shared[w] = true
+	g.mu.Unlock()
 	g.pass(context.Background())
 	if g.freed != nil {
 		g.freed()
