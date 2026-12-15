@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	planv1 "github.com/empowill/djinn/gen/go/plan/v1"
 	"github.com/empowill/djinn/internal/logx"
@@ -58,9 +59,29 @@ func mootError(branch, sha, tip string) error {
 }
 
 // pushDir is the worktree the push checks of a wish's branches run in, for one project: in Djinn's data folder, beside
-// its integration worktree, which merges meanwhile. pushMu holds it.
+// its integration worktree, which merges meanwhile. lockPushDir holds it.
 func pushDir(home, projectID, wishID string) string {
 	return filepath.Join(home, "projects", projectID, "push", wishID)
+}
+
+// pushLock is held while a branch is pushed, its push checks in its push worktree (lockPushDir).
+type pushLock struct{ sync.Mutex }
+
+// lockPushDir holds dir, a push worktree (pushDir), until the returned unlock: one push at a time in it, while the
+// pushes of other wishes and projects, each in its own worktree, run beside it (W1864).
+func (h *Harness) lockPushDir(dir string) (unlock func()) {
+	h.pushDirsMu.Lock()
+	mu, ok := h.pushDirs[dir]
+	if !ok {
+		mu = &pushLock{}
+		if h.pushDirs == nil {
+			h.pushDirs = map[string]*pushLock{}
+		}
+		h.pushDirs[dir] = mu
+	}
+	h.pushDirsMu.Unlock()
+	mu.Lock()
+	return mu.Unlock
 }
 
 // pushApart runs push, the push of branch of the wish wishID in the project projectID, apart from the integration's

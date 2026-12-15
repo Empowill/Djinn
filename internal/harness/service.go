@@ -403,6 +403,16 @@ func (s *Tasks) Update(
 	return connect.NewResponse(&planv1.TaskServiceUpdateResponse{Task: task}), nil
 }
 
+func (s *Tasks) CleanFinished(
+	ctx context.Context, req *connect.Request[planv1.TaskServiceCleanFinishedRequest],
+) (*connect.Response[planv1.TaskServiceCleanFinishedResponse], error) {
+	resp, err := s.h.CleanFinished(ctx, req.Spec().Procedure, req.Msg)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(resp), nil
+}
+
 func (s *Tasks) UpdateModels(
 	ctx context.Context, req *connect.Request[planv1.TaskServiceUpdateModelsRequest],
 ) (*connect.Response[planv1.TaskServiceUpdateModelsResponse], error) {

@@ -205,7 +205,7 @@ func setupKey(ctx context.Context, dir, setup string) (string, error) {
 }
 
 // pushChecks runs the project's push checks on sha, the tip of a branch of the wish as the push began, in its push
-// worktree (pushDir), which pushMu holds: merges go on meanwhile in its integration worktree. A check that passed on
+// worktree (pushDir), which lockPushDir holds: merges go on meanwhile in its integration worktree. A check that passed on
 // that very commit already, as a commit check, is not run again. committed are the
 // tasks the push brings: their events say each check, and running is told the name of each as it starts. It returns
 // the failed check's command, why the push is held, "" when it may go, its output, and its run when it ran red;
