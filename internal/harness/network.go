@@ -444,8 +444,8 @@ func (h *Harness) backLine(since, now time.Time) string {
 			}
 		}
 	}
-	slices.Sort(paused)
-	slices.Sort(cut)
+	slices.SortFunc(paused, plan.CompareCodes)
+	slices.SortFunc(cut, plan.CompareCodes)
 	line := fmt.Sprintf("Djinn: the network is back (down from %s, %d min)", ClockText(since, now),
 		int(math.Round(now.Sub(since).Minutes())))
 	var parts []string

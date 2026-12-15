@@ -9,9 +9,12 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	planv1 "github.com/empowill/djinn/gen/go/plan/v1"
 	"github.com/empowill/djinn/internal/machine"
+	"github.com/empowill/djinn/internal/plan"
+	"github.com/empowill/djinn/internal/store"
 	"github.com/empowill/djinn/internal/testx"
 )
 
@@ -327,5 +330,41 @@ func TestLowestWorkTaskWhileItsPumpWrites(t *testing.T) {
 	wg.Wait()
 	if got := ended.GetUsage().GetInputTokens(); got != 20 { // A worker's usage is its session's so far: the last.
 		t.Errorf("input tokens %d, want 20", got)
+	}
+}
+
+// workersAt is a harness of one worker per code, of the same wish, in status and started at the same time: only their
+// codes tell them apart.
+func workersAt(t *testing.T, status planv1.TaskStatus, at time.Time, codes ...string) *Harness {
+	t.Helper()
+	db, err := store.Open(t.Context(), "", plan.Entities()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	h := &Harness{store: db, runs: map[string]*run{}}
+	for _, code := range codes {
+		h.runs[code] = &run{
+			wish: "wish", worker: &fakeWorker{}, paused: status == planv1.TaskStatus_TASK_STATUS_PAUSED,
+			shown: &planv1.Task{
+				Id: code, Code: code, WishId: "wish", Status: status, Provider: planv1.Provider_PROVIDER_FAKE,
+				StartTime: timestamppb.New(at),
+			},
+		}
+	}
+	return h
+}
+
+// TestLowestWorkTaskInCodeOrder: of two workers of the same wish started at the same time, the last by its code's
+// number is paused or interrupted first, W1000 before W999.
+func TestLowestWorkTaskInCodeOrder(t *testing.T) {
+	testx.Portable(t)
+	t.Parallel()
+	h := workersAt(t, planv1.TaskStatus_TASK_STATUS_RUNNING, time.Now(), "W999", "W1000")
+	h.goos = func() string { return "linux" } // Windows pauses none.
+	for _, forSlot := range []bool{true, false} {
+		if got, _ := h.lowestWorkTask(t.Context(), forSlot); got.GetCode() != "W1000" {
+			t.Errorf("lowest work task (for a slot: %v) = %q, want W1000", forSlot, got.GetCode())
+		}
 	}
 }
