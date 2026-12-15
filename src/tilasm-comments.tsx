@@ -53,6 +53,7 @@ import { NOTE_MAX, taskStatusText, taskTone, when } from "./data/format";
 import { t } from "./i18n";
 import { EmptyState } from "./empty-art";
 import { StatusBadge } from "./status";
+import { DictateButton } from "./dictation";
 import { hasText, TextField, useTyped } from "./text-field";
 
 // What the column asks of the store; each resolves once the drafts shown are read again.
@@ -559,6 +560,7 @@ export function SendBar({
   onError: (error: unknown) => void;
 }) {
   // The text is the field's own: a key renders the bar only when it starts or stops holding something (W526).
+  const area = useRef<HTMLTextAreaElement>(null);
   const typed = useTyped(hasText);
   const [sent, setSent] = useState("");
   const [busy, setBusy] = useState(false);
@@ -606,14 +608,22 @@ export function SendBar({
   return (
     <div className="tilasm-send">
       {statusLine && <p className="tilasm-send-hold">{statusLine}</p>}
-      <div className="note-field">
-        <TextField
-          text={typed.text}
-          onText={typed.type}
-          rows={2}
-          maxLength={NOTE_MAX}
-          aria-label={t("tilasms.send_text")}
-          placeholder={t("tilasms.send_placeholder")}
+      <div className="dictate-row">
+        <div className="note-field">
+          <TextField
+            fieldRef={area}
+            text={typed.text}
+            onText={typed.type}
+            rows={2}
+            maxLength={NOTE_MAX}
+            aria-label={t("tilasms.send_text")}
+            placeholder={t("tilasms.send_placeholder")}
+            disabled={busy || foot.greyed}
+          />
+        </div>
+        <DictateButton
+          field={area}
+          className="icon-button"
           disabled={busy || foot.greyed}
         />
       </div>
@@ -684,27 +694,30 @@ function CommentEditor({
   }, [focus]);
   return (
     <div className="tilasm-comment-editor">
-      <div className="note-field">
-        <TextField
-          fieldRef={area}
-          text={typed.text}
-          onText={typed.type}
-          rows={3}
-          maxLength={NOTE_MAX}
-          aria-label={label}
-          aria-keyshortcuts="Control+Enter Escape"
-          disabled={busy}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-              event.preventDefault();
-              save();
-            } else if (event.key === "Escape") {
-              // Escape gives up the card, and only the card: full size stays.
-              event.preventDefault();
-              onCancel();
-            }
-          }}
-        />
+      <div className="dictate-row">
+        <div className="note-field">
+          <TextField
+            fieldRef={area}
+            text={typed.text}
+            onText={typed.type}
+            rows={3}
+            maxLength={NOTE_MAX}
+            aria-label={label}
+            aria-keyshortcuts="Control+Enter Escape"
+            disabled={busy}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+                event.preventDefault();
+                save();
+              } else if (event.key === "Escape") {
+                // Escape gives up the card, and only the card: full size stays.
+                event.preventDefault();
+                onCancel();
+              }
+            }}
+          />
+        </div>
+        <DictateButton field={area} className="icon-button" disabled={busy} />
       </div>
       <div className="tilasm-comment-editor-foot">
         <span className="muted-text">{t("tilasms.comment_keys")}</span>

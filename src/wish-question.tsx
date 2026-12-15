@@ -104,6 +104,7 @@ import {
   useFileDrop,
 } from "./attachments";
 import { CommandText } from "./copy-command";
+import { DictateButton } from "./dictation";
 import { TextField, useTyped } from "./text-field";
 import { MoveLink } from "./link";
 import { FoldedMarkdown, MarkdownBody } from "./markdown-body";
@@ -709,6 +710,11 @@ export const WishQuestion = memo(function WishQuestion({
             rows={2}
             maxLength={NOTE_MAX}
             aria-label={t("question.note_label")}
+          />
+          <DictateButton
+            field={noteField}
+            className="icon-button question-attach"
+            disabled={sending}
           />
           <AttachButton
             className="icon-button question-attach"

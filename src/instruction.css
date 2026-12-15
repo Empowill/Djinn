@@ -204,7 +204,7 @@
 }
 .workspace-action-editor {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
   align-items: end;
   width: 100%;
   min-width: 0;
@@ -212,7 +212,7 @@
   padding: 0.3125rem 0.4375rem 0.3125rem 0.5625rem;
 }
 .workspace-action-editor.is-running {
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto auto;
 }
 .workspace-action .workspace-action-editor textarea {
   grid-column: 2;
@@ -237,10 +237,17 @@
   position: relative;
 }
 .workspace-action-attach {
-  grid-column: 3;
+  grid-column: 4;
   grid-row: 1;
 }
 .workspace-action-editor.is-running .workspace-action-attach {
+  grid-column: 3;
+}
+/* The microphone (dictation.tsx), left of the paper clip and of its family. */
+.workspace-action-dictate {
+  grid-column: 3;
+}
+.workspace-action-editor.is-running .workspace-action-dictate {
   grid-column: 2;
 }
 .workspace-action-attach:disabled {
@@ -248,18 +255,18 @@
   opacity: 0.4;
 }
 .workspace-action-send {
-  grid-column: 4;
-  grid-row: 1;
-}
-.workspace-action-editor.is-running .workspace-action-send {
-  grid-column: 3;
-}
-.workspace-action-close {
   grid-column: 5;
   grid-row: 1;
 }
-.workspace-action-editor.is-running .workspace-action-close {
+.workspace-action-editor.is-running .workspace-action-send {
   grid-column: 4;
+}
+.workspace-action-close {
+  grid-column: 6;
+  grid-row: 1;
+}
+.workspace-action-editor.is-running .workspace-action-close {
+  grid-column: 5;
 }
 .workspace-action .workspace-action-editor textarea {
   min-width: 0;
