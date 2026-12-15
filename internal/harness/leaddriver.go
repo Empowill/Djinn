@@ -220,8 +220,14 @@ func (d *LeadDriver) batch(ctx context.Context, drive *plan.LeadDrive, events []
 			// again before it signs in.
 			logx.L().Warn("the lead's sign-in is signed out", "loop", "lead", "account", seat.GetAccount(),
 				"events", len(events))
+			var limit *planv1.LeadLimit
 			if follows {
 				stopped = append(stopped, seat.GetAccount())
+				if first := d.accounts.freesAt(seat.GetProvider()); first.After(d.now()) {
+					// No other sign-in takes over now, but one a limit holds frees then: the events wait for it, as a
+					// limit's do (PR #56). A sign-in signed in again before wakes the lead (recheck).
+					limit = &planv1.LeadLimit{Until: timestamppb.New(first)}
+				}
 				next, _, held, _, ok := d.accounts.pickLead(seat.GetProvider())
 				if ok && !held && !slices.Contains(stopped, next.Name) {
 					logx.L().Info("the lead moves to another sign-in", "loop", "lead", "from", seat.GetAccount(),
@@ -233,12 +239,7 @@ func (d *LeadDriver) batch(ctx context.Context, drive *plan.LeadDrive, events []
 			drive.Fail(fmt.Sprintf("The Djinn's batch of %d event(s) stopped: %s is signed out (%v). Sign it in "+
 				"again; Djinn checks it every %d minutes, and its events start again then. Or move the lead.",
 				len(events), plan.SeatText(seat, plan.ReadAccounts(d.Home)), err, int(signInRecheck.Minutes())))
-			if first := d.accounts.freesAt(seat.GetProvider()); follows && first.After(d.now()) {
-				// No other sign-in takes over now, but one a limit holds frees then: the events wait for it, as a
-				// limit's do (PR #56). A sign-in signed in again before wakes the lead (recheck).
-				return false, &planv1.LeadLimit{Until: timestamppb.New(first)}
-			}
-			return false, nil
+			return false, limit
 		}
 		if limit != nil {
 			logx.L().Warn("the lead hit a usage limit", "loop", "lead", "limit", limit.What, "account", seat.GetAccount(),
