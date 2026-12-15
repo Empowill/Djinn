@@ -9,6 +9,8 @@ import (
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
+
+	"github.com/empowill/djinn/internal/plan"
 )
 
 // The command line takes a project by its name, a wish by its title and a task by its code where a request wants an
@@ -16,8 +18,7 @@ import (
 // whichever the request spells. A refusal names in its text the flag and the values that make the command pass.
 
 var (
-	uuidPattern     = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
-	taskCodePattern = regexp.MustCompile(`^[WwTt][0-9]{1,4}$`)
+	uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 )
 
 // scopeHelp is the help of --wish-id on a command whose request has no wish: the command line's own flag.
@@ -188,7 +189,7 @@ func resolve(ctx context.Context, cfg Config, req *dynamicpb.Message, wish strin
 					req.Set(fd, protoreflect.ValueOfString(id))
 				}
 			}
-		case taskField(fd) && taskCodePattern.MatchString(req.Get(fd).String()):
+		case taskField(fd) && plan.IsTaskCode(req.Get(fd).String()):
 			id, err := taskCoded(ctx, cfg, req.Get(fd).String(), wish)
 			if err != nil {
 				return err

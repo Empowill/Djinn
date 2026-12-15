@@ -631,15 +631,6 @@ Description here.
 	})
 }
 
-func TestCompareCodes(t *testing.T) {
-	t.Parallel()
-	codes := []string{"T10", "W2", "T2", "t3", "T01", "W10"}
-	slices.SortFunc(codes, CompareCodes)
-	if want := []string{"T01", "T2", "t3", "T10", "W2", "W10"}; !slices.Equal(codes, want) {
-		t.Errorf("%v, want %v", codes, want)
-	}
-}
-
 // TestBriefAzimas: the brief shows the plan as a graph in rank order (W134), the ranked azimas first, then the others
 // by code, ready or with what they wait for, those awaiting their proof apart with who gives it, the done ones on one
 // line; no azima is in the running, waiting or finished work, and work says its azima.

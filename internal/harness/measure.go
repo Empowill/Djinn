@@ -5,7 +5,6 @@ import (
 	"context"
 	"math"
 	"slices"
-	"strings"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -16,6 +15,7 @@ import (
 	"github.com/empowill/djinn/internal/dispatch"
 	"github.com/empowill/djinn/internal/logx"
 	"github.com/empowill/djinn/internal/machine"
+	"github.com/empowill/djinn/internal/plan"
 	"github.com/empowill/djinn/internal/store"
 )
 
@@ -208,7 +208,7 @@ func (h *Harness) Uses() []*machinev1.WorkerUse {
 		return cmp.Or(
 			cmp.Compare(b.GetResources().GetCpuPercent(), a.GetResources().GetCpuPercent()),
 			cmp.Compare(b.GetResources().GetMemoryBytes(), a.GetResources().GetMemoryBytes()),
-			cmp.Compare(a.GetCode(), b.GetCode()),
+			plan.CompareCodes(a.GetCode(), b.GetCode()),
 		)
 	})
 	return out
@@ -487,7 +487,7 @@ func (h *Harness) RunsSeries(cutoff time.Time, gateIntervals []*machinev1.GateIn
 		out = append(out, ws)
 	}
 	slices.SortFunc(out, func(a, b *machinev1.WorkerSeries) int {
-		return strings.Compare(a.GetCode(), b.GetCode())
+		return plan.CompareCodes(a.GetCode(), b.GetCode())
 	})
 	return out
 }

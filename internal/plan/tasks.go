@@ -2,7 +2,6 @@ package plan
 
 import (
 	"context"
-	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -20,22 +19,11 @@ func NextTaskNumber(ctx context.Context, r store.Reader, wishID, letter string) 
 	if err != nil {
 		return "", err
 	}
-	tasks, err := store.List[*planv1.Task](ctx, r, store.Where{"wish_id": wishID})
+	codes, err := store.Values[*planv1.Task](ctx, r, store.Where{"wish_id": wishID}, "code")
 	if err != nil {
 		return "", err
 	}
-	codes := wish.GetRetiredCodes()
-	for _, t := range tasks {
-		codes = append(codes, t.GetCode())
-	}
-	last := 0
-	for _, c := range codes {
-		var n int
-		if _, err := fmt.Sscanf(strings.ToUpper(c), letter+"%d", &n); err == nil && n > last {
-			last = n
-		}
-	}
-	return fmt.Sprintf("%s%d", letter, last+1), nil
+	return taskSeries(letter).next(append(codes, wish.GetRetiredCodes()...), "this wish")
 }
 
 // ClosesCycle tells whether task, waiting for deps and part of azima, would reach itself through tasks, following what

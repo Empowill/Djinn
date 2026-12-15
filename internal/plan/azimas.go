@@ -16,7 +16,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -235,11 +234,9 @@ func AzimaBranchName(a *planv1.Task) string {
 	return fmt.Sprintf("djinn/%s", a.GetCode())
 }
 
-// DependencyAzimas finds all unique azimas that azima (or its work tasks) depends on among tasks.
-func DependencyAzimas(azima *planv1.Task, tasks []*planv1.Task) []*planv1.Task {
-	if azima == nil {
-		return nil
-	}
+// dependencyAzimas finds the azimas that an azima, or the work part of it, depends on among tasks, every task of a wish:
+// it indexes them once, for many azimas.
+func dependencyAzimas(tasks []*planv1.Task) func(azima *planv1.Task) []*planv1.Task {
 	taskMap := make(map[string]*planv1.Task, len(tasks))
 	parts := make(map[string][]*planv1.Task)
 	for _, t := range tasks {
@@ -273,7 +270,11 @@ func DependencyAzimas(azima *planv1.Task, tasks []*planv1.Task) []*planv1.Task {
 		}
 		return res
 	}
+	return func(azima *planv1.Task) []*planv1.Task { return azimaDependsOn(azima, parts, findAzima) }
+}
 
+// azimaDependsOn is dependencyAzimas for one azima, with the parts of each task and the azima each task is part of (findAzima).
+func azimaDependsOn(azima *planv1.Task, parts map[string][]*planv1.Task, findAzima func(id string) *planv1.Task) []*planv1.Task {
 	depAzimaMap := make(map[string]*planv1.Task)
 	for _, depID := range azima.GetDependsOn() {
 		if a := findAzima(depID); a != nil && a.GetId() != azima.GetId() {
@@ -306,12 +307,12 @@ func DependencyAzimas(azima *planv1.Task, tasks []*planv1.Task) []*planv1.Task {
 		res = append(res, da)
 	}
 	slices.SortStableFunc(res, func(a, b *planv1.Task) int {
-		return strings.Compare(a.GetCode(), b.GetCode())
+		return CompareCodes(a.GetCode(), b.GetCode())
 	})
 	return res
 }
 
-// AzimaDependency is an azima that waits for others, itself or through the work part of it (DependencyAzimas). Under
+// AzimaDependency is an azima that waits for others, itself or through the work part of it (dependencyAzimas). Under
 // the per-azima push strategy Djinn refuses it: each azima's branch is cut from main and lands there on its own, so
 // none holds another's work.
 type AzimaDependency struct {
@@ -323,11 +324,12 @@ type AzimaDependency struct {
 // codes.
 func AzimaDependencies(tasks []*planv1.Task) []AzimaDependency {
 	var out []AzimaDependency
+	dependencies := dependencyAzimas(tasks)
 	for _, t := range tasks {
 		if !IsAzima(t) {
 			continue
 		}
-		if after := DependencyAzimas(t, tasks); len(after) > 0 {
+		if after := dependencies(t); len(after) > 0 {
 			out = append(out, AzimaDependency{Azima: t, After: after})
 		}
 	}
@@ -469,21 +471,25 @@ func RefuseStranding(wish *planv1.Wish, tasks []*planv1.Task, to planv1.PushStra
 
 // HasUnfinishedParts tells whether an azima has parts still to finish: work not finished,
 // or an azima part of it not done.
-func HasUnfinishedParts(id string, tasks []*planv1.Task) bool {
-	tasks = WithAzimas(tasks)
-	for _, t := range tasks {
-		if t.GetPartOf() != id {
+func HasUnfinishedParts(id string, tasks []*planv1.Task) bool { return UnfinishedAzimas(tasks)[id] }
+
+// UnfinishedAzimas are the ids of the azimas among tasks, every task of a wish, with parts still to finish
+// (HasUnfinishedParts), in one pass: ask it once for many azimas.
+func UnfinishedAzimas(tasks []*planv1.Task) map[string]bool {
+	out := map[string]bool{}
+	for _, t := range WithAzimas(tasks) {
+		if t.GetPartOf() == "" {
 			continue
 		}
 		if IsAzima(t) {
 			if t.GetAzima().GetState() != planv1.AzimaState_AZIMA_STATE_DONE {
-				return true
+				out[t.GetPartOf()] = true
 			}
-		} else if !Finished(t) || taskMergingOrFailed(t) {
-			return true
+		} else if !Settled(t) {
+			out[t.GetPartOf()] = true
 		}
 	}
-	return false
+	return out
 }
 
 // DoneWithProblems tells a task whose worker ended done while its permissions refused some of its calls, with nobody
@@ -582,24 +588,6 @@ func taskMergingOrFailed(t *planv1.Task) bool {
 		s == planv1.IntegrationState_INTEGRATION_STATE_INTEGRATING ||
 		s == planv1.IntegrationState_INTEGRATION_STATE_CONFLICT ||
 		s == planv1.IntegrationState_INTEGRATION_STATE_RED
-}
-
-// CompareCodes orders task codes as a person reads them: by letter, then by number, T2 before T10.
-func CompareCodes(a, b string) int {
-	split := func(s string) (string, int) {
-		i := strings.IndexFunc(s, func(r rune) bool { return r >= '0' && r <= '9' })
-		if i < 0 {
-			return strings.ToUpper(s), -1
-		}
-		n, err := strconv.Atoi(s[i:])
-		if err != nil {
-			return strings.ToUpper(s), -1
-		}
-		return strings.ToUpper(s[:i]), n
-	}
-	pa, na := split(a)
-	pb, nb := split(b)
-	return cmp.Or(strings.Compare(pa, pb), cmp.Compare(na, nb), strings.Compare(a, b))
 }
 
 // AzimaOrder returns the azimas among tasks in their rank (Task.rank): the ranked ones first, from rank 1, then those

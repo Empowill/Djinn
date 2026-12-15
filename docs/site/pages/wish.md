@@ -107,6 +107,23 @@ wish, when it runs in its terminal; where it runs is chosen in the [Summoning Ci
 A wish has a link of its own, which opens Djinn on it from a browser, a chat or a note, and starts Djinn if it does not
 run.
 
+## Codes: how the parts of a wish are named
+
+Each question, task, azima and tilasm of a wish has a short code, to say, type or search: its letter, then its number
+in the order they were made.
+
+| What | Codes | Counted in | Last one |
+| --- | --- | --- | --- |
+| [Question](#question-and-move) | Q01, Q02 and on | The wish | Q100000 |
+| [Task](#task-and-worker) | W1, W2 and on | The wish | W100000 |
+| [Azima](#azima) | T1, T2 and on | The wish | T10000 |
+| [Tilasm](#tilasm) | L01, L02 and on | The wish | L10000 |
+| Comment on a tilasm | C1, C2 and on | Its tilasm | C10000 |
+
+After Q999 comes Q1000. Past the last one, Djinn refuses a new one, and says which codes are used up. Lists in the
+order of codes follow the number: Q999, then Q1000. Two wishes may each have a Q03 or a W12: a command then also takes
+the wish.
+
 ## Granting a wish
 
 When every task is finished, every azima validated, none waits on a call its permissions refused that the Djinn has

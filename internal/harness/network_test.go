@@ -13,6 +13,7 @@ import (
 	"connectrpc.com/connect"
 
 	planv1 "github.com/empowill/djinn/gen/go/plan/v1"
+	"github.com/empowill/djinn/internal/store"
 	"github.com/empowill/djinn/internal/testx"
 )
 
@@ -397,5 +398,37 @@ func TestNetProbeFailingNotPaused(t *testing.T) {
 	if runs := got.GetRuns(); len(runs) != 1 || runs[0].GetReason() != "network" ||
 		!strings.HasPrefix(got.GetWaitReason(), "network down since 10:00") {
 		t.Fatalf("the task the network cut: %v; want resuming, network down since 10:00, one network run", got)
+	}
+}
+
+// TestBackLineInCodeOrder: the line of the network back names the tasks by their codes' numbers, W999 before W1000.
+func TestBackLineInCodeOrder(t *testing.T) {
+	testx.Portable(t)
+	t.Parallel()
+	now := time.Date(2026, 12, 15, 10, 2, 0, 0, time.Local)
+	h := workersAt(t, planv1.TaskStatus_TASK_STATUS_PAUSED, now, "W1000", "W999")
+	h.ctx = t.Context()
+	for _, r := range h.runs {
+		r.netPaused = true
+	}
+	if err := h.store.Tx(t.Context(), func(tx *store.Tx) error {
+		for _, code := range []string{"W1002", "W998"} {
+			cut := &planv1.Task{
+				Id: store.NewID(), Code: code, WishId: "wish", Status: planv1.TaskStatus_TASK_STATUS_RESUMING, WaitReason: whyNetworkDown,
+			}
+			if err := tx.Journal("test", "test/task", cut); err != nil {
+				return err
+			}
+			if err := tx.Put(cut); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := "Djinn: the network is back (down from 10:00, 2 min); Djinn resumes, one per pass: paused W999, W1000; cut W998, W1002."
+	if got := h.backLine(now.Add(-2*time.Minute), now); got != want {
+		t.Errorf("back line\n got %s\nwant %s", got, want)
 	}
 }

@@ -157,6 +157,9 @@ func TestRestartLine(t *testing.T) {
 			"Djinn: restarted on version v1.2.0: 1 watcher resumed: W488; 2 orphans stopped: W488's watcher ×2."},
 		{"v1.2.0", nil, nil, nil, []string{"W7's worker", "test check", "W7's gate"},
 			"Djinn: restarted on version v1.2.0: 3 orphans stopped: W7's gate, W7's worker, test check."},
+		// By their codes' numbers, what has no task last.
+		{"v1.2.0", nil, nil, nil, []string{"W1000's gate", "test check", "W999's worker", "W999's gate"},
+			"Djinn: restarted on version v1.2.0: 4 orphans stopped: W999's gate, W999's worker, W1000's gate, test check."},
 	} {
 		if got := restartLine(c.version, "", c.interrupted, c.resumed, c.watchers, nil, nil, c.orphans); got != c.want {
 			t.Errorf("restartLine(%q, %v, %v, %v, %v)\n got %s\nwant %s", c.version, c.interrupted, c.resumed, c.watchers,

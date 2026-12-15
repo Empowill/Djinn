@@ -273,12 +273,15 @@ func (h *Harness) recoverAzimas(ctx context.Context, tasks []*planv1.Task) error
 	for _, t := range tasks {
 		byWish[t.GetWishId()] = append(byWish[t.GetWishId()], t)
 	}
+	unfinished := map[string]map[string]bool{}
+	for wish, tasks := range byWish {
+		unfinished[wish] = plan.UnfinishedAzimas(tasks)
+	}
 	for _, t := range tasks {
 		if !plan.IsAzima(t) || t.GetStatus() != planv1.TaskStatus_TASK_STATUS_DONE {
 			continue
 		}
-		wishTasks := byWish[t.GetWishId()]
-		if plan.HasUnfinishedParts(t.GetId(), wishTasks) {
+		if unfinished[t.GetWishId()][t.GetId()] {
 			t.Status = planv1.TaskStatus_TASK_STATUS_PENDING
 			t.EndTime = nil
 			t.Closed = nil
@@ -510,11 +513,12 @@ func (h *Harness) SyncPlan(ctx context.Context, procedure string, req *planv1.Pl
 				reads = append(reads, r)
 			}
 		}
+		unfinished := plan.UnfinishedAzimas(tasks)
 		for _, t := range tasks {
 			if !plan.IsAzima(t) || t.GetStatus() != planv1.TaskStatus_TASK_STATUS_DONE {
 				continue
 			}
-			if plan.HasUnfinishedParts(t.GetId(), tasks) {
+			if unfinished[t.GetId()] {
 				t.Status, t.EndTime, t.Closed = planv1.TaskStatus_TASK_STATUS_PENDING, nil, nil
 				res.Changed = append(res.Changed, t.GetCode())
 				changed = append(changed, t)

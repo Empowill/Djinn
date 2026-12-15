@@ -20,7 +20,7 @@ Two things follow:
 
 ## Reading a question
 
-A question is a card, coded Q01, Q02 and on in its wish, its title opened by an emoji for its subject. From top to
+A question is a card, [coded](#wish) Q01, Q02 and on in its wish, its title opened by an emoji for its subject. From top to
 bottom:
 
 1. **The question**, in a sentence or two.

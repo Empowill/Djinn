@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	djinnv1 "github.com/empowill/djinn/gen/go/djinn/v1"
 	planv1 "github.com/empowill/djinn/gen/go/plan/v1"
@@ -119,6 +120,65 @@ func TestNotchRuntimePriorityAndPause(t *testing.T) {
 	e.release(t, w2.GetId())
 	e.ended(t, w1.GetId())
 	e.ended(t, w2.GetId())
+}
+
+// TestNotchResumesInCodeOrder: of two workers the notch paused, started at the same time, the first by its code resumes
+// first, W999 before W1000.
+func TestNotchResumesInCodeOrder(t *testing.T) {
+	testx.Portable(t)
+	t.Parallel()
+
+	clock := &fakeClock{at: time.Now()}
+	lim := &limit{slots: 3}
+	e := up(t, t.TempDir(), WithClock(clock.now), WithCapacity(lim.capacity), WithTick(10*time.Millisecond))
+	wishID, _ := e.wish(t, nativeFolder(t))
+	past := &planv1.Task{
+		Id: store.NewID(), WishId: wishID, Code: "W997", Title: "Past work", Provider: planv1.Provider_PROVIDER_FAKE,
+		Status: planv1.TaskStatus_TASK_STATUS_DONE, CreateTime: timestamppb.New(clock.now()),
+	}
+	if err := e.db.Tx(t.Context(), func(tx *store.Tx) error {
+		if err := tx.Journal("test", "test/task", past); err != nil {
+			return err
+		}
+		return tx.Put(past)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.h.SetPolicy(machine.Policy{Notch: djinnv1.LoadNotch_LOAD_NOTCH_HIGH})
+	start := func(code string) *planv1.Task {
+		t.Helper()
+		task := e.mustSpawn(t, wishID, "Work "+code, "wait", &planv1.TaskServiceSpawnRequest{WriteScopes: []string{code}})
+		if task.GetCode() != code {
+			t.Fatalf("code = %s, want %s", task.GetCode(), code)
+		}
+		return e.until(t, task.GetId(), isStatus(planv1.TaskStatus_TASK_STATUS_RUNNING))
+	}
+
+	// The oldest keeps the only slot left; the two others started at the same time.
+	oldest := start("W998")
+	clock.set(clock.now().Add(time.Second))
+	w999, w1000 := start("W999"), start("W1000")
+	e.h.SetPolicy(machine.Policy{Notch: djinnv1.LoadNotch_LOAD_NOTCH_MINIMAL})
+	lim.set(1, "")
+	e.until(t, w999.GetId(), isStatus(planv1.TaskStatus_TASK_STATUS_PAUSED))
+	e.until(t, w1000.GetId(), isStatus(planv1.TaskStatus_TASK_STATUS_PAUSED))
+
+	// Its slot freed goes to one of them.
+	e.release(t, oldest.GetId())
+	e.ended(t, oldest.GetId())
+	var resumed []string
+	waitFor(t, "a paused worker to resume", func() bool {
+		resumed = nil
+		for _, w := range []*planv1.Task{w999, w1000} {
+			if e.get(t, w.GetId()).GetStatus() == planv1.TaskStatus_TASK_STATUS_RUNNING {
+				resumed = append(resumed, w.GetCode())
+			}
+		}
+		return len(resumed) > 0
+	})
+	if !slices.Equal(resumed, []string{"W999"}) {
+		t.Errorf("resumed first = %v, want W999", resumed)
+	}
 }
 
 // TestNotchRuntimeMemoryInterrupt verifies that a paused worker is interrupted
@@ -351,4 +411,33 @@ func TestNotchRuntimeAutoNeverPauses(t *testing.T) {
 	e.release(t, w2.GetId())
 	e.ended(t, w1.GetId())
 	e.ended(t, w2.GetId())
+}
+
+// TestLowestPausedWorkTaskInCodeOrder: for a task of the same wish that started at the same time, only a paused worker
+// after it by its code's number is interrupted; of two, the last, W1000 before W999.
+func TestLowestPausedWorkTaskInCodeOrder(t *testing.T) {
+	testx.Portable(t)
+	t.Parallel()
+	at := time.Now()
+	for _, tc := range []struct {
+		name   string
+		paused []string
+		code   string
+		role   planv1.TaskRole
+		want   string // "" for none
+	}{
+		{"the paused one comes after", []string{"W1000"}, "W999", planv1.TaskRole_TASK_ROLE_UNSPECIFIED, "W1000"},
+		{"the paused one comes before", []string{"W999"}, "W1000", planv1.TaskRole_TASK_ROLE_UNSPECIFIED, ""},
+		{"an investigator takes the last of two", []string{"W999", "W1000"}, "W1001", planv1.TaskRole_TASK_ROLE_INVESTIGATOR, "W1000"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := workersAt(t, planv1.TaskStatus_TASK_STATUS_PAUSED, at, tc.paused...)
+			got, _ := h.lowestPausedWorkTask(t.Context(), &planv1.Task{
+				Id: tc.code, Code: tc.code, WishId: "wish", Role: tc.role, StartTime: timestamppb.New(at),
+			})
+			if got.GetCode() != tc.want {
+				t.Errorf("interrupted for %s = %q, want %q", tc.code, got.GetCode(), tc.want)
+			}
+		})
+	}
 }

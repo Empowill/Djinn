@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/reflect/protoreflect"
+
+	"github.com/empowill/djinn/internal/plan"
 )
 
 // getter reads a ref's value in a message: nil when absent.
@@ -303,11 +305,15 @@ func integer(v any) (int64, bool) {
 	return 0, false
 }
 
-// compare orders two values of col, neither nil: text ignoring case first, an enum by its number.
+// compare orders two values of col, neither nil: text ignoring case first, a code by its number (Q999 before Q1000),
+// an enum by its number.
 func compare(col Column, a, b any) int {
 	switch col.Type {
 	case TypeString:
 		x, y := a.(string), b.(string)
+		if col.Field != nil && col.Field.Name() == "code" {
+			return plan.CompareCodes(x, y)
+		}
 		if c := strings.Compare(strings.ToLower(x), strings.ToLower(y)); c != 0 {
 			return c
 		}

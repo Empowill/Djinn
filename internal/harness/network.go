@@ -444,8 +444,8 @@ func (h *Harness) backLine(since, now time.Time) string {
 			}
 		}
 	}
-	slices.Sort(paused)
-	slices.Sort(cut)
+	slices.SortFunc(paused, plan.CompareCodes)
+	slices.SortFunc(cut, plan.CompareCodes)
 	line := fmt.Sprintf("Djinn: the network is back (down from %s, %d min)", ClockText(since, now),
 		int(math.Round(now.Sub(since).Minutes())))
 	var parts []string
@@ -538,7 +538,7 @@ func (h *Harness) resumeAfterNetwork(ctx context.Context, tasks []*planv1.Task) 
 			-boolCompare(repairTask(a.t), repairTask(b.t)),
 			cmp.Compare(rank(a.t), rank(b.t)),
 			a.t.GetStartTime().AsTime().Compare(b.t.GetStartTime().AsTime()),
-			strings.Compare(a.t.GetCode(), b.t.GetCode()),
+			plan.CompareCodes(a.t.GetCode(), b.t.GetCode()),
 		)
 	})
 	first := paused[0].t

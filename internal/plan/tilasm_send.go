@@ -245,19 +245,49 @@ func linkingQuestion(ctx context.Context, r store.Reader, tilasm *planv1.Tilasm)
 	if err != nil {
 		return nil, err
 	}
-	return openQuestionForTilasm(questions, tilasm), nil
+	open, _ := linkingQuestions(questions)
+	return open[strings.ToLower(tilasm.GetId())], nil
 }
 
-// openQuestionForTilasm is the open question among questions that links tilasm, the latest asked; nil when none does.
-func openQuestionForTilasm(questions []*planv1.Question, tilasm *planv1.Tilasm) *planv1.Question {
-	var found *planv1.Question
+// linkingQuestions are the open questions among questions, then the answered ones, by the tilasms they link, in lower
+// case: the latest asked when several link one. One walk for every tilasm: the questions times the tilasms is out of
+// reach in a large wish (W1971).
+func linkingQuestions(questions []*planv1.Question) (open, answered map[string]*planv1.Question) {
+	open, answered = map[string]*planv1.Question{}, map[string]*planv1.Question{}
 	for _, q := range questions {
-		if openQuestion(q) && linksTilasm(q, tilasm) && (found == nil || q.GetId() > found.GetId()) {
-			found = q
+		in := open
+		if q.GetAnswer() != nil {
+			in = answered
+		} else if !openQuestion(q) {
+			continue
+		}
+		for _, text := range append([]string{q.GetText(), q.GetContext(), q.GetRecommendation()}, q.GetOptions()...) {
+			for _, id := range linkedTilasms(text) {
+				if was := in[id]; was == nil || q.GetId() > was.GetId() {
+					in[id] = q
+				}
+			}
 		}
 	}
-	return found
+	return open, answered
 }
+
+// linkedTilasms are the identifiers of the tilasms text links by their djinn:// links, in lower case.
+func linkedTilasms(text string) []string {
+	if !strings.Contains(text, "://") {
+		return nil // Most texts: not worth a copy in lower case.
+	}
+	var ids []string
+	for _, after := range strings.Split(strings.ToLower(text), TilasmLink(""))[1:] {
+		if len(after) >= uuidLen {
+			ids = append(ids, after[:uuidLen])
+		}
+	}
+	return ids
+}
+
+// uuidLen is the length of an identifier, a UUID.
+const uuidLen = 36
 
 // tilasmSends are what an iterate or a launch send on each tilasm of the wish wishID does now, from its open
 // question; a tilasm that no open question links is not in it.
@@ -270,18 +300,18 @@ func tilasmSends(ctx context.Context, r store.Reader, wishID string, tilasms []*
 		return nil, err
 	}
 	var out []*planv1.TilasmSends
+	open, _ := linkingQuestions(questions)
 	for _, tilasm := range tilasms {
-		if s := tilasmSend(tilasm, questions); s != nil {
+		if s := tilasmSend(tilasm, open[strings.ToLower(tilasm.GetId())]); s != nil {
 			out = append(out, s)
 		}
 	}
 	return out, nil
 }
 
-// tilasmSend is what an iterate or a launch send on tilasm does now, from its wish's questions; nil when no open
-// question links it.
-func tilasmSend(tilasm *planv1.Tilasm, questions []*planv1.Question) *planv1.TilasmSends {
-	q := openQuestionForTilasm(questions, tilasm)
+// tilasmSend is what an iterate or a launch send on tilasm does now, from q, the open question that links it; nil
+// without one.
+func tilasmSend(tilasm *planv1.Tilasm, q *planv1.Question) *planv1.TilasmSends {
 	if q == nil {
 		return nil
 	}
@@ -325,35 +355,42 @@ func questionLinksTilasm(q *planv1.Question) bool {
 	return false
 }
 
-// linksTilasm tells whether q links the tilasm, by its djinn:// link in its text, context, options or recommendation.
-func linksTilasm(q *planv1.Question, tilasm *planv1.Tilasm) bool {
-	link := TilasmLink(tilasm.GetId())
-	for _, s := range append([]string{q.GetText(), q.GetContext(), q.GetRecommendation()}, q.GetOptions()...) {
-		if strings.Contains(strings.ToLower(s), link) {
-			return true
-		}
-	}
-	return false
-}
-
 // holdingStatus are the statuses of a task that runs or is planned: it holds the tilasms it works on.
 var holdingStatus = []planv1.TaskStatus{
 	planv1.TaskStatus_TASK_STATUS_PENDING, planv1.TaskStatus_TASK_STATUS_RUNNING, planv1.TaskStatus_TASK_STATUS_WAITING,
 	planv1.TaskStatus_TASK_STATUS_PAUSED, planv1.TaskStatus_TASK_STATUS_RESUMING, planv1.TaskStatus_TASK_STATUS_INTERRUPTED,
 }
 
-// tilasmTask says how a task's prompt names a tilasm, by its put (codeFlag) and its link: REWORK when the lead's words
-// put its next version (--code L01), WORK when it is given it (--tilasm L01, its link), UNSPECIFIED otherwise. The text
-// of the tilasms given, which may quote other codes, is not looked at, only their links.
-func tilasmTask(task *planv1.Task, codeFlag *regexp.Regexp, link string) planv1.TilasmHoldReason {
-	words, given, _ := strings.Cut(task.GetPrompt(), "\n"+tilasmContextHead)
-	switch {
-	case codeFlag.MatchString(words):
-		return planv1.TilasmHoldReason_TILASM_HOLD_REASON_REWORK
-	case strings.Contains(strings.ToLower(words), link) || strings.Contains(strings.ToLower(given), "- link: "+link+"\n"):
-		return planv1.TilasmHoldReason_TILASM_HOLD_REASON_WORK
+// tilasmPut finds the tilasms a task's words put again: --code L01.
+var tilasmPut = regexp.MustCompile(`(?i)--code[ =](L[0-9]+)\b`)
+
+// tilasmGiven finds the link of each tilasm a task is given, as TilasmContext writes it.
+var tilasmGiven = regexp.MustCompile(`(?i)- link: djinn://tilasm/([0-9a-f-]{36})\n`)
+
+// tilasmTasks are the codes of the first tasks among tasks, a wish's that run or are planned, that work on each
+// tilasm, as their prompts name it: puts by the tilasm's code when the lead's words put its next version (--code L01),
+// works by its identifier, in lower case, when the task is given it (--tilasm L01, its link). The text of the tilasms
+// given, which may quote other codes, is not looked at, only their links.
+func tilasmTasks(tasks []*planv1.Task) (puts, works map[string]string) {
+	puts, works = map[string]string{}, map[string]string{}
+	first := func(in map[string]string, key string, task *planv1.Task) {
+		if _, ok := in[key]; !ok {
+			in[key] = task.GetCode()
+		}
 	}
-	return planv1.TilasmHoldReason_TILASM_HOLD_REASON_UNSPECIFIED
+	for _, task := range tasks {
+		words, given, _ := strings.Cut(task.GetPrompt(), "\n"+tilasmContextHead)
+		for _, m := range tilasmPut.FindAllStringSubmatch(words, -1) {
+			first(puts, strings.ToUpper(m[1]), task)
+		}
+		for _, id := range linkedTilasms(words) {
+			first(works, id, task)
+		}
+		for _, m := range tilasmGiven.FindAllStringSubmatch(given, -1) {
+			first(works, strings.ToLower(m[1]), task)
+		}
+	}
+	return puts, works
 }
 
 // tilasmHolds are why the tilasms of the wish wishID take no send for now, by identifier; a tilasm free is not in it.
@@ -390,8 +427,9 @@ func tilasmHolds(ctx context.Context, r store.Reader, wishID string, tilasms []*
 	if err != nil {
 		return nil, err
 	}
+	uses := useTilasms(tasks, questions, sends, waiting)
 	for _, tilasm := range tilasms {
-		if h := tilasmHold(tilasm, tasks, questions, sends, waiting); h != nil {
+		if h := uses.hold(tilasm); h != nil {
 			h.TilasmId = tilasm.GetId()
 			out[tilasm.GetId()] = h
 		}
@@ -399,69 +437,80 @@ func tilasmHolds(ctx context.Context, r store.Reader, wishID string, tilasms []*
 	return out, nil
 }
 
-// tilasmHold is why tilasm takes no send, from its wish's tasks that run or are planned, its questions, its sends by
-// number and the lead's events waiting; nil when it takes one.
-func tilasmHold(
-	tilasm *planv1.Tilasm, tasks []*planv1.Task, questions []*planv1.Question, sends []*planv1.TilasmSend,
-	waiting []*planv1.LeadEvent,
-) *planv1.TilasmHold {
-	codeFlag := regexp.MustCompile(`(?i)--code[ =]` + regexp.QuoteMeta(tilasm.GetCode()) + `\b`)
-	link := TilasmLink(tilasm.GetId())
-	var work *planv1.TilasmHold
-	for _, task := range tasks {
-		switch tilasmTask(task, codeFlag, link) {
-		case planv1.TilasmHoldReason_TILASM_HOLD_REASON_REWORK:
-			return &planv1.TilasmHold{Reason: planv1.TilasmHoldReason_TILASM_HOLD_REASON_REWORK, Code: task.GetCode()}
-		case planv1.TilasmHoldReason_TILASM_HOLD_REASON_WORK:
-			if work == nil {
-				work = &planv1.TilasmHold{Reason: planv1.TilasmHoldReason_TILASM_HOLD_REASON_WORK, Code: task.GetCode()}
-			}
-		}
+// tilasmUses is what a wish does with its tilasms, read once for all of them: each map by a tilasm's identifier, in
+// lower case, unless it says otherwise.
+type tilasmUses struct {
+	puts, works map[string]string // the codes of the tasks on it (tilasmTasks), puts by the tilasm's code
+	iterates    map[string]string // the code of the mockup task an open question's round iterates on it with
+	open        map[string]*planv1.Question
+	answered    map[string]*planv1.Question
+	questions   map[string]string             // the questions' codes, by identifier
+	launches    map[string]*planv1.TilasmSend // the first send that launched its work
+	last        map[string]int32              // the number of its last send
+	unread      map[string]bool               // by its code: a comments event waits for the Djinn
+}
+
+// useTilasms reads the uses of a wish's tilasms from its tasks that run or are planned, by code, its questions, its
+// sends by number, and the lead's events waiting.
+func useTilasms(
+	tasks []*planv1.Task, questions []*planv1.Question, sends []*planv1.TilasmSend, waiting []*planv1.LeadEvent,
+) *tilasmUses {
+	u := &tilasmUses{
+		iterates: map[string]string{}, questions: map[string]string{}, launches: map[string]*planv1.TilasmSend{},
+		last: map[string]int32{}, unread: map[string]bool{},
 	}
-	// A mockup task that iterates on it for an open question puts its next version (W268): the round names it.
-	for _, q := range questions {
-		if r := Iterating(q); r != nil && strings.EqualFold(r.GetTilasmId(), tilasm.GetId()) {
-			if i := slices.IndexFunc(tasks, func(t *planv1.Task) bool { return t.GetId() == r.GetTaskId() }); i >= 0 {
-				return &planv1.TilasmHold{Reason: planv1.TilasmHoldReason_TILASM_HOLD_REASON_REWORK, Code: tasks[i].GetCode()}
-			}
-		}
-	}
-	if work != nil {
-		return work
-	}
+	u.puts, u.works = tilasmTasks(tasks)
+	u.open, u.answered = linkingQuestions(questions)
 	codes := map[string]string{}
-	var open bool
-	var answered *planv1.Question
+	for _, task := range tasks {
+		codes[task.GetId()] = task.GetCode()
+	}
 	for _, q := range questions {
-		codes[q.GetId()] = q.GetCode()
-		if !linksTilasm(q, tilasm) {
-			continue
-		}
-		if openQuestion(q) {
-			open = true
-		} else if q.GetAnswer() != nil && (answered == nil || q.GetId() > answered.GetId()) {
-			answered = q
+		u.questions[q.GetId()] = q.GetCode()
+		if r := Iterating(q); r != nil {
+			id := strings.ToLower(r.GetTilasmId())
+			if code, ok := codes[r.GetTaskId()]; ok && u.iterates[id] == "" {
+				u.iterates[id] = code
+			}
 		}
 	}
-	last := int32(0)
 	for _, s := range sends {
-		if s.GetTilasmId() != tilasm.GetId() {
-			continue
+		id := strings.ToLower(s.GetTilasmId())
+		u.last[id] = s.GetNumber()
+		if s.GetChoice() == planv1.SendChoice_SEND_CHOICE_LAUNCH && u.launches[id] == nil {
+			u.launches[id] = s
 		}
-		last = s.GetNumber()
-		if s.GetChoice() == planv1.SendChoice_SEND_CHOICE_LAUNCH {
-			return &planv1.TilasmHold{Reason: planv1.TilasmHoldReason_TILASM_HOLD_REASON_LAUNCHED,
-				Code: codes[s.GetQuestionId()], Send: s.GetNumber()}
-		}
-	}
-	if answered != nil && !open {
-		return &planv1.TilasmHold{Reason: planv1.TilasmHoldReason_TILASM_HOLD_REASON_LAUNCHED, Code: answered.GetCode()}
 	}
 	for _, e := range waiting {
-		if e.GetKind() == planv1.LeadEventKind_LEAD_EVENT_KIND_COMMENTS && e.GetWishId() == tilasm.GetWishId() &&
-			e.GetCode() == tilasm.GetCode() {
-			return &planv1.TilasmHold{Reason: planv1.TilasmHoldReason_TILASM_HOLD_REASON_SENT, Send: last}
+		if e.GetKind() == planv1.LeadEventKind_LEAD_EVENT_KIND_COMMENTS {
+			u.unread[e.GetWishId()+" "+e.GetCode()] = true
 		}
+	}
+	return u
+}
+
+// hold is why tilasm takes no send for now; nil when it takes one.
+func (u *tilasmUses) hold(tilasm *planv1.Tilasm) *planv1.TilasmHold {
+	id := strings.ToLower(tilasm.GetId())
+	if code, ok := u.puts[strings.ToUpper(tilasm.GetCode())]; ok {
+		return &planv1.TilasmHold{Reason: planv1.TilasmHoldReason_TILASM_HOLD_REASON_REWORK, Code: code}
+	}
+	// A mockup task that iterates on it for an open question puts its next version (W268): the round names it.
+	if code, ok := u.iterates[id]; ok {
+		return &planv1.TilasmHold{Reason: planv1.TilasmHoldReason_TILASM_HOLD_REASON_REWORK, Code: code}
+	}
+	if code, ok := u.works[id]; ok {
+		return &planv1.TilasmHold{Reason: planv1.TilasmHoldReason_TILASM_HOLD_REASON_WORK, Code: code}
+	}
+	if s := u.launches[id]; s != nil {
+		return &planv1.TilasmHold{Reason: planv1.TilasmHoldReason_TILASM_HOLD_REASON_LAUNCHED,
+			Code: u.questions[s.GetQuestionId()], Send: s.GetNumber()}
+	}
+	if q := u.answered[id]; q != nil && u.open[id] == nil {
+		return &planv1.TilasmHold{Reason: planv1.TilasmHoldReason_TILASM_HOLD_REASON_LAUNCHED, Code: q.GetCode()}
+	}
+	if u.unread[tilasm.GetWishId()+" "+tilasm.GetCode()] {
+		return &planv1.TilasmHold{Reason: planv1.TilasmHoldReason_TILASM_HOLD_REASON_SENT, Send: u.last[id]}
 	}
 	return nil
 }

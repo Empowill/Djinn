@@ -138,7 +138,7 @@ func (h *Harness) resumeNotchPaused(ctx context.Context) {
 		if !startA.Equal(startB) {
 			return startA.Before(startB)
 		}
-		return a.t.GetCode() < b.t.GetCode()
+		return plan.CompareCodes(a.t.GetCode(), b.t.GetCode()) < 0
 	}
 
 	slices.SortFunc(candidates, func(a, b candidate) int {
@@ -252,7 +252,7 @@ func (h *Harness) lowestPausedWorkTask(ctx context.Context, forTask *planv1.Task
 				if startC.After(startFor) {
 					eligible = append(eligible, c)
 				}
-			} else if c.t.GetCode() > forTask.GetCode() {
+			} else if plan.CompareCodes(c.t.GetCode(), forTask.GetCode()) > 0 {
 				eligible = append(eligible, c)
 			}
 		}
@@ -284,7 +284,7 @@ func (h *Harness) lowestPausedWorkTask(ctx context.Context, forTask *planv1.Task
 		if !startA.Equal(startB) {
 			return startA.After(startB)
 		}
-		return a.t.GetCode() > b.t.GetCode()
+		return plan.CompareCodes(a.t.GetCode(), b.t.GetCode()) > 0
 	}
 
 	lowest := eligible[0]

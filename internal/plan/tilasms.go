@@ -12,7 +12,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,13 +38,8 @@ const DefaultTilasmBytes = 50 << 20
 // the root: the manifest is Djinn's.
 const tilasmManifest = "tilasm.json"
 
-// maxTilasmCode is the last code a wish can give: the codes follow ^L[0-9]{2,3}$.
-const maxTilasmCode = 999
-
 // tilasmIndex is the page a tilasm opens on.
 const tilasmIndex = "index.html"
-
-var tilasmCode = regexp.MustCompile(`^L[0-9]{2,3}$`)
 
 // defaultAuthor is who makes a tilasm when the request names nobody: the lead, through the command line or MCP.
 const defaultAuthor = "lead"
@@ -550,21 +544,11 @@ func findTilasm(ctx context.Context, r store.Reader, ref *planv1.TilasmRef, wish
 
 // nextTilasmCode follows the highest code of the wish's tilasms.
 func nextTilasmCode(ctx context.Context, r store.Reader, wishID string) (string, error) {
-	all, err := store.List[*planv1.Tilasm](ctx, r, store.Where{"wish_id": wishID})
+	codes, err := store.Values[*planv1.Tilasm](ctx, r, store.Where{"wish_id": wishID}, "code")
 	if err != nil {
 		return "", err
 	}
-	last := 0
-	for _, t := range all {
-		var n int
-		if _, err := fmt.Sscanf(t.GetCode(), "L%d", &n); err == nil && n > last {
-			last = n
-		}
-	}
-	if last >= maxTilasmCode {
-		return "", connect.NewError(connect.CodeResourceExhausted, fmt.Errorf("this wish has used its %d tilasm codes", maxTilasmCode))
-	}
-	return fmt.Sprintf("L%02d", last+1), nil
+	return tilasmSeries.next(codes, "this wish")
 }
 
 // resolveCites turns codes (T29, W12) or identifiers into the identifiers of tasks of the wish, each once.
@@ -1312,7 +1296,7 @@ func TilasmLink(id string) string { return "djinn://tilasm/" + strings.ToLower(i
 
 // FillTilasms sets Task.tilasms on tasks: the codes of the tilasms of their wish that cite each, in code order.
 func FillTilasms(ctx context.Context, r store.Reader, tasks []*planv1.Task) error {
-	byWish := map[string][]*planv1.Tilasm{}
+	byWish := map[string]map[string][]string{}
 	for _, t := range tasks {
 		id := t.GetWishId()
 		if _, ok := byWish[id]; ok {
@@ -1323,20 +1307,23 @@ func FillTilasms(ctx context.Context, r store.Reader, tasks []*planv1.Task) erro
 			return err
 		}
 		slices.SortStableFunc(all, func(a, b *planv1.Tilasm) int { return CompareCodes(a.GetCode(), b.GetCode()) })
-		byWish[id] = all
+		byWish[id] = citing(all)
 	}
 	for _, t := range tasks {
-		t.Tilasms = citing(byWish[t.GetWishId()], t.GetId())
+		t.Tilasms = slices.Clone(byWish[t.GetWishId()][strings.ToLower(t.GetId())])
 	}
 	return nil
 }
 
-// citing are the codes of the tilasms among all that cite the task taskID.
-func citing(all []*planv1.Tilasm, taskID string) []string {
-	var out []string
+// citing are the codes of the tilasms among all that cite each task, in the order of all, by the task's identifier in
+// lower case. One walk for every task: the tilasms times the tasks is out of reach in a large wish (W1971).
+func citing(all []*planv1.Tilasm) map[string][]string {
+	out := map[string][]string{}
 	for _, tilasm := range all {
-		if slices.ContainsFunc(tilasm.GetCites(), func(id string) bool { return strings.EqualFold(id, taskID) }) {
-			out = append(out, tilasm.GetCode())
+		for i, id := range tilasm.GetCites() {
+			if !slices.ContainsFunc(tilasm.GetCites()[:i], func(o string) bool { return strings.EqualFold(o, id) }) {
+				out[strings.ToLower(id)] = append(out[strings.ToLower(id)], tilasm.GetCode())
+			}
 		}
 	}
 	return out

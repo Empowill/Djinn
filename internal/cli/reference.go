@@ -30,7 +30,7 @@ type Param struct {
 	Name     string   // <question> when positional, --kind when a flag
 	Type     string   // string, bool, int32, enum, time, folder, file, path, pair…
 	Values   []string // the values an enum takes
-	Expect   string   // what it accepts beyond its type: "a UUID", "a match of ^Q[0-9]{2,3}$"
+	Expect   string   // what it accepts beyond its type: "a UUID", "a match of ^Q([0-9]{2,5}|100000)$"
 	Default  string   // the value it takes when not given, when that is worth saying
 	Env      string   // the environment variable it defaults to
 	Repeated bool     // a flag given once per value

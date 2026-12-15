@@ -1037,15 +1037,15 @@ One sentence describing the azima goal.
 Some additional context here.`,
 	}
 	parts1 := []*planv1.Task{
-		{Code: "W2", Title: "Second part of work", Decision: "Q70"},
-		{Code: "W1", Title: "First part of work"},
+		{Code: "W1000", Title: "Second part of work", Decision: "Q70"},
+		{Code: "W999", Title: "First part of work"},
 	}
 
 	title1, desc1 := h.draftAzimaPR(context.Background(), azima1, parts1)
 	if want := "One sentence describing the azima goal."; title1 != want {
 		t.Errorf("title = %q, want %q", title1, want)
 	}
-	wantDesc1 := "## Goal\n\nOne sentence describing the azima goal.\n\n### Parts\n\n- **W1**: First part of work\n- **W2**: Second part of work (decision: Q70)"
+	wantDesc1 := "## Goal\n\nOne sentence describing the azima goal.\n\n### Parts\n\n- **W999**: First part of work\n- **W1000**: Second part of work (decision: Q70)"
 	if desc1 != wantDesc1 {
 		t.Errorf("desc =\n%s\nwant:\n%s", desc1, wantDesc1)
 	}

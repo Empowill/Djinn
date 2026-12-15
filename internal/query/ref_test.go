@@ -102,3 +102,16 @@ func TestRef(t *testing.T) {
 		}
 	})
 }
+
+// TestCompareCodes: a code sorts by its number, Q999 before Q1000, where another text sorts by its letters.
+func TestCompareCodes(t *testing.T) {
+	t.Parallel()
+	fields := (&planv1.Question{}).ProtoReflect().Descriptor().Fields()
+	code, text := fieldColumn("code", fields.ByName("code"), TypeString), fieldColumn("text", fields.ByName("text"), TypeString)
+	if compare(code, "Q999", "Q1000") >= 0 || compare(code, "Q1000", "Q101") <= 0 || compare(code, "Q1000", "Q1000") != 0 {
+		t.Error("codes do not sort by their number")
+	}
+	if compare(text, "Q999", "Q1000") <= 0 {
+		t.Error("a text that is no code sorts by a number")
+	}
+}

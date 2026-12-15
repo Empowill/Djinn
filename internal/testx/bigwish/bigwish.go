@@ -34,7 +34,7 @@ type Size struct {
 	Name string
 	// Work tasks (W1…) and azimas (T01…); every work task but a few is part of an azima.
 	Work, Azimas int
-	// Questions (Q00…), of which the first Decisions are answered; at most 1000, the codes having three digits.
+	// Questions (Q00…), of which the first Decisions are answered; at most 100000, where their codes end.
 	Questions, Decisions int
 	// Blocks, of every kind the lead writes: log, decision, report, section, diagram.
 	Blocks int
@@ -100,8 +100,8 @@ func Data(size Size) ([]byte, error) {
 
 // Make makes the wish of that size.
 func Make(size Size) *planv1.WishExport {
-	if size.Questions > 1000 || size.Decisions > size.Questions {
-		panic(fmt.Sprintf("bigwish: %d questions and %d decisions: at most 1000, decisions among them", size.Questions, size.Decisions))
+	if size.Questions > 100000 || size.Decisions > size.Questions {
+		panic(fmt.Sprintf("bigwish: %d questions and %d decisions: at most 100000, decisions among them", size.Questions, size.Decisions))
 	}
 	// A seeded generator, on purpose: the same size gives the same wish.
 	g := &gen{size: size, rand: rand.New(rand.NewPCG(seed, uint64(size.Work))), now: start} //nolint:gosec // Test data, not a secret.

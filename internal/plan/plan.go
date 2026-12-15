@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -1398,9 +1399,6 @@ func defaultMove(q *planv1.Question) bool {
 	return q.GetMove() && slices.Equal(q.GetOptions(), MoveOptions)
 }
 
-// maxCode is the last code a wish can give: the codes follow ^Q[0-9]{2,3}$.
-const maxCode = 999
-
 func (q *Questions) Ask(
 	ctx context.Context, req *connect.Request[planv1.QuestionServiceAskRequest],
 ) (*connect.Response[planv1.QuestionServiceAskResponse], error) {
@@ -1457,8 +1455,8 @@ func (q *Questions) Ask(
 		if linkWarnings, err = linkTilasms(ctx, tx, question); err != nil {
 			return err
 		}
-		if err := Ask(ctx, tx, question); err != nil {
-			return err
+		if err := Ask(ctx, tx, question); err != nil || len(m.GetHolds()) == 0 {
+			return err // A new question holds nothing yet: no task to release, so none to read.
 		}
 		return setHolds(ctx, tx, question, m.GetHolds())
 	})
@@ -1491,27 +1489,11 @@ func NextQuestionCode(ctx context.Context, r store.Reader, wishID string) (strin
 	if err != nil {
 		return "", err
 	}
-	asked, err := store.List[*planv1.Question](ctx, r, store.Where{"wish_id": wishID})
+	codes, err := store.Values[*planv1.Question](ctx, r, store.Where{"wish_id": wishID}, "code")
 	if err != nil {
 		return "", err
 	}
-	last := 0
-	for _, a := range asked {
-		var n int
-		if _, err := fmt.Sscanf(a.GetCode(), "Q%d", &n); err == nil && n > last {
-			last = n
-		}
-	}
-	for _, code := range wish.GetRetiredCodes() {
-		var n int
-		if _, err := fmt.Sscanf(code, "Q%d", &n); err == nil && n > last {
-			last = n
-		}
-	}
-	if last >= maxCode {
-		return "", connect.NewError(connect.CodeResourceExhausted, fmt.Errorf("this wish has used its %d question codes", maxCode))
-	}
-	return fmt.Sprintf("Q%02d", last+1), nil
+	return questionSeries.next(append(codes, wish.GetRetiredCodes()...), "this wish")
 }
 
 // Ask stores question, new, in tx with the next code of its wish. The caller journals the command that asks it.
@@ -1900,19 +1882,6 @@ func (q *Questions) Move(
 			validTargetTaskIDs[ft.GetId()] = true
 		}
 
-		nextNum := func(letter string) string {
-			last := 0
-			for c := range takenCodes {
-				var n int
-				if _, err := fmt.Sscanf(c, letter+"%d", &n); err == nil && n > last {
-					last = n
-				}
-			}
-			code := fmt.Sprintf("%s%d", letter, last+1)
-			takenCodes[strings.ToUpper(code)] = true
-			return code
-		}
-
 		if err := tx.Change(sourceQuestion); err != nil {
 			return err
 		}
@@ -1935,10 +1904,11 @@ func (q *Questions) Move(
 						letter = strings.ToUpper(string(r))
 					}
 				}
-				t.Code = nextNum(letter)
-			} else {
-				takenCodes[strings.ToUpper(t.GetCode())] = true
+				if t.Code, err = taskSeries(letter).next(slices.Collect(maps.Keys(takenCodes)), "the wish"); err != nil {
+					return err
+				}
 			}
+			takenCodes[strings.ToUpper(t.GetCode())] = true
 			t.WishId = targetWish.GetId()
 			t.Decision = newCode
 

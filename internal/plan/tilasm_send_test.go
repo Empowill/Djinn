@@ -2,8 +2,11 @@ package plan
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -445,12 +448,68 @@ func TestTilasmHolds(t *testing.T) {
 	})
 }
 
-// TestSendLineFits: the line of a send stays whole in a digest, whatever the numbers.
+// TestTilasmUses: the uses of a wish's tilasms are read once for all of them, and each keeps its own: the first task
+// on it, the latest question that links it, its launch, its last send.
+func TestTilasmUses(t *testing.T) {
+	t.Parallel()
+	id := func(n int) string { return fmt.Sprintf("0198A000-0000-7000-8000-%012d", n) }
+	link := func(n int) string { return "See " + TilasmLink(id(n)) + " first." }
+	answered := &planv1.Answer{}
+	questions := []*planv1.Question{
+		{Id: "q1", Code: "Q01", Text: "Which?", Context: link(1) + link(2), Answer: answered},
+		{Id: "q2", Code: "Q02", Text: link(1), Answer: answered},
+		{Id: "q3", Code: "Q03", Text: link(2)},
+		{Id: "q4", Code: "Q04", Options: []string{link(3)}},
+	}
+	tasks := []*planv1.Task{
+		{Id: "w1", Code: "W1", Prompt: link(4)},
+		{Id: "w2", Code: "W2", Prompt: link(4) + " djinn tilasm put --code l05 --code=L06"},
+		{Id: "w3", Code: "W3", Prompt: "djinn tilasm put --code L05"},
+	}
+	sends := []*planv1.TilasmSend{
+		{TilasmId: id(7), Number: 1, Choice: planv1.SendChoice_SEND_CHOICE_LAUNCH, QuestionId: "q4"},
+		{TilasmId: id(7), Number: 2, Choice: planv1.SendChoice_SEND_CHOICE_LAUNCH},
+		{TilasmId: id(8), Number: 1}, {TilasmId: id(8), Number: 2},
+	}
+	waiting := []*planv1.LeadEvent{
+		{Kind: planv1.LeadEventKind_LEAD_EVENT_KIND_COMMENTS, WishId: "wish", Code: "L08"},
+		{Kind: planv1.LeadEventKind_LEAD_EVENT_KIND_COMMENTS, WishId: "other", Code: "L09"},
+	}
+	uses := useTilasms(tasks, questions, sends, waiting)
+	for n, want := range []string{
+		1: "LAUNCHED Q02 0", 2: "free", 3: "free", 4: "WORK W1 0", 5: "REWORK W2 0", 6: "REWORK W2 0",
+		7: "LAUNCHED Q04 1", 8: "SENT  2", 9: "free",
+	} {
+		if n == 0 {
+			continue
+		}
+		got := "free"
+		if h := uses.hold(&planv1.Tilasm{Id: id(n), WishId: "wish", Code: fmt.Sprintf("L%02d", n)}); h != nil {
+			got = fmt.Sprintf("%s %s %d", strings.TrimPrefix(h.GetReason().String(), "TILASM_HOLD_REASON_"), h.GetCode(), h.GetSend())
+		}
+		if got != want {
+			t.Errorf("the hold of L%02d = %q, want %q", n, got, want)
+		}
+	}
+}
+
+// TestCiting: each task gets the codes of the tilasms that cite it, once each, whatever the case of its identifier.
+func TestCiting(t *testing.T) {
+	t.Parallel()
+	got := citing([]*planv1.Tilasm{
+		{Code: "L01", Cites: []string{"aa", "AA", "bb"}}, {Code: "L02"}, {Code: "L1000", Cites: []string{"Aa"}},
+	})
+	if want := map[string][]string{"aa": {"L01", "L1000"}, "bb": {"L01"}}; !maps.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("citing = %v, want %v", got, want)
+	}
+}
+
+// TestSendLineFits: the line of a send stays whole in a digest, up to the last code of each series.
 func TestSendLineFits(t *testing.T) {
 	t.Parallel()
-	tilasm := &planv1.Tilasm{Code: "L123", Versions: []*planv1.TilasmVersion{{Number: 120}}}
+	tilasm := &planv1.Tilasm{Code: "L10000", Versions: []*planv1.TilasmVersion{{Number: 120}}}
 	var comments []*planv1.TilasmComment
-	for i := range 3000 {
+	for i := range 10000 {
 		var a *planv1.TilasmAnchor
 		switch i % 3 {
 		case 1:
@@ -460,15 +519,15 @@ func TestSendLineFits(t *testing.T) {
 		}
 		comments = append(comments, &planv1.TilasmComment{Anchor: a})
 	}
-	q := &planv1.Question{Code: "Q999"}
+	q := &planv1.Question{Code: "Q100000"}
 	for _, choice := range []planv1.SendChoice{planv1.SendChoice_SEND_CHOICE_LAUNCH, planv1.SendChoice_SEND_CHOICE_ITERATE} {
 		for _, question := range []*planv1.Question{q, nil} {
-			for _, n := range []int{0, 1, 3000} {
+			for _, n := range []int{0, 1, 10000} {
 				send := &planv1.TilasmSend{Number: 999, Choice: choice}
-				e := &planv1.LeadEvent{Kind: planv1.LeadEventKind_LEAD_EVENT_KIND_COMMENTS, Code: "L123",
+				e := &planv1.LeadEvent{Kind: planv1.LeadEventKind_LEAD_EVENT_KIND_COMMENTS, Code: "L10000",
 					Text: SendLine(tilasm, send, comments[:n], question)}
 				line := DigestLine(e, "")
-				if !DigestKeeps(e) || utf8.RuneCountInString(strings.TrimPrefix(line, "L123 comments: ")) > digestLineMax {
+				if !DigestKeeps(e) || utf8.RuneCountInString(strings.TrimPrefix(line, "L10000 comments: ")) > digestLineMax {
 					t.Errorf("%d comments, %s: the digest cuts %q", n, choice, line)
 				}
 			}
