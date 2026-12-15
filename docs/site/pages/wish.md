@@ -112,17 +112,17 @@ run.
 Each question, task, azima and tilasm of a wish has a short code, to say, type or search: its letter, then its number
 in the order they were made.
 
-| What | Codes | Counted in |
-| --- | --- | --- |
-| [Question](#question-and-move) | Q01, Q02 and on | The wish |
-| [Task](#task-and-worker) | W1, W2 and on | The wish |
-| [Azima](#azima) | T1, T2 and on | The wish |
-| [Tilasm](#tilasm) | L01, L02 and on | The wish |
-| Comment on a tilasm | C1, C2 and on | Its tilasm |
+| What | Codes | Counted in | Last one |
+| --- | --- | --- | --- |
+| [Question](#question-and-move) | Q01, Q02 and on | The wish | Q100000 |
+| [Task](#task-and-worker) | W1, W2 and on | The wish | W100000 |
+| [Azima](#azima) | T1, T2 and on | The wish | T10000 |
+| [Tilasm](#tilasm) | L01, L02 and on | The wish | L10000 |
+| Comment on a tilasm | C1, C2 and on | Its tilasm | C10000 |
 
-Each series goes on to 100,000: after Q999 comes Q1000, and the last one is Q100000. Past it, Djinn refuses a new one,
-and says which codes are used up. Lists in the order of codes follow the number: Q999, then Q1000. Two wishes may each
-have a Q03 or a W12: a command then also takes the wish.
+After Q999 comes Q1000. Past the last one, Djinn refuses a new one, and says which codes are used up. Lists in the
+order of codes follow the number: Q999, then Q1000. Two wishes may each have a Q03 or a W12: a command then also takes
+the wish.
 
 ## Granting a wish
 

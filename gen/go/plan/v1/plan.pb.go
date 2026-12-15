@@ -31026,9 +31026,9 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\vTaskOverlap\x12\x19\n" +
 	"\btask_ids\x18\x01 \x03(\tR\ataskIds\x12\x14\n" +
 	"\x05codes\x18\x02 \x03(\tR\x05codes\x12\x14\n" +
-	"\x05paths\x18\x03 \x03(\tR\x05paths\"\xcc\x01\n" +
-	"\x15TaskServiceGetRequest\x12\x8c\x01\n" +
-	"\atask_id\x18\x01 \x01(\tBs\xbaHp\xc8\x01\x01rk2i^([WwTt]([0-9]{1,5}|100000)|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$R\x06taskId\x12$\n" +
+	"\x05paths\x18\x03 \x03(\tR\x05paths\"\xe4\x01\n" +
+	"\x15TaskServiceGetRequest\x12\xa4\x01\n" +
+	"\atask_id\x18\x01 \x01(\tB\x8a\x01\xbaH\x86\x01\xc8\x01\x01r\x80\x012~^([Ww]([0-9]{1,5}|100000)|[Tt]([0-9]{1,4}|10000)|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$R\x06taskId\x12$\n" +
 	"\awish_id\x18\x02 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\x06wishId\";\n" +
 	"\x16TaskServiceGetResponse\x12!\n" +
 	"\x04task\x18\x01 \x01(\v2\r.plan.v1.TaskR\x04task\";\n" +
@@ -31078,9 +31078,9 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\x05patch\x18\x0e \x01(\tR\x05patch\x12\x16\n" +
 	"\x06offset\x18\x0f \x01(\x05R\x06offset\x12\x1f\n" +
 	"\vnext_offset\x18\x10 \x01(\x05R\n" +
-	"nextOffsetJ\x04\b\v\x10\fJ\x04\b\r\x10\x0eR\ttoo_largeR\acommand\"m\n" +
-	"\aTaskRef\x128\n" +
-	"\x04code\x18\x01 \x01(\tB\"\xbaH\x1fr\x1d2\x1b^[WTwt]([0-9]{1,5}|100000)$H\x00R\x04code\x12\x1a\n" +
+	"nextOffsetJ\x04\b\v\x10\fJ\x04\b\r\x10\x0eR\ttoo_largeR\acommand\"\x84\x01\n" +
+	"\aTaskRef\x12O\n" +
+	"\x04code\x18\x01 \x01(\tB9\xbaH6r422^([Ww]([0-9]{1,5}|100000)|[Tt]([0-9]{1,4}|10000))$H\x00R\x04code\x12\x1a\n" +
 	"\x02id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x00R\x02idB\f\n" +
 	"\x03ref\x12\x05\xbaH\x02\b\x01\"\xef\x01\n" +
 	"\x16TaskServiceDiffRequest\x12,\n" +

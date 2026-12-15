@@ -34,7 +34,7 @@ type Size struct {
 	Name string
 	// Work tasks (W1…) and azimas (T01…); every work task but a few is part of an azima.
 	Work, Azimas int
-	// Questions (Q00…), of which the first Decisions are answered; at most 100000, the codes ending there (plan.LastCode).
+	// Questions (Q00…), of which the first Decisions are answered; at most 100000, where their codes end.
 	Questions, Decisions int
 	// Blocks, of every kind the lead writes: log, decision, report, section, diagram.
 	Blocks int

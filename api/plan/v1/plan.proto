@@ -6166,7 +6166,7 @@ message TaskServiceGetRequest {
   // The task: its code (W1, T07) or its identifier.
   string task_id = 1 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.pattern = "^([WwTt]([0-9]{1,5}|100000)|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+    (buf.validate.field).string.pattern = "^([Ww]([0-9]{1,5}|100000)|[Tt]([0-9]{1,4}|10000)|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
   ];
   // Wish the task belongs to, when given by code and the code is in several wishes.
   string wish_id = 2 [
@@ -6302,7 +6302,7 @@ message TaskRef {
   oneof ref {
     option (buf.validate.oneof).required = true;
     // Short code, like W1 or T07.
-    string code = 1 [(buf.validate.field).string.pattern = "^[WTwt]([0-9]{1,5}|100000)$"];
+    string code = 1 [(buf.validate.field).string.pattern = "^([Ww]([0-9]{1,5}|100000)|[Tt]([0-9]{1,4}|10000))$"];
     // Identifier, a UUID.
     string id = 2 [(buf.validate.field).string.uuid = true];
   }

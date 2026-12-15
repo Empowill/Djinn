@@ -35,19 +35,18 @@ func putCoded(t *testing.T, s *store.Store, entities ...proto.Message) {
 	}
 }
 
-// TestCodesGoToLastCode: a wish whose questions had reached Q999 was mute, Djinn refusing any new one (W1962). Each
-// series of codes goes on past its former end, to LastCode, the last code given; the one after is refused.
-func TestCodesGoToLastCode(t *testing.T) {
+// TestCodesGoToTheirLast: a wish whose questions had reached Q999 was mute, Djinn refusing any new one (W1962). Each
+// series of codes goes on past its former end, to its last code (W1971); the one after is refused.
+func TestCodesGoToTheirLast(t *testing.T) {
 	t.Parallel()
 	for _, series := range []struct {
-		name  string
-		last  int // where the series once ended
-		width int
+		series
+		once int // where the series once ended
 		// put stores the one coded code in a wish of its own, and next makes the one after and says its code.
 		put  func(wish, tilasm, code string) proto.Message
 		next func(t *testing.T, c clients, wish, tilasm string) (string, error)
 	}{
-		{"Q", 999, 2,
+		{questionSeries, 999,
 			func(wish, _, code string) proto.Message {
 				return &planv1.Question{Id: store.NewID(), WishId: wish, Code: code, Text: "Which store?"}
 			},
@@ -58,14 +57,14 @@ func TestCodesGoToLastCode(t *testing.T) {
 				}
 				return res.Msg.GetQuestion().GetCode(), nil
 			}},
-		{"L", 999, 2,
+		{tilasmSeries, 999,
 			func(wish, _, code string) proto.Message {
 				return &planv1.Tilasm{Id: store.NewID(), WishId: wish, Code: code, Title: "The lamp"}
 			},
 			func(t *testing.T, c clients, wish, _ string) (string, error) {
 				return nextTilasmCode(t.Context(), c.store, wish)
 			}},
-		{"C", 9999, 1,
+		{commentSeries, 9999,
 			func(wish, tilasm, code string) proto.Message {
 				return &planv1.TilasmComment{Id: store.NewID(), WishId: wish, TilasmId: tilasm, Code: code, Text: "Say so."}
 			},
@@ -76,14 +75,14 @@ func TestCodesGoToLastCode(t *testing.T) {
 				}
 				return res.Msg.GetComment().GetCode(), nil
 			}},
-		{"W", 9999, 1,
+		{workSeries, 9999,
 			func(wish, _, code string) proto.Message {
 				return &planv1.Task{Id: store.NewID(), WishId: wish, Code: code, Title: "Rub the lamp"}
 			},
 			func(t *testing.T, c clients, wish, _ string) (string, error) {
 				return NextTaskNumber(t.Context(), c.store, wish, "W")
 			}},
-		{"T", 9999, 1,
+		{azimaSeries, 9999,
 			func(wish, _, code string) proto.Message {
 				return &planv1.Task{Id: store.NewID(), WishId: wish, Code: code, Title: "The lamp", Kind: planv1.TaskKind_TASK_KIND_AZIMA}
 			},
@@ -91,35 +90,35 @@ func TestCodesGoToLastCode(t *testing.T) {
 				return NextTaskNumber(t.Context(), c.store, wish, "T")
 			}},
 	} {
-		t.Run(series.name, func(t *testing.T) {
+		t.Run(series.letter, func(t *testing.T) {
 			t.Parallel()
 			c := serve(t)
 			for _, tc := range []struct {
 				stored int
 				want   string // "" when refused
 			}{
-				{0, fmt.Sprintf("%s%0*d", series.name, series.width, 1)},
-				{series.last, fmt.Sprintf("%s%d", series.name, series.last+1)},
-				{LastCode - 1, fmt.Sprintf("%s%d", series.name, LastCode)},
-				{LastCode, ""},
+				{0, fmt.Sprintf("%s%0*d", series.letter, series.digits, 1)},
+				{series.once, fmt.Sprintf("%s%d", series.letter, series.once+1)},
+				{series.last - 1, fmt.Sprintf("%s%d", series.letter, series.last)},
+				{series.last, ""},
 			} {
 				wish, tilasm := c.wish(t), &planv1.Tilasm{Id: store.NewID(), Title: "The lamp"}
-				if series.name == "C" {
+				if series.letter == "C" {
 					tilasm.WishId, tilasm.Code = wish, "L01"
 					putCoded(t, c.store, tilasm)
 				}
 				if tc.stored > 0 {
-					putCoded(t, c.store, series.put(wish, tilasm.GetId(), fmt.Sprintf("%s%0*d", series.name, series.width, tc.stored)))
+					putCoded(t, c.store, series.put(wish, tilasm.GetId(), fmt.Sprintf("%s%0*d", series.letter, series.digits, tc.stored)))
 				}
 				got, err := series.next(t, c, wish, tilasm.GetId())
 				if tc.want == "" {
-					if code(err) != connect.CodeResourceExhausted || !strings.Contains(err.Error(), "used its 100000 ") {
-						t.Errorf("after %s%d: %q, %v; want resource_exhausted", series.name, tc.stored, got, err)
+					if code(err) != connect.CodeResourceExhausted || !strings.Contains(err.Error(), fmt.Sprintf("used its %d %s codes", series.last, series.what)) {
+						t.Errorf("after %s%d: %q, %v; want resource_exhausted", series.letter, tc.stored, got, err)
 					}
 					continue
 				}
 				if err != nil || got != tc.want {
-					t.Errorf("after %s%d: %q, %v; want %s", series.name, tc.stored, got, err, tc.want)
+					t.Errorf("after %s%d: %q, %v; want %s", series.letter, tc.stored, got, err, tc.want)
 				}
 			}
 		})
@@ -165,8 +164,8 @@ func TestQuestionPastQ999(t *testing.T) {
 	}
 }
 
-// TestCodePatterns: each pattern of the protos that takes a code takes the series' last one, LastCode, and none past
-// it: no constant reaches a proto, so a pattern kept narrower would refuse a code Djinn gave.
+// TestCodePatterns: each pattern that takes a code, of the protos and of codes.go, takes its series to the last one and
+// none past it: no constant reaches a pattern, and one kept narrower would refuse a code Djinn gave.
 func TestCodePatterns(t *testing.T) {
 	t.Parallel()
 	patterns := map[string]bool{}
@@ -192,28 +191,40 @@ func TestCodePatterns(t *testing.T) {
 		walk(f.Messages())
 		return true
 	})
+	for _, re := range []*regexp.Regexp{questionCode, tilasmCode, taskCode} {
+		patterns[re.String()] = true
+	}
+	all := []series{questionSeries, workSeries, azimaSeries, tilasmSeries, commentSeries}
 	found := map[string]int{}
 	for p := range patterns {
 		re := regexp.MustCompile(p)
 		if re.MatchString("Z12") {
 			continue // A name of any sort, not a code.
 		}
-		for _, letter := range []string{"Q", "W", "T", "L", "C"} {
-			if !re.MatchString(letter + "12") {
+		for _, s := range all {
+			if !re.MatchString(s.letter + "12") {
 				continue
 			}
-			found[letter]++
-			for n, want := range map[int]bool{999: true, 1000: true, 9999: true, 10000: true, LastCode - 1: true, LastCode: true, LastCode + 1: false, 10 * LastCode: false} {
-				if c := fmt.Sprintf("%s%d", letter, n); re.MatchString(c) != want {
-					t.Errorf("%s takes %s: %v, want %v", p, c, !want, want)
+			found[s.letter]++
+			for _, n := range []int{99, 100, 999, 1000, 9999, 10000, 10001, 99999, 100000, 100001, 1000000} {
+				if c := fmt.Sprintf("%s%d", s.letter, n); re.MatchString(c) != (n <= s.last) {
+					t.Errorf("%s takes %s: %v, want %v", p, c, n > s.last, n <= s.last)
 				}
 			}
 		}
 	}
-	for _, letter := range []string{"Q", "W", "T", "L", "C"} {
-		if found[letter] == 0 {
-			t.Errorf("no pattern takes %s12: where do the protos name one?", letter)
+	for _, s := range all {
+		if found[s.letter] == 0 {
+			t.Errorf("no pattern takes %s12: where do the protos name one?", s.letter)
 		}
+	}
+}
+
+// TestCodePastTheLast: a code past the last of its series, as a plan file may give, takes none of the series' own.
+func TestCodePastTheLast(t *testing.T) {
+	t.Parallel()
+	if got, err := azimaSeries.next([]string{"T7", "T20261215", "t8"}, "this wish"); err != nil || got != "T9" {
+		t.Errorf("after T8 and T20261215: %q, %v; want T9", got, err)
 	}
 }
 

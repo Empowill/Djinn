@@ -323,15 +323,11 @@ func stillDraft(c *planv1.TilasmComment) error {
 
 // nextCommentCode follows the highest code of the tilasm's comments.
 func nextCommentCode(ctx context.Context, r store.Reader, tilasm *planv1.Tilasm) (string, error) {
-	all, err := store.List[*planv1.TilasmComment](ctx, r, store.Where{"tilasm_id": tilasm.GetId()})
+	codes, err := store.Values[*planv1.TilasmComment](ctx, r, store.Where{"tilasm_id": tilasm.GetId()}, "code")
 	if err != nil {
 		return "", err
 	}
-	codes := make([]string, 0, len(all))
-	for _, c := range all {
-		codes = append(codes, c.GetCode())
-	}
-	return nextCode(codes, "C", 1, tilasm.GetCode(), "comment")
+	return commentSeries.next(codes, tilasm.GetCode())
 }
 
 // latestVersion is the number of a tilasm's latest version.

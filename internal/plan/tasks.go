@@ -19,23 +19,11 @@ func NextTaskNumber(ctx context.Context, r store.Reader, wishID, letter string) 
 	if err != nil {
 		return "", err
 	}
-	tasks, err := store.List[*planv1.Task](ctx, r, store.Where{"wish_id": wishID})
+	codes, err := store.Values[*planv1.Task](ctx, r, store.Where{"wish_id": wishID}, "code")
 	if err != nil {
 		return "", err
 	}
-	codes := wish.GetRetiredCodes()
-	for _, t := range tasks {
-		codes = append(codes, t.GetCode())
-	}
-	return nextCode(codes, letter, 1, "this wish", taskCodeWord(letter))
-}
-
-// taskCodeWord is what the codes lettered letter name, T the azimas and W the work.
-func taskCodeWord(letter string) string {
-	if letter == "T" {
-		return "azima"
-	}
-	return "task"
+	return taskSeries(letter).next(append(codes, wish.GetRetiredCodes()...), "this wish")
 }
 
 // ClosesCycle tells whether task, waiting for deps and part of azima, would reach itself through tasks, following what

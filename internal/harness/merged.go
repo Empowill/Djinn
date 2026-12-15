@@ -35,6 +35,8 @@ func (h *Harness) lookMerged(ctx context.Context, wish *planv1.Wish, now bool, f
 	if err != nil {
 		return
 	}
+	parts := partsOf(tasks)
+	babysat := slices.DeleteFunc(slices.Clone(tasks), func(t *planv1.Task) bool { return t.GetBabysit().GetDoneTime() == nil })
 	for _, azima := range tasks {
 		if ctx.Err() != nil {
 			return
@@ -42,11 +44,11 @@ func (h *Harness) lookMerged(ctx context.Context, wish *planv1.Wish, now bool, f
 		if !plan.IsAzima(azima) || azima.GetDraft() || azima.GetAzima().GetMerged() != nil {
 			continue
 		}
-		work, ok := mergeable(azima, tasks)
+		work, ok := mergeable(azima, parts)
 		if !ok {
 			continue
 		}
-		m := requestMerged(azima, tasks, work)
+		m := requestMerged(azima, babysat, work)
 		if m == nil {
 			m = h.commitsInMain(ctx, wish, azima, work, now, fetched)
 		}
@@ -63,23 +65,36 @@ type azimaWork struct {
 	ended          time.Time
 }
 
-// mergeable is the work part of azima among the tasks of its wish, through the azimas part of it, when Djinn may look
-// whether it is all in main: every work task settled (plan.Settled), one at least done; a watcher is no work.
-func mergeable(azima *planv1.Task, tasks []*planv1.Task) (azimaWork, bool) {
+// partsOf are the parts of each azima among tasks, by its id: made once, it serves every azima of a wish.
+func partsOf(tasks []*planv1.Task) map[string][]*planv1.Task {
+	out := map[string][]*planv1.Task{}
+	for _, t := range tasks {
+		if id := t.GetPartOf(); id != "" {
+			out[id] = append(out[id], t)
+		}
+	}
+	return out
+}
+
+// mergeable is the work part of azima among the parts of each azima of its wish (partsOf), through the azimas part of
+// it, when Djinn may look whether it is all in main: every work task settled (plan.Settled), one at least done; a
+// watcher is no work.
+func mergeable(azima *planv1.Task, parts map[string][]*planv1.Task) (azimaWork, bool) {
 	var w azimaWork
-	ids := map[string]bool{azima.GetId(): true}
-	for grew := true; grew; {
-		grew = false
-		for _, t := range tasks {
-			if plan.IsAzima(t) && ids[t.GetPartOf()] && !ids[t.GetId()] {
-				ids[t.GetId()], grew = true, true
+	var work []*planv1.Task
+	seen := map[string]bool{azima.GetId(): true}
+	for ids := []string{azima.GetId()}; len(ids) > 0; ids = ids[1:] {
+		for _, t := range parts[ids[0]] {
+			if !plan.IsAzima(t) {
+				work = append(work, t)
+			} else if !seen[t.GetId()] {
+				seen[t.GetId()] = true
+				ids = append(ids, t.GetId())
 			}
 		}
 	}
-	for _, t := range tasks {
-		if plan.IsAzima(t) || !ids[t.GetPartOf()] {
-			continue
-		}
+	slices.SortFunc(work, func(a, b *planv1.Task) int { return strings.Compare(a.GetId(), b.GetId()) })
+	for _, t := range work {
 		if watching(t) {
 			w.watchers = append(w.watchers, t)
 			continue
@@ -226,7 +241,7 @@ func (h *Harness) markMerged(ctx context.Context, id string, m *planv1.AzimaMerg
 		if tasks, err = store.List[*planv1.Task](ctx, tx, store.Where{"wish_id": a.GetWishId()}); err != nil {
 			return err
 		}
-		if _, ok := mergeable(a, tasks); !ok {
+		if _, ok := mergeable(a, partsOf(tasks)); !ok {
 			return nil // Work was added meanwhile: it is not in main yet.
 		}
 		if err := editAzima(ctx, tx, id, func(e *planv1.Azima) { e.Merged = m }); err != nil {
