@@ -149,6 +149,12 @@ the code does not say by itself; remove one when a change makes it false.
   `could not import fmt (open …/go-build/…-d: no such file or directory)`, on standard or third-party packages.
   *Do:* `du -sh ~/.cache/go-build` (a few MB after a wipe), then `go vet -tags headless ./...` again once nothing
   deletes: green, the code is sound. Never empty the cache yourself: other workers build from it.
+- **A cgo package breaks the lint of every worktree once the one that built it is gone.** Workers build with
+  `-trimpath`, so worktrees share their Go build cache entries, but cgo's output there names its source by the absolute
+  path of the worktree that built it (W1976). *Sign:* `can't run linter goanalysis_metalinter: … cabort.go: no such
+  file or directory`, a path in another worktree, a rerun too. *Do:* put `#cgo CFLAGS: -I${SRCDIR}` in each file that
+  imports `"C"`: the flag is in the cache's key, so each worktree gets its own entry. On a branch without it, `go build
+  -a -tags headless` on the package named. *Where:* `TestCgoCachedPerFolder` in `cmd/djinn/guard_test.go`.
 
 ## Interface tests
 

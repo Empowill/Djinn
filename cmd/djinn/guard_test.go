@@ -1,6 +1,8 @@
 package main
 
 import (
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -92,5 +94,54 @@ func TestNoMisnamedTestFiles(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("walking repo: %v", err)
+	}
+}
+
+// TestCgoCachedPerFolder ensures that every file that imports "C" has the line "#cgo CFLAGS: -I${SRCDIR}" (W1976).
+// Workers build with -trimpath, which leaves the package's folder out of the Go build cache's key, while cgo's output
+// names its source by an absolute path: the lint of every worktree failed once the one that built it was removed. The
+// CFLAGS are in the key, and ${SRCDIR} is the folder.
+func TestCgoCachedPerFolder(t *testing.T) {
+	t.Parallel()
+	const line = "#cgo CFLAGS: -I${SRCDIR}"
+	root, found := repoRoot(t), 0
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			switch d.Name() {
+			case ".git", "node_modules", "dist", "bin", ".release", ".app", "gen":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if filepath.Ext(path) != ".go" {
+			return nil
+		}
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), path, src, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		for _, imp := range f.Imports {
+			if imp.Path.Value != `"C"` {
+				continue
+			}
+			found++
+			if !strings.Contains(string(src), line) {
+				t.Errorf("%s imports \"C\" without the line %q above it", path, line)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found == 0 {
+		t.Error("no file imports \"C\": this test looks at nothing")
 	}
 }
