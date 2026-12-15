@@ -152,11 +152,12 @@ type Harness struct {
 	installing       string                // the commit installed now, guarded by mu
 	installed        map[string]string     // by projectID: sha of last installed build, guarded by mu
 	uninstalledDelay time.Duration         // how long a build waits uninstalled before asking; 0: defaultUninstalledDelay
-	pushMu           sync.Mutex            // held while an integration branch is pushed: its push checks use the push worktree
+	pushDirsMu       sync.Mutex            // guards pushDirs
+	pushDirs         map[string]*pushLock  // by pushDir, made on first use: held while a branch is pushed, its push checks in that worktree
 	pushJobsMu       sync.Mutex            // guards pushJobs
 	pushJobs         map[string]*pushJob   // by pushKey: the pushes run apart from the pass (push_apart.go)
 	pushingMu        sync.Mutex            // guards pushing
-	pushing          string                // the push that runs now (pushKey), "" between pushes
+	pushing          map[string]bool       // the pushes that run now, by pushKey, made on first use; guarded by pushingMu
 	built            func(Built)           // nil: no build is proposed
 	mainTested       map[string]mainTested // by mainLine.key; owned by the integration's pass
 	pushWaits        map[string]bool       // by wish/project/branch: a push due waits for merges, said (repair.go); owned by the integration's pass
