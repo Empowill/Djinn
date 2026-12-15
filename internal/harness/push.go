@@ -247,7 +247,7 @@ func committedSince(tasks []*planv1.Task, projectID string, since time.Time) []*
 // main as it is); or n tasks are committed since the last push, at since, and more than every has passed since. tasks
 // are all the wish's.
 func pushDue(committed, tasks []*planv1.Task, merged *planv1.MainMerge, since, now time.Time, every time.Duration, n int) string {
-	tasks = plan.WithAzimas(withoutWatchers(tasks))
+	tasks = plan.WithAzimas(withoutNoCommitParts(tasks))
 	for _, t := range slices.Backward(committed) {
 		if a := t.GetPartOf(); a != "" && azimaEnded(a, tasks) {
 			return "the azima " + codeOf(a, tasks) + " ends"
@@ -263,8 +263,8 @@ func pushDue(committed, tasks []*planv1.Task, merged *planv1.MainMerge, since, n
 }
 
 // azimaEnded tells whether the azima id has ended for the push, by the rule of where it stands (plan.FillAzimas, which
-// tasks carry, filled without their watchers: withoutWatchers): done or to validate, every part finished (a failed
-// part keeps it in progress), and no work part of it, nor of its azimas, waits to be committed.
+// tasks carry, filled without the parts that never commit: withoutNoCommitParts): done or to validate, every part
+// finished (a failed part keeps it in progress), and no work part of it, nor of its azimas, waits to be committed.
 func azimaEnded(id string, tasks []*planv1.Task) bool {
 	i := slices.IndexFunc(tasks, func(t *planv1.Task) bool { return t.GetId() == id })
 	if i < 0 {
@@ -293,15 +293,47 @@ func azimaEnded(id string, tasks []*planv1.Task) bool {
 	return true
 }
 
-// withoutWatchers is tasks without their watchers: one, such as the babysit of an azima's pull request, runs until the
-// merge and has nothing to commit, so it never holds an azima's push; the azima shows watching while it runs
-// (plan.FillAzimas).
-func withoutWatchers(tasks []*planv1.Task) []*planv1.Task {
-	if !slices.ContainsFunc(tasks, dispatch.Watcher) {
+// withoutNoCommitParts is tasks without the parts that never commit, so never hold an azima's push: its watchers (one,
+// such as the babysit of an azima's pull request, runs until the merge; the azima shows watching while it runs:
+// plan.FillAzimas), and its investigations and mockups (dispatch.ChangesNoCode), whose commits are never merged (W1864:
+// a running investigation kept committed work unpushed for 39 minutes). An azima whose parts all never commit goes too:
+// left without parts, it would read open and keep the azima it is part of from ending (W1873). One without any part yet
+// stays: its work is still to plan.
+func withoutNoCommitParts(tasks []*planv1.Task) []*planv1.Task {
+	if !slices.ContainsFunc(tasks, neverCommits) {
 		return tasks
 	}
-	return slices.DeleteFunc(slices.Clone(tasks), dispatch.Watcher)
+	parts := map[string][]*planv1.Task{}
+	for _, t := range tasks {
+		if p := t.GetPartOf(); p != "" {
+			parts[p] = append(parts[p], t)
+		}
+	}
+	// noCode tells whether t never commits: a part that never does, or an azima with parts that all never do; seen
+	// guards a cycle the store refuses.
+	noCode := map[string]bool{}
+	var never func(t *planv1.Task, seen map[string]bool) bool
+	never = func(t *planv1.Task, seen map[string]bool) bool {
+		if neverCommits(t) {
+			return true
+		}
+		if !plan.IsAzima(t) || seen[t.GetId()] {
+			return false
+		}
+		if v, ok := noCode[t.GetId()]; ok {
+			return v
+		}
+		seen[t.GetId()] = true
+		ps := parts[t.GetId()]
+		v := len(ps) > 0 && !slices.ContainsFunc(ps, func(p *planv1.Task) bool { return !never(p, seen) })
+		noCode[t.GetId()] = v
+		return v
+	}
+	return slices.DeleteFunc(slices.Clone(tasks), func(t *planv1.Task) bool { return never(t, map[string]bool{}) })
 }
+
+// neverCommits tells whether the task's work never reaches its project's branch: a watcher, an investigation or a mockup.
+func neverCommits(t *planv1.Task) bool { return dispatch.Watcher(t) || dispatch.ChangesNoCode(t) }
 
 // codeOf is the code of the task id among tasks; id itself when it is not there.
 func codeOf(id string, tasks []*planv1.Task) string {
@@ -335,8 +367,7 @@ func (h *Harness) push(ctx context.Context, wish *planv1.Wish, project *planv1.P
 func (h *Harness) pushBranch(ctx context.Context, wish *planv1.Wish, project *planv1.Project, branch string, committed []*planv1.Task, why string, approved bool) (*planv1.IntegrationPush, error) {
 	pushing := ctx // git push stops with djinn up: an approval waits for the next start.
 	ctx = context.WithoutCancel(ctx)
-	h.pushMu.Lock()
-	defer h.pushMu.Unlock()
+	defer h.lockPushDir(pushDir(h.home, project.GetId(), wish.GetId()))()
 	if err := h.pushQueuedStop(ctx, pushing, committed, branch, ""); err != nil {
 		return nil, err // Queued while it waited for the push worktree.
 	}
@@ -747,7 +778,7 @@ func (h *Harness) committedBranchTasks(ctx context.Context, repo string, tasks [
 func pushDueAzima(
 	azima *planv1.Task, committed, tasks []*planv1.Task, merged *planv1.MainMerge, since, now time.Time, every time.Duration, n int,
 ) string {
-	tasks = plan.WithAzimas(withoutWatchers(tasks))
+	tasks = plan.WithAzimas(withoutNoCommitParts(tasks))
 	if azimaEnded(azima.GetId(), tasks) && len(committed) > 0 {
 		return "the azima " + azima.GetCode() + " ends"
 	}

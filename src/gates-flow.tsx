@@ -643,17 +643,45 @@ export const GatesFlow = memo(function GatesFlow({
                 data-row={r.key}
                 style={{ height: rowHeight(r) }}
               >
-                {r.bands.map(({ hold, lane }, i) => (
-                  <Band
-                    key={i}
-                    hold={hold}
-                    index={i}
-                    lane={lane}
-                    left={at(hold.asked)}
-                    right={`calc(100% - ${at(hold.release)})`}
-                    onPick={onPick}
-                  />
-                ))}
+                {r.bands.map(({ hold, lane }, i) => {
+                  const g = hold.iv;
+                  const bandSpan = Math.max(1, hold.release - hold.asked);
+                  const label = t("consumption.gate_band", {
+                    gate: g.gate,
+                    command: g.command || "—",
+                    project: g.project || "—",
+                    wait: duration((hold.grant - hold.asked) / 1000),
+                    held: duration((hold.release - hold.grant) / 1000),
+                  });
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      role="listitem"
+                      className={`gates-band gk-${hold.group}`}
+                      data-band={i}
+                      aria-label={label}
+                      onClick={() => onPick(g)}
+                      style={{
+                        top: `${lane * LANE}rem`,
+                        left: at(hold.asked),
+                        right: `calc(100% - ${at(hold.release)})`,
+                      }}
+                    >
+                      {hold.grant > hold.asked && (
+                        <span
+                          className="gates-band-wait"
+                          style={{
+                            width: pct((hold.grant - hold.asked) / bandSpan),
+                          }}
+                        />
+                      )}
+                      <span className="gates-band-held">
+                        {g.taskCode || t("gates.kind_out")}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             )),
           ])}
@@ -703,54 +731,6 @@ export function projectSections(rows: readonly GateRow[]): ProjectSection[] {
     sec.heldMs += r.heldMs;
   }
   return out;
-}
-
-// A request on its gate's lane: hatched while it waits, plain while it holds; it opens its command's runs.
-function Band({
-  hold,
-  index,
-  lane,
-  left,
-  right,
-  onPick,
-}: {
-  hold: Hold;
-  index: number;
-  lane: number;
-  left: string;
-  right: string;
-  onPick: (g: GateInterval) => void;
-}) {
-  const g = hold.iv;
-  const span = Math.max(1, hold.release - hold.asked);
-  const label = t("consumption.gate_band", {
-    gate: g.gate,
-    command: g.command || "—",
-    project: g.project || "—",
-    wait: duration((hold.grant - hold.asked) / 1000),
-    held: duration((hold.release - hold.grant) / 1000),
-  });
-  return (
-    <button
-      type="button"
-      role="listitem"
-      className={`gates-band gk-${hold.group}`}
-      data-band={index}
-      aria-label={label}
-      onClick={() => onPick(g)}
-      style={{ top: `${lane * LANE}rem`, left, right }}
-    >
-      {hold.grant > hold.asked && (
-        <span
-          className="gates-band-wait"
-          style={{ width: pct((hold.grant - hold.asked) / span) }}
-        />
-      )}
-      <span className="gates-band-held">
-        {g.taskCode || t("gates.kind_out")}
-      </span>
-    </button>
-  );
 }
 
 // The workers running, stacked by kind, and the line of the requests waiting a gate, over the same time as the lanes.

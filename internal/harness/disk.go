@@ -280,7 +280,7 @@ func fullDetail(sources []diskSource, n int) string {
 			}
 			b.WriteString(s.name + " " + gbText(s.bytes))
 			if s.integrated > 0 {
-				b.WriteString(", " + gbText(s.integrated) + " of it freed 30 days after its tasks' end")
+				b.WriteString(", " + gbText(s.integrated) + " of it held by tasks done (djinn task clean-finished frees it)")
 			}
 			if s.partial {
 				b.WriteString(" at least")

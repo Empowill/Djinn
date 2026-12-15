@@ -130,9 +130,9 @@ func (h *Harness) Done(ctx context.Context, procedure string, req *planv1.TaskSe
 	_ = h.unblockDependencyFailed(ctx, task.GetCode())
 	h.notify()
 	h.wake() // A task waiting on it may start.
-	if plan.IsAzima(task) {
-		h.Free() // An azima closed as done frees its tasks' folders at once (Q75).
-	}
+	// An azima closed as done frees its tasks' folders at once (Q75); a task closed as done, its work dropped or nothing
+	// to merge, its own (Q957).
+	h.Free()
 	return task, nil
 }
 

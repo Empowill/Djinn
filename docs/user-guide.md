@@ -350,6 +350,13 @@ Every task, wish, and the flying carpet show token breakdowns (input, output, ca
 on (not on Windows yet). A worker that holds a gate alone, or waits for one, is not paused; one that only shares its
 gates (a light command under a gate's name) is, since no one waits for them.
 
+A task done loses its worktree and scratch as soon as it ends, its branch kept, whether its work merged, brought
+nothing to merge, or was dropped (`djinn task done --drop`); a cancelled one, as it is cancelled; granting a wish
+removes those of its tasks done or cancelled even with changes not committed. A failed or stopped task keeps them: it
+may be continued. `djinn task clean-finished` says how many finished tasks of every wish, done or cancelled, still
+hold folders and how much they take; `--yes` removes them, branches kept, and prints the space freed; `--force` removes
+those holding changes not committed too.
+
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="screenshots/readme/tasks-light.png">
   <img alt="A wish: its tasks and what they cost" src="screenshots/readme/tasks-dark.png">
@@ -967,7 +974,15 @@ Djinn logs what it does in `logs/` of its data folder (`~/.config/djinn/logs` on
 - `console.log`: what a Djinn started in the background prints (the window's toolkit, a crash), rolled over at a start
   past 10 MB.
 - `crash.txt`: what Djinn died of, written by Go itself when a panic or a fatal error ends it; empty while Djinn
-  runs. The next start renames it `crash-<time>.txt`, logs it in `djinn.log`, and keeps the last 5.
+  runs. A start after a stop that was not clean adds to it the last 40 lines of the last Djinn's standard error (from
+  the journal on Linux, or `console.log`) and the core it found, then renames it `crash-<time>.txt`, logs it in
+  `djinn.log`, and keeps the last 5.
+- `run.json`: the process, start, systemd unit and console offset of the running Djinn, which the next start reads
+  after a crash to find its standard error.
+- `../cores/`: on Linux, the core of the last Djinn that crashed, or of its web process, copied from where the core
+  pattern sent it (apport's folders on Ubuntu); one is kept, and a backup leaves it out. Djinn asks the kernel for cores
+  up to 2 GB, for itself and what it starts; when the core pattern names a folder relative to the process, it sets the
+  limit to 0 instead.
 - `goroutines-<time>.txt`: where each part of Djinn waits, written on demand; the last 5 are kept.
 
 A panic in a call to the server, or in the window, is logged with its stack and Djinn goes on (the call fails with an

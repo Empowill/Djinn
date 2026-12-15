@@ -72,6 +72,9 @@ func TestMain(m *testing.M) {
 		terminal.LoginShell = false
 		// A djinn up of a test starts its workers whatever else the machine runs (machine.Calm).
 		readMachine = machine.Calm
+		// No core of a test djinn, but the one a test crashes on purpose (abort_linux_test.go).
+		coresWanted = false
+		setTestAbort()
 		// No test reaches the network: only a fake release, served by the test, is looked for.
 		checkReleases = os.Getenv("DJINN_TEST_RELEASE_API") != ""
 		if checkReleases {
