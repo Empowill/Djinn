@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -64,15 +63,9 @@ func sentComments(ctx context.Context, r store.Reader, tilasmID string) ([]*plan
 		return c.GetState() != planv1.CommentState_COMMENT_STATE_SENT
 	})
 	slices.SortFunc(all, func(a, b *planv1.TilasmComment) int {
-		return cmp.Or(cmp.Compare(a.GetSend(), b.GetSend()), cmp.Compare(commentNumber(a.GetCode()), commentNumber(b.GetCode())))
+		return cmp.Or(cmp.Compare(a.GetSend(), b.GetSend()), CompareCodes(a.GetCode(), b.GetCode()))
 	})
 	return all, nil
-}
-
-// commentNumber is the number of a comment's code: 12 for C12.
-func commentNumber(code string) int {
-	n, _ := strconv.Atoi(strings.TrimPrefix(strings.ToUpper(code), "C"))
-	return n
 }
 
 // replyTaskCodes are the codes of the tasks the replies name, by identifier; a task no longer stored keeps its
@@ -237,9 +230,6 @@ func indent(text string) string {
 	return strings.Join(lines, "\n")
 }
 
-// maxCommentCode is the last code a tilasm's comments may take: C9999.
-const maxCommentCode = 9999
-
 func (t *Tilasms) PutComment(
 	ctx context.Context, req *connect.Request[planv1.TilasmServicePutCommentRequest],
 ) (*connect.Response[planv1.TilasmServicePutCommentResponse], error) {
@@ -337,14 +327,11 @@ func nextCommentCode(ctx context.Context, r store.Reader, tilasm *planv1.Tilasm)
 	if err != nil {
 		return "", err
 	}
-	last := 0
+	codes := make([]string, 0, len(all))
 	for _, c := range all {
-		last = max(last, commentNumber(c.GetCode()))
+		codes = append(codes, c.GetCode())
 	}
-	if last >= maxCommentCode {
-		return "", connect.NewError(connect.CodeResourceExhausted, fmt.Errorf("%s has used its %d comment codes", tilasm.GetCode(), maxCommentCode))
-	}
-	return "C" + strconv.Itoa(last+1), nil
+	return nextCode(codes, "C", 1, tilasm.GetCode(), "comment")
 }
 
 // latestVersion is the number of a tilasm's latest version.
@@ -393,7 +380,7 @@ func (t *Tilasms) Drafts(
 	}
 	slices.SortFunc(sent, func(a, b *planv1.TilasmComment) int {
 		return cmp.Or(strings.Compare(a.GetTilasmId(), b.GetTilasmId()), cmp.Compare(a.GetSend(), b.GetSend()),
-			cmp.Compare(commentNumber(a.GetCode()), commentNumber(b.GetCode())))
+			CompareCodes(a.GetCode(), b.GetCode()))
 	})
 	tilasms, err := store.List[*planv1.Tilasm](ctx, t.Store, store.Where{"wish_id": req.Msg.GetWish()})
 	if err != nil {

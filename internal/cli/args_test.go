@@ -280,7 +280,7 @@ func parseCases(t *testing.T) []parseCase {
 		{name: "zero enum value", want: answer, args: []string{"Q03", "unspecified"}, wantErr: `"unspecified" is not one of`},
 		{
 			name: "oneof fits no member", want: answer, args: []string{"q3", "b"},
-			wantErr: `<question>: "q3" fits none of: code (does not match regex pattern ` + "`^Q[0-9]{2,3}$`" + `), id (must be a valid UUID)`,
+			wantErr: `<question>: "q3" fits none of: code (does not match regex pattern ` + "`^Q([0-9]{2,5}|100000)$`" + `), id (must be a valid UUID)`,
 		},
 		{name: "bad time", want: &planv1.QuestionServiceListRequest{}, args: []string{"--since", "yesterday"}, wantErr: `--since: "yesterday" is not an RFC 3339 time`},
 		{name: "bad bool", want: &planv1.QuestionServiceListRequest{}, args: []string{"--open=maybe"}, wantErr: `--open: "maybe" is not a valid bool`},

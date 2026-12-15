@@ -488,7 +488,7 @@ test("the window refuses a message of another shape, or a quote longer than an a
       djinn: "tilasm",
       type: "placed",
       version: 2,
-      anchors: Array.from({ length: 10001 }, () => ({
+      anchors: Array.from({ length: 100001 }, () => ({
         id: "a",
         status: "lost",
       })),

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -37,8 +36,6 @@ const maxExport = 512 << 20
 // near is how close in time a journal entry and the entity it made must be, to tie a command that names no
 // identifier (a wish made, a question answered by its code) to its wish.
 const near = 5 * time.Second
-
-var questionCode = regexp.MustCompile(`^Q[0-9]{2,3}$`)
 
 // Export writes the wish to a file.
 func (w *Wishes) Export(

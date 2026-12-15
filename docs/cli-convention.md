@@ -85,7 +85,7 @@ Such a field answers to its flag too: `djinn wish add-project <wish> djinn` and 
 OpenAPI mark only fields whose validation requires a value as required; positional spelling alone does not.
 
 The `oneof` rule is how a question is named by its code or its identifier: `QuestionRef` has `code` (pattern
-`^Q[0-9]{2,3}$`) then `id` (a UUID), so `Q03` lands in `code` and a UUID in `id`. An input no member accepts
+`^Q([0-9]{2,5}|100000)$`) then `id` (a UUID), so `Q03` lands in `code` and a UUID in `id`. An input no member accepts
 is an error that gives each member's reason.
 
 **Names and codes where an identifier is wanted** (W474). A field `project_id` or `project_ids` takes a project's name
@@ -145,7 +145,7 @@ argument the user typed, with what was expected:
 
 ```
 $ djinn question answer
-error: <question>: value is required; expected a match of ^Q[0-9]{2,3}$ or a UUID
+error: <question>: value is required; expected a match of ^Q([0-9]{2,5}|100000)$ or a UUID
   <choice>: value is required; expected one of yes, no, a, b, c, d
   run djinn question answer --help for the arguments
 ```
@@ -189,7 +189,7 @@ as above.
 - **The same reading and the same checks.** Each value is read as the command line reads its text (a relative
   path starts from the folder `djinn mcp` runs in), then protovalidate checks the request before it is sent. A
   faulty argument is a tool error named by its field: `question: value is required; expected a match of
-  ^Q[0-9]{2,3}$ or a UUID`.
+  ^Q([0-9]{2,5}|100000)$ or a UUID`.
 - **The answer is the response in protobuf JSON**, with the proto field names, as `--json` prints it. A call that
   fails is a tool error with the server's message (`not_found: no question Q99`).
 - **Autostart** works as on the command line: `lead_resume` starts `djinn up` when none answers.

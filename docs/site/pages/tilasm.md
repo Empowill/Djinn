@@ -22,7 +22,7 @@ commit, and its versions keep how the explanation grew.
 
 | Part | What it is |
 | --- | --- |
-| Code | L01, L02 and on, unique in its wish. |
+| Code | L01, L02 and on, unique in its wish. See [the codes of a wish](#wish). |
 | Title | The page's own title, unless one is given. A new version keeps it. |
 | Files | An index page at the folder's root, and its sources: styles, scripts, images, fonts. 50 MB at most per version. |
 | Versions | Every version kept, numbered, with who put it, when, how many files and how large. |

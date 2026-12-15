@@ -1,14 +1,12 @@
 package harness
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -444,19 +442,8 @@ func (h *Harness) spawnOverlaps(
 			prompts: promptShared,
 		})
 	}
-	slices.SortFunc(out, func(a, b spawnOverlap) int { return compareTaskCodes(a.code, b.code) })
+	slices.SortFunc(out, func(a, b spawnOverlap) int { return plan.CompareCodes(a.code, b.code) })
 	return out
-}
-
-func compareTaskCodes(a, b string) int {
-	if len(a) > 1 && len(b) > 1 && a[0] == b[0] {
-		na, erra := strconv.Atoi(a[1:])
-		nb, errb := strconv.Atoi(b[1:])
-		if erra == nil && errb == nil {
-			return cmp.Compare(na, nb)
-		}
-	}
-	return strings.Compare(a, b)
 }
 
 // formatSpawnOverlaps writes the warning for a newly spawned task that may overlap with open tasks, naming each task

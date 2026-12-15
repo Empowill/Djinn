@@ -10,7 +10,6 @@ package plan
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -20,9 +19,6 @@ import (
 	planv1 "github.com/empowill/djinn/gen/go/plan/v1"
 	"github.com/empowill/djinn/internal/store"
 )
-
-// questionName is a question's code as a name among tasks': Q64, any case.
-var questionName = regexp.MustCompile(`^[Qq][0-9]{2,3}$`)
 
 // splitNames splits names, repeated or separated by commas or spaces (--holds W12,T16), into single names.
 func splitNames(lists []string) []string {
@@ -37,7 +33,7 @@ func splitNames(lists []string) []string {
 // tasks' names, each list as given.
 func SplitQuestions(after []string) (questions, tasks []string) {
 	for _, name := range splitNames(after) {
-		if questionName.MatchString(name) {
+		if questionCode.MatchString(name) {
 			questions = append(questions, name)
 		} else {
 			tasks = append(tasks, name)

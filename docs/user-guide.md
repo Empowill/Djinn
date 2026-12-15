@@ -266,8 +266,8 @@ djinn query query tasks --filter type=work --filter status=done --group-by "runn
 - **Filters** (`--filter`, all of them hold): `=` (text ignoring case; `a|b` one of), `!=` (none of, an absent value
   included), `>` `>=` `<` `<=` (numbers, times such as `2026-11-01` or RFC 3339, durations such as `90s`), `*=`
   contains, `^=` begins with; `null` is the absent value (`status=null`, `status=pending|null`).
-- **Sorts**: `--sort ref`, `--sort -ref` descending; an absent value comes last. Aggregated, a sort names a column of
-  the table (`--sort -count`).
+- **Sorts**: `--sort ref`, `--sort -ref` descending; an absent value comes last, and a code follows its number (Q999
+  before Q1000). Aggregated, a sort names a column of the table (`--sort -count`).
 - **Aggregates**: `--group-by ref`, `ref::day`, `ref::week`, `ref::month` (the machine's time zone), or
   `ref::bins(b1,b2,...)` for a number or a duration: a value goes to the greatest bound at or below it, the first
   bound's when below them all. `--measure count`, `ref::count|sum|avg|min|max|median|p90`, `name=ref::fn` to name a

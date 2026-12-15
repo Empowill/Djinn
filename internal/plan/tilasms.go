@@ -12,7 +12,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,13 +38,8 @@ const DefaultTilasmBytes = 50 << 20
 // the root: the manifest is Djinn's.
 const tilasmManifest = "tilasm.json"
 
-// maxTilasmCode is the last code a wish can give: the codes follow ^L[0-9]{2,3}$.
-const maxTilasmCode = 999
-
 // tilasmIndex is the page a tilasm opens on.
 const tilasmIndex = "index.html"
-
-var tilasmCode = regexp.MustCompile(`^L[0-9]{2,3}$`)
 
 // defaultAuthor is who makes a tilasm when the request names nobody: the lead, through the command line or MCP.
 const defaultAuthor = "lead"
@@ -554,17 +548,11 @@ func nextTilasmCode(ctx context.Context, r store.Reader, wishID string) (string,
 	if err != nil {
 		return "", err
 	}
-	last := 0
+	codes := make([]string, 0, len(all))
 	for _, t := range all {
-		var n int
-		if _, err := fmt.Sscanf(t.GetCode(), "L%d", &n); err == nil && n > last {
-			last = n
-		}
+		codes = append(codes, t.GetCode())
 	}
-	if last >= maxTilasmCode {
-		return "", connect.NewError(connect.CodeResourceExhausted, fmt.Errorf("this wish has used its %d tilasm codes", maxTilasmCode))
-	}
-	return fmt.Sprintf("L%02d", last+1), nil
+	return nextCode(codes, "L", 2, "this wish", "tilasm")
 }
 
 // resolveCites turns codes (T29, W12) or identifiers into the identifiers of tasks of the wish, each once.

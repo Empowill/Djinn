@@ -22,8 +22,6 @@ var (
 	// tilasmLinkRe is a tilasm link as an agent writes it, the reference after the kind: a code, an id, or anything
 	// else, which then names no tilasm. An autolink's angle brackets come with it.
 	tilasmLinkRe = regexp.MustCompile(`(?i)<?djinn://(?:tilasm|talisman)/([0-9a-z-]+)/?>?`)
-	// tilasmCodeRe is a tilasm's code, case ignored.
-	tilasmCodeRe = regexp.MustCompile(`(?i)^L[0-9]{2,3}$`)
 	// refDefRe is the start of a Markdown link reference definition, "[name]: ", whose target is not text.
 	refDefRe = regexp.MustCompile(`^ {0,3}\[[^\]]+\]:\s*$`)
 	// titleEscaper escapes what would end a Markdown link's text.
@@ -214,7 +212,7 @@ func resolveTilasm(ctx context.Context, r store.Reader, wishID, ref string) (lin
 		err error
 	)
 	switch {
-	case tilasmCodeRe.MatchString(ref):
+	case tilasmCode.MatchString(ref):
 		t, err = tilasmByCode(ctx, r, wishID, strings.ToUpper(ref))
 	default:
 		l, ok := tilasmID(ref)

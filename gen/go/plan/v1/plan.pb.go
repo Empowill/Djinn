@@ -30072,9 +30072,9 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\vcreate_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"createTime\x12%\n" +
 	"\x05actor\x18\x03 \x01(\x0e2\x0f.plan.v1.CloserR\x05actor\x12\x17\n" +
-	"\atask_id\x18\x04 \x01(\tR\x06taskId\"c\n" +
-	"\vQuestionRef\x12*\n" +
-	"\x04code\x18\x01 \x01(\tB\x14\xbaH\x11r\x0f2\r^Q[0-9]{2,3}$H\x00R\x04code\x12\x1a\n" +
+	"\atask_id\x18\x04 \x01(\tR\x06taskId\"l\n" +
+	"\vQuestionRef\x123\n" +
+	"\x04code\x18\x01 \x01(\tB\x1d\xbaH\x1ar\x182\x16^Q([0-9]{2,5}|100000)$H\x00R\x04code\x12\x1a\n" +
 	"\x02id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x00R\x02idB\f\n" +
 	"\x03ref\x12\x05\xbaH\x02\b\x01\"\x98\x05\n" +
 	"\x1cQuestionServiceLaunchRequest\x128\n" +
@@ -30104,7 +30104,7 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\x04note\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\xc0>R\x04note\x12$\n" +
 	"\awish_id\x18\x03 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\x06wishId\"Q\n" +
 	" QuestionServiceEnlightenResponse\x12-\n" +
-	"\bquestion\x18\x01 \x01(\v2\x11.plan.v1.QuestionR\bquestion\"\xb4\x05\n" +
+	"\bquestion\x18\x01 \x01(\v2\x11.plan.v1.QuestionR\bquestion\"\xbd\x05\n" +
 	"\x1cQuestionServiceReviseRequest\x128\n" +
 	"\bquestion\x18\x01 \x01(\v2\x14.plan.v1.QuestionRefB\x06\xbaH\x03\xc8\x01\x01R\bquestion\x12#\n" +
 	"\acontext\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x18\xa0\x9c\x01R\acontext\x12(\n" +
@@ -30112,8 +30112,8 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\x0erecommendation\x18\x04 \x01(\tB\t\xbaH\x06r\x04\x18\xa0\x9c\x01R\x0erecommendation\x12$\n" +
 	"\awish_id\x18\x05 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\x06wishId\x125\n" +
 	"\atask_id\x18\x06 \x01(\tB\x1c\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01\xf2\xf3\x18\rDJINN_TASK_IDR\x06taskId\x12$\n" +
-	"\x06before\x18\a \x01(\tB\a\xbaH\x04r\x02\x18dH\x00R\x06before\x88\x01\x01\x12\x81\x01\n" +
-	"\x05about\x18\t \x01(\tBf\xbaHcra2_^([Ww][0-9]{1,4}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$H\x01R\x05about\x88\x01\x01\x12$\n" +
+	"\x06before\x18\a \x01(\tB\a\xbaH\x04r\x02\x18dH\x00R\x06before\x88\x01\x01\x12\x8a\x01\n" +
+	"\x05about\x18\t \x01(\tBo\xbaHlrj2h^([Ww]([0-9]{1,5}|100000)|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$H\x01R\x05about\x88\x01\x01\x12$\n" +
 	"\x04plan\x18\n" +
 	" \x03(\tB\x10\xbaH\r\x92\x01\n" +
 	"\x10\x04\"\x06r\x04\x18\xd0\xe8\fR\x04plan\x12\x18\n" +
@@ -30125,7 +30125,7 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\x06_aboutJ\x04\b\b\x10\tJ\x04\b\v\x10\fR\fcontext_fileR\tplan_file\"j\n" +
 	"\x1dQuestionServiceReviseResponse\x12-\n" +
 	"\bquestion\x18\x01 \x01(\v2\x11.plan.v1.QuestionR\bquestion\x12\x1a\n" +
-	"\bwarnings\x18\x02 \x03(\tR\bwarnings\"\xa7\x05\n" +
+	"\bwarnings\x18\x02 \x03(\tR\bwarnings\"\xb1\x05\n" +
 	"\x19QuestionServiceAskRequest\x12\x1f\n" +
 	"\x04text\x18\x01 \x01(\tB\v\xbaH\b\xc8\x01\x01r\x03\x18\xd0\x0fR\x04text\x12(\n" +
 	"\aoptions\x18\x02 \x03(\tB\x0e\xbaH\v\x92\x01\b\x10\x04\"\x04r\x02\x10\x01R\aoptions\x12$\n" +
@@ -30135,9 +30135,9 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\x04icon\x18\x06 \x01(\tB\a\xbaH\x04r\x02\x18\x10R\x04icon\x125\n" +
 	"\atask_id\x18\a \x01(\tB\x1c\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01\xf2\xf3\x18\rDJINN_TASK_IDR\x06taskId\x12\x1f\n" +
 	"\x06before\x18\b \x01(\tB\a\xbaH\x04r\x02\x18dR\x06before\x12\x12\n" +
-	"\x04move\x18\t \x01(\bR\x04move\x12~\n" +
+	"\x04move\x18\t \x01(\bR\x04move\x12\x87\x01\n" +
 	"\x05about\x18\n" +
-	" \x01(\tBh\xbaHe\xd8\x01\x01r`2^^([Ww][0-9]{1,4}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$R\x05about\x12$\n" +
+	" \x01(\tBq\xbaHn\xd8\x01\x01ri2g^([Ww]([0-9]{1,5}|100000)|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$R\x05about\x12$\n" +
 	"\x04plan\x18\v \x03(\tB\x10\xbaH\r\x92\x01\n" +
 	"\x10\x04\"\x06r\x04\x18\xd0\xe8\fR\x04plan\x120\n" +
 	"\vsleep_until\x18\r \x03(\tB\x0f\xbaH\f\x92\x01\t\x10\x10\"\x05r\x03\x18\x80\x10R\n" +
@@ -30924,12 +30924,12 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\x05total\x18\x03 \x01(\x05R\x05total\"8\n" +
 	"\x19BlockServiceDeleteRequest\x12\x1b\n" +
 	"\x02id\x18\x01 \x01(\tB\v\xbaH\b\xc8\x01\x01r\x03\xb0\x01\x01R\x02id\"\x1c\n" +
-	"\x1aBlockServiceDeleteResponse\"\x91\x01\n" +
+	"\x1aBlockServiceDeleteResponse\"\xa3\x01\n" +
 	"\n" +
-	"MarkTarget\x12*\n" +
-	"\x04code\x18\x01 \x01(\tB\x14\xbaH\x11r\x0f2\r^Q[0-9]{2,3}$H\x00R\x04code\x12\x1a\n" +
-	"\x02id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x00R\x02id\x12-\n" +
-	"\x04task\x18\x03 \x01(\tB\x17\xbaH\x14r\x122\x10^[Ww][0-9]{1,4}$H\x00R\x04taskB\f\n" +
+	"MarkTarget\x123\n" +
+	"\x04code\x18\x01 \x01(\tB\x1d\xbaH\x1ar\x182\x16^Q([0-9]{2,5}|100000)$H\x00R\x04code\x12\x1a\n" +
+	"\x02id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x00R\x02id\x126\n" +
+	"\x04task\x18\x03 \x01(\tB \xbaH\x1dr\x1b2\x19^[Ww]([0-9]{1,5}|100000)$H\x00R\x04taskB\f\n" +
 	"\x03ref\x12\x05\xbaH\x02\b\x01\"\xc5\x01\n" +
 	"\x06Marked\x12\x17\n" +
 	"\awish_id\x18\x01 \x01(\tR\x06wishId\x12\x1f\n" +
@@ -30950,7 +30950,7 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\x16MarkServiceListRequest\x12$\n" +
 	"\awish_id\x18\x01 \x01(\tB\v\xbaH\b\xc8\x01\x01r\x03\xb0\x01\x01R\x06wishId\"@\n" +
 	"\x17MarkServiceListResponse\x12%\n" +
-	"\x05marks\x18\x01 \x03(\v2\x0f.plan.v1.MarkedR\x05marks\"\xc9\t\n" +
+	"\x05marks\x18\x01 \x03(\v2\x0f.plan.v1.MarkedR\x05marks\"\xd2\t\n" +
 	"\x17TaskServiceSpawnRequest\x12$\n" +
 	"\awish_id\x18\x01 \x01(\tB\v\xbaH\b\xc8\x01\x01r\x03\xb0\x01\x01R\x06wishId\x12 \n" +
 	"\x05title\x18\x02 \x01(\tB\n" +
@@ -30968,8 +30968,8 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	" \x01(\bR\x05later\x12\x1b\n" +
 	"\x04fork\x18\v \x01(\tB\a\xbaH\x04r\x02\x18@R\x04fork\x12\x1b\n" +
 	"\tfrom_lead\x18\f \x01(\bR\bfromLead\x12\x18\n" +
-	"\arestart\x18\r \x01(\bR\arestart\x12\x84\x01\n" +
-	"\bdecision\x18\x0e \x01(\tBh\xbaHe\xd8\x01\x01r`2^^([Qq][0-9]{2,3}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$R\bdecision\x12 \n" +
+	"\arestart\x18\r \x01(\bR\arestart\x12\x8d\x01\n" +
+	"\bdecision\x18\x0e \x01(\tBq\xbaHn\xd8\x01\x01ri2g^([Qq]([0-9]{2,5}|100000)|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$R\bdecision\x12 \n" +
 	"\apart_of\x18\x0f \x01(\tB\a\xbaH\x04r\x02\x18@R\x06partOf\x125\n" +
 	"\x04kind\x18\x10 \x01(\x0e2\x11.plan.v1.TaskKindB\x0e\xbaH\v\x82\x01\b\x10\x01 \x06 \a \bR\x04kind\x12'\n" +
 	"\x05after\x18\x11 \x03(\tB\x11\xbaH\x0e\x92\x01\v\x10d\"\ar\x05\x10\x01\x18\xe8\aR\x05after\x12)\n" +
@@ -31026,9 +31026,9 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\vTaskOverlap\x12\x19\n" +
 	"\btask_ids\x18\x01 \x03(\tR\ataskIds\x12\x14\n" +
 	"\x05codes\x18\x02 \x03(\tR\x05codes\x12\x14\n" +
-	"\x05paths\x18\x03 \x03(\tR\x05paths\"\xc3\x01\n" +
-	"\x15TaskServiceGetRequest\x12\x83\x01\n" +
-	"\atask_id\x18\x01 \x01(\tBj\xbaHg\xc8\x01\x01rb2`^([WwTt][0-9]{1,4}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$R\x06taskId\x12$\n" +
+	"\x05paths\x18\x03 \x03(\tR\x05paths\"\xcc\x01\n" +
+	"\x15TaskServiceGetRequest\x12\x8c\x01\n" +
+	"\atask_id\x18\x01 \x01(\tBs\xbaHp\xc8\x01\x01rk2i^([WwTt]([0-9]{1,5}|100000)|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$R\x06taskId\x12$\n" +
 	"\awish_id\x18\x02 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\x06wishId\";\n" +
 	"\x16TaskServiceGetResponse\x12!\n" +
 	"\x04task\x18\x01 \x01(\v2\r.plan.v1.TaskR\x04task\";\n" +
@@ -31078,9 +31078,9 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\x05patch\x18\x0e \x01(\tR\x05patch\x12\x16\n" +
 	"\x06offset\x18\x0f \x01(\x05R\x06offset\x12\x1f\n" +
 	"\vnext_offset\x18\x10 \x01(\x05R\n" +
-	"nextOffsetJ\x04\b\v\x10\fJ\x04\b\r\x10\x0eR\ttoo_largeR\acommand\"d\n" +
-	"\aTaskRef\x12/\n" +
-	"\x04code\x18\x01 \x01(\tB\x19\xbaH\x16r\x142\x12^[WTwt][0-9]{1,4}$H\x00R\x04code\x12\x1a\n" +
+	"nextOffsetJ\x04\b\v\x10\fJ\x04\b\r\x10\x0eR\ttoo_largeR\acommand\"m\n" +
+	"\aTaskRef\x128\n" +
+	"\x04code\x18\x01 \x01(\tB\"\xbaH\x1fr\x1d2\x1b^[WTwt]([0-9]{1,5}|100000)$H\x00R\x04code\x12\x1a\n" +
 	"\x02id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x00R\x02idB\f\n" +
 	"\x03ref\x12\x05\xbaH\x02\b\x01\"\xef\x01\n" +
 	"\x16TaskServiceDiffRequest\x12,\n" +
@@ -31101,9 +31101,9 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\x16TaskServiceStopRequest\x12$\n" +
 	"\atask_id\x18\x01 \x01(\tB\v\xbaH\b\xc8\x01\x01r\x03\xb0\x01\x01R\x06taskId\"<\n" +
 	"\x17TaskServiceStopResponse\x12!\n" +
-	"\x04task\x18\x01 \x01(\v2\r.plan.v1.TaskR\x04task\"\xe4\x01\n" +
-	"\x16TaskServiceSendRequest\x12\x81\x01\n" +
-	"\atask_id\x18\x01 \x01(\tBh\xbaHe\xc8\x01\x01r`2^^([Ww][0-9]{1,4}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$R\x06taskId\x12 \n" +
+	"\x04task\x18\x01 \x01(\v2\r.plan.v1.TaskR\x04task\"\xed\x01\n" +
+	"\x16TaskServiceSendRequest\x12\x8a\x01\n" +
+	"\atask_id\x18\x01 \x01(\tBq\xbaHn\xc8\x01\x01ri2g^([Ww]([0-9]{1,5}|100000)|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$R\x06taskId\x12 \n" +
 	"\x04text\x18\x02 \x01(\tB\f\xbaH\t\xc8\x01\x01r\x04\x18\xa0\x9c\x01R\x04text\x12$\n" +
 	"\awish_id\x18\x03 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\x06wishId\"C\n" +
 	"\x17TaskServiceSendResponse\x12(\n" +
@@ -31119,9 +31119,9 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\x17TaskServiceStartRequest\x12$\n" +
 	"\atask_id\x18\x01 \x01(\tB\v\xbaH\b\xc8\x01\x01r\x03\xb0\x01\x01R\x06taskId\"=\n" +
 	"\x18TaskServiceStartResponse\x12!\n" +
-	"\x04task\x18\x01 \x01(\v2\r.plan.v1.TaskR\x04task\"\xb3\x02\n" +
-	"\x17TaskServiceWatchRequest\x12\x81\x01\n" +
-	"\atask_id\x18\x01 \x01(\tBh\xbaHe\xc8\x01\x01r`2^^([Ww][0-9]{1,4}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$R\x06taskId\x12$\n" +
+	"\x04task\x18\x01 \x01(\v2\r.plan.v1.TaskR\x04task\"\xbc\x02\n" +
+	"\x17TaskServiceWatchRequest\x12\x8a\x01\n" +
+	"\atask_id\x18\x01 \x01(\tBq\xbaHn\xc8\x01\x01ri2g^([Ww]([0-9]{1,5}|100000)|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$R\x06taskId\x12$\n" +
 	"\tafter_seq\x18\x02 \x01(\x03B\a\xbaH\x04\"\x02(\x00R\bafterSeq\x12\x10\n" +
 	"\x03raw\x18\x03 \x01(\bR\x03raw\x12\x1e\n" +
 	"\x04last\x18\x04 \x01(\x05B\n" +
@@ -31177,7 +31177,7 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\x02by\x18\x03 \x01(\x0e2\x0f.plan.v1.CloserB\b\xbaH\x05\x82\x01\x02\x10\x01R\x02byB\t\n" +
 	"\a_prompt\"@\n" +
 	"\x1bTaskServiceContinueResponse\x12!\n" +
-	"\x04task\x18\x01 \x01(\v2\r.plan.v1.TaskR\x04task\"\xdf\a\n" +
+	"\x04task\x18\x01 \x01(\v2\r.plan.v1.TaskR\x04task\"\xe8\a\n" +
 	"\x18TaskServiceUpdateRequest\x12$\n" +
 	"\atask_id\x18\x01 \x01(\tB\v\xbaH\b\xc8\x01\x01r\x03\xb0\x01\x01R\x06taskId\x12%\n" +
 	"\x05title\x18\x02 \x01(\tB\n" +
@@ -31186,8 +31186,8 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\bprovider\x18\x04 \x01(\x0e2\x11.plan.v1.ProviderB\f\xbaH\t\x82\x01\x06\x10\x01 \x00 \x05H\x02R\bprovider\x88\x01\x01\x12@\n" +
 	"\x05model\x18\x05 \x01(\tB%\xbaH\"r \x18\xc8\x012\x1b^[A-Za-z0-9._:@/\\[\\]() -]*$H\x03R\x05model\x88\x01\x01\x12%\n" +
 	"\apart_of\x18\x06 \x01(\tB\a\xbaH\x04r\x02\x18@H\x04R\x06partOf\x88\x01\x01\x12'\n" +
-	"\x05after\x18\a \x03(\tB\x11\xbaH\x0e\x92\x01\v\x10d\"\ar\x05\x10\x01\x18\xe8\aR\x05after\x12\x87\x01\n" +
-	"\bdecision\x18\b \x01(\tBf\xbaHcra2_^(|[Qq][0-9]{2,3}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$H\x05R\bdecision\x88\x01\x01\x129\n" +
+	"\x05after\x18\a \x03(\tB\x11\xbaH\x0e\x92\x01\v\x10d\"\ar\x05\x10\x01\x18\xe8\aR\x05after\x12\x90\x01\n" +
+	"\bdecision\x18\b \x01(\tBo\xbaHlrj2h^(|[Qq]([0-9]{2,5}|100000)|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$H\x05R\bdecision\x88\x01\x01\x129\n" +
 	"\x0emax_budget_usd\x18\t \x01(\x01B\x0e\xbaH\v\x12\t)\x00\x00\x00\x00\x00\x00\x00\x00H\x06R\fmaxBudgetUsd\x88\x01\x01\x124\n" +
 	"\fwrite_scopes\x18\n" +
 	" \x03(\tB\x11\xbaH\x0e\x92\x01\v\x10d\"\ar\x05\x10\x01\x18\xe8\aR\vwriteScopes\x12;\n" +

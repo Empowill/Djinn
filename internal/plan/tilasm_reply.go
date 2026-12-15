@@ -106,7 +106,7 @@ func unansweredLines(ctx context.Context, r store.Reader, wishID string) (map[st
 		if len(waiting) == 0 {
 			continue
 		}
-		slices.SortFunc(waiting, func(a, b string) int { return cmp.Compare(commentNumber(a), commentNumber(b)) })
+		slices.SortFunc(waiting, CompareCodes)
 		named := strings.Join(waiting[:min(len(waiting), briefUnanswered)], ", ")
 		if len(waiting) > briefUnanswered {
 			named += ", …"
