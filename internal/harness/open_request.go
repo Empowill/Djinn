@@ -251,3 +251,62 @@ func (h *Harness) openAzimaDraft(
 	h.tellLead(ctx, planv1.LeadEventKind_LEAD_EVENT_KIND_MOVE, wish.GetId(), azima.GetCode(), azima.GetCode()+" pushed: "+did)
 	return true
 }
+
+// openedByTask is the request a task of wish opened for branch with the project's skill, as its final note names it:
+// done, in project, its note naming a request of the project's forge and repository. "" when none did (L173: the
+// skill's task named its merge request, nothing recorded it on the azima, and the azima stayed proposed for good).
+func (h *Harness) openedByTask(ctx context.Context, wishID string, project *planv1.Project, branch string) (url, code string) {
+	title := openerTitle(requestKind(forgeOf(ctx, project)), branch)
+	tasks, _ := store.List[*planv1.Task](ctx, h.store, store.Where{"wish_id": wishID})
+	slices.SortFunc(tasks, func(a, b *planv1.Task) int { return plan.CompareCodes(b.GetCode(), a.GetCode()) }) // the last first
+	for _, t := range tasks {
+		if t.GetTitle() != title || t.GetStatus() != planv1.TaskStatus_TASK_STATUS_DONE || t.GetProjectId() != project.GetId() {
+			continue
+		}
+		all := requestURL.FindAllString(h.finalNote(ctx, t.GetId()), -1)
+		for i := len(all) - 1; i >= 0; i-- {
+			if !strayRequest(ctx, project, all[i]) {
+				return all[i], t.GetCode()
+			}
+		}
+	}
+	return "", ""
+}
+
+// adoptOpened records open on azima the request the task that opened it with the project's skill names, when azima
+// records it only proposed, as Djinn does once it hands the opening to that task: it is then followed by its number as
+// any other (L173, A1). It gives the azima as stored then, azima itself when it records nothing new.
+func (h *Harness) adoptOpened(ctx context.Context, wishID string, project *planv1.Project, azima *planv1.Task) *planv1.Task {
+	if azima.GetAzima().GetPr().GetState() != planv1.AzimaPrState_AZIMA_PR_STATE_PROPOSED {
+		return azima
+	}
+	if p := azima.GetProjectId(); p != "" && p != project.GetId() {
+		return azima
+	}
+	branch := azimaBranchName(azima)
+	url, code := h.openedByTask(ctx, wishID, project, branch)
+	if url == "" {
+		return azima
+	}
+	ctx = context.WithoutCancel(ctx)
+	err := h.store.Tx(ctx, func(tx *store.Tx) error {
+		open := &planv1.AzimaPr{Url: url, State: planv1.AzimaPrState_AZIMA_PR_STATE_OPEN}
+		if err := editAzima(ctx, tx, azima.GetId(), func(e *planv1.Azima) { e.Pr = open }); err != nil {
+			return err
+		}
+		return putEvents(ctx, tx, newEvent(azima.GetId(), Event{
+			Kind: planv1.TaskEventKind_TASK_EVENT_KIND_STATUS,
+			Text: fmt.Sprintf("the request of %s, opened by %s: %s", branch, code, url),
+		}))
+	})
+	if err != nil {
+		logx.L().Warn("record the request a task opened", "azima", azima.GetCode(), "url", url, "err", err)
+		return azima
+	}
+	h.notify()
+	now, err := store.Get[*planv1.Task](ctx, h.store, azima.GetId())
+	if err != nil {
+		return azima
+	}
+	return now
+}

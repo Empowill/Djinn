@@ -974,6 +974,35 @@ test("the Tasks tab says where each task's work stands on its way into the wish'
   );
 });
 
+test("work committed says the day it went in, and its branch gone since (L173)", () => {
+  const card = s.renderToStaticMarkup(
+    h(s.WishTask, {
+      task: {
+        id: "W13",
+        code: "W13",
+        title: "Task W13",
+        status: s.TaskStatus.DONE,
+        integration: {
+          state: s.IntegrationState.COMMITTED,
+          branch: "ET-3510-old-role-types",
+          sha: "1a2b3c4d5e6f",
+          reason: "",
+          correctedBy: "",
+          reviewedBy: "",
+          updateTime: { seconds: BigInt(1792000000), nanos: 0 },
+          branchGone: true,
+        },
+      },
+      onStop() {},
+      async onSend() {},
+    }),
+  );
+  assert.match(
+    card,
+    /<p class="wish-task-note wish-task-work work-done">Committed into ET-3510-old-role-types as 1a2b3c4d on [^<]+, branch gone<\/p>/,
+  );
+});
+
 test("a merge git refuses for want of an identity waits, the git config to run said, no conflict", () => {
   // The reason Djinn writes (noIdentity, internal/harness/worktree.go), as W5 of PR #2's CI met it.
   const reason =

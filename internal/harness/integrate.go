@@ -2268,6 +2268,7 @@ func (h *Harness) computedMovesPass(ctx context.Context) {
 			return
 		}
 		if s := wish.GetState(); s == planv1.WishState_WISH_STATE_PAUSED || s == planv1.WishState_WISH_STATE_GRANTED {
+			h.restingAzimaPRs(ctx, wish)
 			continue
 		}
 
@@ -2763,22 +2764,33 @@ func azimaGoal(azima *planv1.Task) string {
 	return azima.GetTitle()
 }
 
-// azimaPartsDoneAndGreen tells whether all parts under azimaID in wishID are done and green.
+// azimaPartsDoneAndGreen tells whether the work under azimaID in wishID is all in its branch: every part settled
+// (plan.Settled), its work committed or with nothing to integrate, one at least committed. A part finished with nothing
+// to integrate holds nothing back: an investigation, a mockup, a task cancelled, stopped, or done with no commit of its
+// own; and so does a watcher, which runs for good (L173: T105 of wish Dew stayed proposed for good, its MR merged, for
+// one task done with nothing to merge). The parts are those that brought work.
 func (h *Harness) azimaPartsDoneAndGreen(ctx context.Context, wishID, azimaID string) (bool, []*planv1.Task) {
 	tasks, err := h.azimaTasks(ctx, wishID, azimaID)
-	if err != nil || len(tasks) == 0 {
+	if err != nil {
 		return false, nil
 	}
+	var parts []*planv1.Task
 	for _, t := range tasks {
-		if t.GetStatus() != planv1.TaskStatus_TASK_STATUS_DONE {
+		if watching(t) {
+			continue
+		}
+		if !plan.Settled(t) {
 			return false, nil
 		}
-		in := t.GetIntegration()
-		if in == nil || in.GetState() != planv1.IntegrationState_INTEGRATION_STATE_COMMITTED {
-			return false, nil
+		switch t.GetIntegration().GetState() {
+		case planv1.IntegrationState_INTEGRATION_STATE_COMMITTED:
+			parts = append(parts, t)
+		case planv1.IntegrationState_INTEGRATION_STATE_UNSPECIFIED:
+		default:
+			return false, nil // Its changes not committed: a review worker commits them, or the person decides.
 		}
 	}
-	return true, tasks
+	return len(parts) > 0, parts
 }
 
 // draftAzimaPR drafts title and description for an azima's PR from its goal and parts.
@@ -2992,6 +3004,7 @@ func (h *Harness) azimaPRPass(
 			return allQuestions
 		}
 		branch := azimaBranchName(azima)
+		azima = h.adoptOpened(ctx, wish.GetId(), project, azima)
 		pr, followed := h.strayAzimaPR(ctx, project, azima, branch)
 		if !followed {
 			pr, followed = h.followedAzimaPR(ctx, project, azima)
@@ -3001,8 +3014,12 @@ func (h *Harness) azimaPRPass(
 		}
 		var ok bool
 		var parts []*planv1.Task
-		if followed {
-			ok, _ = h.azimaPartsDoneAndGreen(ctx, wish.GetId(), azima.GetId())
+		read := false // The forge was asked for its branch's request already in this pass.
+		if !followed {
+			pr, read = h.proposedAzimaPR(ctx, project, azima, branch)
+		}
+		if followed || pr != nil {
+			ok, parts = h.azimaPartsDoneAndGreen(ctx, wish.GetId(), azima.GetId())
 		} else {
 			if commitOf(ctx, repo, "refs/heads/"+branch) == "" {
 				continue
@@ -3016,7 +3033,9 @@ func (h *Harness) azimaPRPass(
 			if ok, parts = h.azimaPartsDoneAndGreen(ctx, wish.GetId(), azima.GetId()); !ok {
 				continue
 			}
-			pr = h.queryForgePR(ctx, repo, project, branch)
+			if !read {
+				pr = h.queryForgePR(ctx, repo, project, branch)
+			}
 		}
 		base := azimaPRBase(ctx, repo, settings, azima)
 
@@ -3100,6 +3119,98 @@ func (h *Harness) azimaPRPass(
 		}
 	}
 	return allQuestions
+}
+
+// requestSlowly is how often Djinn reads on the forge the requests it reads at a slow cadence: those of the wishes
+// paused or granted, and the request of an azima closed that records one only proposed (L173, A1 and A3).
+const requestSlowly = time.Hour
+
+// requestDue tells whether the slow read keyed key (a wish or an azima id) is due, and if so counts it done now.
+func (h *Harness) requestDue(key string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if last, ok := h.requestReads[key]; ok && h.now().Sub(last) < requestSlowly {
+		return false
+	}
+	h.requestReads[key] = h.now()
+	return true
+}
+
+// proposedAzimaPR is the request of azima's branch as the forge reads it by the branch, when azima records one only
+// proposed: a task opened it with the project's skill and its note named none, or a developer opened it by hand. The
+// forge lists a merged or closed one too (glab mr view <branch>, L173), so an azima closed is read as well, at the slow
+// cadence: one still open is read at each pass. nil when the forge finds none, or the read is not due; read tells
+// whether the forge was asked.
+func (h *Harness) proposedAzimaPR(ctx context.Context, project *planv1.Project, azima *planv1.Task, branch string) (pr *forgePR, read bool) {
+	if azima.GetAzima().GetPr().GetState() != planv1.AzimaPrState_AZIMA_PR_STATE_PROPOSED {
+		return nil, false
+	}
+	if p := azima.GetProjectId(); p != "" && p != project.GetId() {
+		return nil, false
+	}
+	if plan.Finished(azima) && !h.requestDue(azima.GetId()) {
+		return nil, false
+	}
+	pr = h.queryForgePR(ctx, project.GetDirectory(), project, branch)
+	if pr == nil || pr.URL == "" || strayRequest(ctx, project, pr.URL) {
+		return nil, true
+	}
+	return pr, true
+}
+
+// restingAzimaPRs reads again, at the slow cadence, the requests the azimas of wish, paused or granted, record open or
+// proposed, and records where each stands: merged, the azima is marked merged; closed, it shows closed. It asks no
+// question, opens nothing, closes no azima and tells the lead nothing: the wish rests (L173, A3: T6 to T9 of a wish
+// granted stayed open in Djinn, their merge requests merged in October).
+func (h *Harness) restingAzimaPRs(ctx context.Context, wish *planv1.Wish) {
+	if h.netHolds() || !h.requestDue("wish:"+wish.GetId()) {
+		return
+	}
+	for _, projectID := range wish.GetProjectIds() {
+		project, err := store.Get[*planv1.Project](ctx, h.store, projectID)
+		if err != nil || !project.GetGit() || project.GetDirectory() == "" {
+			continue
+		}
+		settings, err := plan.LoadSettings(h.home, project)
+		if err != nil {
+			settings = plan.ResolveSettings(nil, nil)
+		}
+		for _, azima := range h.wishAzimas(ctx, wish) {
+			if ctx.Err() != nil {
+				return
+			}
+			s := azima.GetAzima().GetPr().GetState()
+			if s != planv1.AzimaPrState_AZIMA_PR_STATE_OPEN && s != planv1.AzimaPrState_AZIMA_PR_STATE_PROPOSED {
+				continue
+			}
+			azima = h.adoptOpened(ctx, wish.GetId(), project, azima)
+			var pr *forgePR
+			switch azima.GetAzima().GetPr().GetState() {
+			case planv1.AzimaPrState_AZIMA_PR_STATE_OPEN:
+				pr, _ = h.followedAzimaPR(ctx, project, azima)
+			case planv1.AzimaPrState_AZIMA_PR_STATE_PROPOSED:
+				if p := azima.GetProjectId(); p == "" || p == project.GetId() {
+					if pr = h.queryForgePR(ctx, project.GetDirectory(), project, azimaBranchName(azima)); pr != nil && strayRequest(ctx, project, pr.URL) {
+						pr = nil
+					}
+				}
+			}
+			if pr == nil {
+				continue
+			}
+			switch pr.State {
+			case "OPEN":
+				h.recordAzimaPR(ctx, azima, &planv1.AzimaPr{Url: pr.URL, State: planv1.AzimaPrState_AZIMA_PR_STATE_OPEN})
+			case "MERGED":
+				h.markMerged(ctx, azima.GetId(), &planv1.AzimaMerged{
+					Time: timestamppb.New(h.now()), RequestUrl: pr.URL, MainBranch: azimaPRBase(ctx, project.GetDirectory(), settings, azima),
+				}, false)
+				h.recordAzimaPR(ctx, azima, &planv1.AzimaPr{Url: pr.URL, State: planv1.AzimaPrState_AZIMA_PR_STATE_MERGED})
+			case "CLOSED":
+				h.recordAzimaPR(ctx, azima, &planv1.AzimaPr{Url: pr.URL, State: planv1.AzimaPrState_AZIMA_PR_STATE_CLOSED})
+			}
+		}
+	}
 }
 
 // followedAzimaPR is the pull request recorded open for azima, as the forge says it stands now, read by its number:
