@@ -1817,6 +1817,7 @@
   "plan.paused.other": "{count} workers en pause : arrêtés, leur travail gardé jusqu’à ce qu’ils reprennent",
   "sidebar.summoning_circle": "Cercle d’invocation",
   "sidebar.summoning_no_lead": "Aucune session du Djinn ne peut encore démarrer : configurez un agent ici",
+  "summoning.model_latest": "{model}, toujours le plus récent",
   "summoning.models_title": "Modèles par type de worker",
   "summoning.page_detail": "Qui travaille, sur quel compte, avec quel modèle",
   "summoning.title": "Cercle d’invocation",
