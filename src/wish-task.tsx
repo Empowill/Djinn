@@ -849,13 +849,20 @@ export function taskWork(
         tone: "running",
       };
       break;
-    case IntegrationState.COMMITTED:
+    case IntegrationState.COMMITTED: {
       if (!sha && !work.correctedBy && !work.reviewedBy) return undefined;
+      // The day it went in, and whether its branch is gone since (rebased, squashed, deleted): "committed" is a fact
+      // of that day, not where the work stands now.
+      const on = when(work.updateTime);
       out = {
-        text: t("work.committed", { branch: work.branch, sha }),
+        text: on
+          ? t("work.committed_on", { branch: work.branch, sha, date: on })
+          : t("work.committed", { branch: work.branch, sha }),
         tone: "done",
       };
+      if (work.branchGone) out.text += `, ${t("work.branch_gone")}`;
       break;
+    }
     case IntegrationState.CONFLICT:
       out = {
         text: t("work.conflict", { reason: work.reason }),

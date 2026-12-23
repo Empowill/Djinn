@@ -1872,6 +1872,9 @@ message TaskIntegration {
   // For INTEGRATING, the commit check that runs on the batch's merge, by name (lint, test), through the gate of its
   // name, since update_time, its wait for the gate included; empty while Djinn merges or makes the worktree ready.
   string check = 12;
+  // For COMMITTED, its branch is gone since, here and on the remotes, as the freeing pass last found it: rebased,
+  // merged by a squash and deleted. Its work may be in main by its content, under other commits.
+  bool branch_gone = 13;
 }
 
 // IntegrationState is where a task's finished work stands on its way into its wish's integration branch.

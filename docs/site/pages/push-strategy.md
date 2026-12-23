@@ -85,13 +85,14 @@ djinn/T07-the-orchestrator.
 
 Djinn opens it as a draft at the branch's first push, once the branch holds commits main lacks, with no question, as
 an answered proposal would: by the project's skill for opening requests when it has one, else by the forge's command
-line. The Djinn hears what it did. When it could not, once every part of the azima is done and committed, Djinn
-proposes it: *Open a pull request for T07 to main?*, answered **Open pull request** or **Not yet**. A wish pushed per
+line. The Djinn hears what it did. When it could not, once every part of the azima is settled, one at least committed,
+Djinn proposes it (a part with nothing to merge holds nothing back: an investigation, a mockup, a watcher, a task
+cancelled, or done with no commit of its own): *Open a pull request for T07 to main?*, answered **Open pull request** or **Not yet**. A wish pushed per
 wish gets no draft per azima: its one pull request is proposed when the wish settles. Its card follows it:
 
 | The card shows | What it means |
 | --- | --- |
-| **PR proposed** | A task opens it by the project's skill, or Djinn could not open it, or asked you whether to. |
+| **PR proposed** | A task opens it by the project's skill, or Djinn could not open it, or asked you whether to. Once that task ends, the request its final note names is recorded open; otherwise Djinn asks the forge for the branch's request at each pass, and once an hour for an azima closed. |
 | **PR open** | The request is open, as a draft at first; a click opens it on the forge. Each push of the branch updates it. |
 | **PR merged** | Merged into main: the azima is done, once no part of it runs any more. |
 | **PR closed** | Closed on the forge without being merged: the Djinn hears it, and the azima stays open. |

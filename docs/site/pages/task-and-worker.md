@@ -91,9 +91,14 @@ cancelled.
 | Its wish granted, which validates all its azimas | The same, at once, for every task of the wish; a task done or cancelled loses its worktree even with changes not committed | The remote's branch |
 
 Otherwise Djinn never loses work: a worktree with changes not committed stays, with its scratch and branch, and so does
-a local branch with commits found neither in the integration branch nor on the remote. Djinn writes why on the task, and on
-its azima a line per task of the cascade: how far it is, what it freed, what it kept and why; a wish just granted shows
-its cascade in a band under its header (see the wish page). A remote branch is never touched.
+a local branch with commits found neither in the integration branch nor on the remote. Work merged into main by a squash
+is found there by its content: once its azima is validated or its wish granted, a branch that, replayed on the remote's
+main, gives main's own files again holds nothing main lacks, and goes. Djinn writes why on the task, and on
+its azima a line per task of the cascade: how far it is, what it freed, what it kept and why, once, not again at each
+pass for the same reason; a wish just granted shows
+its cascade in a band under its header (see the wish page). A remote branch is never touched. A task's work shows
+**Committed into** its integration branch with the day it went in, and **branch gone** once that branch is found
+neither here nor on the remote: rebased, squashed and deleted since.
 
 A task done is settled: its work merged, with nothing to merge (an investigation, a mockup, a worker that ended done
 with no commit of its own), or dropped when it was marked done by hand. Its worktree goes as soon as it ends: a

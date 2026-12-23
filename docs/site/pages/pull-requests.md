@@ -116,8 +116,12 @@ Once merged, an azima's card shows **PR merged**, and the azima is done, as soon
 watcher that runs for good keeps it open); closed without being merged, it shows **PR closed**, the Djinn hears it, and
 Djinn closes nothing. Djinn reads an open request on the forge again at each pass, by its number, in its own
 repository only, even once its branch is gone; one shown at another project's address, recorded so before, is
-replaced by its branch's own; for an azima already closed, the card follows it, and the Djinn hears nothing of it. Once the watcher said it is merged, or main
-holds every commit of its work, a small mark shows beside its code: **Merged into main**. A task added to the azima
+replaced by its branch's own; for an azima already closed, the card follows it, and the Djinn hears nothing of it. In a
+wish paused or granted, Djinn reads the requests still shown open or proposed once an hour, records them merged or
+closed, and asks nothing. Once the watcher said it is merged, or main
+holds every commit of its work, a small mark shows beside its code: **Merged into main**. An azima whose parts brought
+no commit of their own (investigations, mockups, tasks with nothing to merge) never gets it: the Djinn hears once that
+it has nothing to merge, and closes it once its work is done. A task added to the azima
 afterwards clears it until that work is in main too (see Azima). Per wish, a question still proposing the
 request closes by itself once main holds the branch.
 

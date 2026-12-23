@@ -8849,7 +8849,10 @@ type TaskIntegration struct {
 	Alone bool `protobuf:"varint,11,opt,name=alone,proto3" json:"alone,omitempty"`
 	// For INTEGRATING, the commit check that runs on the batch's merge, by name (lint, test), through the gate of its
 	// name, since update_time, its wait for the gate included; empty while Djinn merges or makes the worktree ready.
-	Check         string `protobuf:"bytes,12,opt,name=check,proto3" json:"check,omitempty"`
+	Check string `protobuf:"bytes,12,opt,name=check,proto3" json:"check,omitempty"`
+	// For COMMITTED, its branch is gone since, here and on the remotes, as the freeing pass last found it: rebased,
+	// merged by a squash and deleted. Its work may be in main by its content, under other commits.
+	BranchGone    bool `protobuf:"varint,13,opt,name=branch_gone,json=branchGone,proto3" json:"branch_gone,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8966,6 +8969,13 @@ func (x *TaskIntegration) GetCheck() string {
 		return x.Check
 	}
 	return ""
+}
+
+func (x *TaskIntegration) GetBranchGone() bool {
+	if x != nil {
+		return x.BranchGone
+	}
+	return false
 }
 
 // IntegrationCommit is a batch of finished work committed into a wish's integration branch, as the journal records
@@ -29977,7 +29987,7 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\voutput_file\x18\n" +
 	" \x01(\tR\n" +
 	"outputFile\x12\x16\n" +
-	"\x06failed\x18\v \x03(\tR\x06failed\"\xa5\x03\n" +
+	"\x06failed\x18\v \x03(\tR\x06failed\"\xc6\x03\n" +
 	"\x0fTaskIntegration\x12/\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x19.plan.v1.IntegrationStateR\x05state\x12\x16\n" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x12\x10\n" +
@@ -29994,7 +30004,9 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	" \x01(\tR\n" +
 	"reviewedBy\x12\x14\n" +
 	"\x05alone\x18\v \x01(\bR\x05alone\x12\x14\n" +
-	"\x05check\x18\f \x01(\tR\x05check\"\xb0\x01\n" +
+	"\x05check\x18\f \x01(\tR\x05check\x12\x1f\n" +
+	"\vbranch_gone\x18\r \x01(\bR\n" +
+	"branchGone\"\xb0\x01\n" +
 	"\x11IntegrationCommit\x12\x17\n" +
 	"\awish_id\x18\x01 \x01(\tR\x06wishId\x12\x1d\n" +
 	"\n" +

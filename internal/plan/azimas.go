@@ -509,11 +509,14 @@ func Finished(t *planv1.Task) bool {
 func Settled(t *planv1.Task) bool { return Finished(t) && !taskMergingOrFailed(t) }
 
 // AllMerged tells whether every azima of a wish among tasks, drafts left out, has its work all in main (Azima.merged),
-// one at least.
+// one at least. An azima closed unmarked waits for nothing: it had nothing to merge, or its work was dropped.
 func AllMerged(tasks []*planv1.Task) bool {
 	n := 0
 	for _, t := range tasks {
 		if !IsAzima(t) || t.GetDraft() {
+			continue
+		}
+		if t.GetAzima().GetMerged() == nil && t.GetStatus() == planv1.TaskStatus_TASK_STATUS_DONE {
 			continue
 		}
 		if t.GetAzima().GetMerged() == nil {
