@@ -98,9 +98,14 @@ when each ends, the workers and the waiting tasks on it, where the next task of 
 runs; [several Claude accounts](#several-claude-accounts) tells it line by line. Then the models: it chooses for each
 kind of worker which model answers the call across all projects: **Djinn (lead)** first, then **Investigation**, **Mockup**, **Ifrit**, **Work**, **Merge
 correction**, **Merge review**, and **Question investigator**. Each dropdown lists only models from providers installed
-and signed in on this machine (unsigned providers appear greyed out with their sign-in command), taking Antigravity's
-models from the agent itself and Claude and Codex models from Djinn's shared price table, shown once by human-readable
-label (such as **Gemini 4 Argon (High)**) while storing and sending the canonical model identifier. The lead row offers
+and signed in on this machine (unsigned providers appear greyed out with their sign-in command), taking each
+agent's models from the agent itself, so that a new model shows up without a new Djinn: Claude Code tells its list
+when Djinn asks (no turn, no cost), Antigravity prints its own; Codex's come from Djinn's shared price table. Djinn keeps
+each list an hour, and keeps the last one for when the agent cannot answer (offline, say); with none kept, the price
+table serves. Claude's list holds its aliases, such as **Claude Opus 5.6, always the newest**: a row on one follows each
+new Opus, as Claude Code resolves it at each start, while a pinned model (**Claude Opus 5.6**) stays put. Each model is
+shown once by human-readable label (such as **Gemini 4 Argon (High)**) while storing and sending the model identifier.
+A model an agent lists but the price table lacks runs all the same; its cost reads "no price in the table". The lead row offers
 Antigravity when the lead runs in a terminal, and shows it greyed out with a tooltip when a driven lead cannot run it.
 Changing the lead row moves the driven Djinn there for its next batch. A Djinn in its terminal keeps its recorded
 session: when the lead row names another agent, the row says which session **Talk to the Djinn** resumes, and

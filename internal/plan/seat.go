@@ -118,21 +118,19 @@ var CircleRowOrder = []planv1.WorkerKind{
 
 // circleModelAliases maps human-readable labels, short aliases, and legacy unverified identifiers to canonical model
 // identifiers in the shared price table (internal/usage/prices.yaml) so Djinn always stores and sends verified IDs.
+// Claude Code's own aliases (opus, sonnet, fable, haiku: claudeAliases) are not here: stored as they are, the agent
+// resolves them to its newest model at each start, which is what a developer who picks one asks for (Q64 A).
 var circleModelAliases = map[string]string{
 	"claude fable 5.2":          "claude-fable-5-2",
 	"claude fable 5.1":          "claude-fable-5-1",
-	"fable":                     "claude-fable-5-2",
 	"claude sonnet 5.6":         "claude-sonnet-5-6",
 	"claude sonnet 5.5":         "claude-sonnet-5-5",
-	"sonnet":                    "claude-sonnet-5-6",
 	"claude sonnet 4.5":         "claude-sonnet-4-5",
 	"claude opus 5.8":           "claude-opus-5-5",
 	"claude-opus-5-8":           "claude-opus-5-5",
 	"claude opus 5.6":           "claude-opus-5-6",
 	"claude opus 5.5":           "claude-opus-5-5",
-	"opus":                      "claude-opus-5-6",
 	"claude haiku 5.5":          "claude-haiku-5-5",
-	"haiku":                     "claude-haiku-5-5",
 	"gpt-5.5":                   "gpt-5.5",
 	"gpt 5.5":                   "gpt-5.5",
 	"gpt-5.3-codex":             "gpt-5.3-codex",
@@ -787,12 +785,10 @@ func CircleProviders(ctx context.Context, djinnHome, userHome, path string, lead
 	return out
 }
 
-// parseAgyModels extracts Antigravity models reported by `agy models` that are present in the shared price table.
-func parseAgyModels(raw string, table *usage.PriceTable) []*planv1.CircleModel {
-	if table == nil {
-		return nil
-	}
-	var out []*planv1.CircleModel
+// parseAgyModels extracts the Antigravity models reported by `agy models`, priced or not: a label is the price
+// table's when it has the model, else what agy prints after the id, else the id.
+func parseAgyModels(raw string, table *usage.PriceTable) []liveModel {
+	var out []liveModel
 	seen := make(map[string]bool)
 	for _, line := range strings.Split(raw, "\n") {
 		line = strings.TrimRight(line, "\r")
@@ -801,42 +797,32 @@ func parseAgyModels(raw string, table *usage.PriceTable) []*planv1.CircleModel {
 		}
 		line = ansiEscapeSeq.ReplaceAllString(line, "")
 		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
 		fields := strings.Fields(line)
 		if len(fields) == 0 {
 			continue
 		}
 		id := fields[0]
-		if id == "" || seen[id] || usage.ProviderForModel(id) != planv1.Provider_PROVIDER_ANTIGRAVITY {
+		if seen[id] || usage.ProviderForModel(id) != planv1.Provider_PROVIDER_ANTIGRAVITY {
 			continue
 		}
-		price, ok := table.Models[id]
-		if !ok {
-			continue
+		var label string
+		if table != nil {
+			label = table.Models[id].Label
 		}
-		label := price.Label
 		if rest := strings.TrimSpace(strings.TrimPrefix(line, id)); rest != "" && rest != "(default)" {
 			label = rest
 		}
-		if label == "" {
-			label = id
-		}
 		seen[id] = true
-		out = append(out, &planv1.CircleModel{
-			Id:       id,
-			Label:    label,
-			Provider: planv1.Provider_PROVIDER_ANTIGRAVITY,
-		})
+		out = append(out, liveModel{ID: id, Label: cmp.Or(label, id)})
 	}
 	return out
 }
 
-// CircleModels returns the models offered in the Summoning Circle for signed-in providers: from `agy models` where the
-// agent CLI can report its models (intersected with the shared price table), and from internal/usage/prices.yaml for
-// providers whose CLI has no model-listing command. Providers that are not signed in are never offered as choices.
-func CircleModels(ctx context.Context, providers []*planv1.CircleProvider, userHome, path string) []*planv1.CircleModel {
+// CircleModels returns the models offered in the Summoning Circle for signed-in providers: each agent's own list
+// where its command line tells one (Claude Code's initialize, agy models), kept in home for an hour and when the
+// command fails (circle_models.go), and the shared price table (internal/usage/prices.yaml) for an agent that tells
+// none (Codex) or has never told one. Providers that are not signed in are never offered as choices.
+func CircleModels(ctx context.Context, providers []*planv1.CircleProvider, home, userHome, path string) []*planv1.CircleModel {
 	table, err := usage.DefaultTable()
 	if err != nil {
 		return nil
@@ -847,26 +833,52 @@ func CircleModels(ctx context.Context, providers []*planv1.CircleProvider, userH
 			signedIn[cp.GetProvider()] = true
 		}
 	}
-	var agyModels []*planv1.CircleModel
-	if signedIn[planv1.Provider_PROVIDER_ANTIGRAVITY] {
-		if command, err := lookProgram(providerPrograms[planv1.Provider_PROVIDER_ANTIGRAVITY], path); err == nil {
+	readers := map[planv1.Provider]func(command string) ([]liveModel, error){
+		planv1.Provider_PROVIDER_CLAUDE: func(command string) ([]liveModel, error) {
+			return readClaudeModels(ctx, command, userHome, path, table)
+		},
+		planv1.Provider_PROVIDER_ANTIGRAVITY: func(command string) ([]liveModel, error) {
 			var buf bytes.Buffer
-			if runProviderCmd(ctx, command, []string{"models"}, userHome, path, nil, &buf) == nil {
-				agyModels = parseAgyModels(buf.String(), table)
+			if err := runProviderCmd(ctx, command, []string{"models"}, userHome, path, nil, &buf); err != nil {
+				return nil, err
 			}
-		}
+			return parseAgyModels(buf.String(), table), nil
+		},
 	}
-	catalog := table.Catalog()
-	var out []*planv1.CircleModel
-	agyAdded := false
-	for _, m := range catalog {
-		if !signedIn[m.GetProvider()] {
+	live := make(map[planv1.Provider][]*planv1.CircleModel)
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for p, read := range readers {
+		if !signedIn[p] {
 			continue
 		}
-		if m.GetProvider() == planv1.Provider_PROVIDER_ANTIGRAVITY && len(agyModels) > 0 {
-			if !agyAdded {
-				out = append(out, agyModels...)
-				agyAdded = true
+		wg.Go(func() {
+			models, ok := liveModels(home, p, func() ([]liveModel, error) {
+				command, err := lookProgram(providerPrograms[p], path)
+				if err != nil {
+					return nil, err
+				}
+				return read(command)
+			})
+			if ok {
+				mu.Lock()
+				live[p] = circleModelsOf(p, models)
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	var out []*planv1.CircleModel
+	added := make(map[planv1.Provider]bool)
+	for _, m := range table.Catalog() {
+		p := m.GetProvider()
+		if !signedIn[p] {
+			continue
+		}
+		if models, ok := live[p]; ok {
+			if !added[p] {
+				out = append(out, models...)
+				added[p] = true
 			}
 			continue
 		}
@@ -887,10 +899,12 @@ func (s *LeadService) circleState(ctx context.Context) ([]*planv1.CircleProvider
 	}
 	leadDriven := s.Wishes.drive() != nil || readSettings(djinnHome).GetLeadDriven()
 	providers := CircleProviders(ctx, djinnHome, userHome, path, leadDriven)
-	models := CircleModels(ctx, providers, userHome, path)
+	models := CircleModels(ctx, providers, djinnHome, userHome, path)
 	return providers, models
 }
 
+// validateSharedModel accepts an empty model, one of the price table, one of Claude Code's aliases, or one an agent
+// listed (liveModels): a model without a price runs, its cost unknown.
 func validateSharedModel(model string) error {
 	if model == "" {
 		return nil
@@ -899,10 +913,10 @@ func validateSharedModel(model string) error {
 	if err != nil {
 		return err
 	}
-	if _, ok := table.Models[model]; !ok {
-		return fmt.Errorf("unknown model %q: not in the shared model table", model)
+	if _, ok := table.Models[model]; ok || slices.Contains(claudeAliases, model) || liveListed(model) {
+		return nil
 	}
-	return nil
+	return fmt.Errorf("unknown model %q: no agent listed it, and it is not in the shared model table", model)
 }
 
 // LeadLimit is the usage limit the lead Djinn drives hit, and where it may move, until a batch ends its turn or it

@@ -478,8 +478,10 @@
                   Where you choose which spirit answers the call: one row per kind of worker (<span class="chip ghost kind-lead">Djinn the lead</span>, <span class="chip ghost kind-inv">investigation</span>,
                   <span class="chip ghost kind-mock">mockup</span>, <span class="chip ghost kind-ifrit">ifrit</span>, <span class="chip ghost kind-work">work</span>, <span class="chip ghost kind-fix">merge correction</span>, <span class="chip ghost kind-fix">merge review</span>, and <span class="chip ghost kind-inv">question investigator</span>), for all projects. Only
                   providers installed and signed in on this machine are offered as choices (unsigned providers appear greyed
-                  out with their sign-in command), models come from the agent itself (<code>agy models</code>) and Djinn's
-                  shared price table, and the lead row offers Antigravity when the lead runs in a terminal (or shows a
+                  out with their sign-in command), models come from the agent itself (Claude Code's list, aliases such as
+                  <code>opus</code> that follow the newest model among them, and <code>agy models</code>), kept for when it
+                  cannot answer, else from Djinn's shared price table (Codex's), so a new model shows up without a new Djinn;
+                  a model without a price runs, its cost unknown; and the lead row offers Antigravity when the lead runs in a terminal (or shows a
                   tooltip when a driven lead cannot). Every row but the lead offers <strong>Same as lead</strong> by default, a
                   model choice of its own that the project's settings never fill
                   (<code>djinn lead get-circle</code>, <code>djinn lead set-circle</code>), and <code>djinn task update-models</code>

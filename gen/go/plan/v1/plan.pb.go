@@ -21706,7 +21706,10 @@ type CircleModel struct {
 	// The display label shown in the Summoning Circle (e.g. "Claude Sonnet 5.5", "Gemini 4 Argon (High)").
 	Label string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
 	// The provider that runs this model.
-	Provider      Provider `protobuf:"varint,3,opt,name=provider,proto3,enum=plan.v1.Provider" json:"provider,omitempty"`
+	Provider Provider `protobuf:"varint,3,opt,name=provider,proto3,enum=plan.v1.Provider" json:"provider,omitempty"`
+	// The id is an alias its agent resolves at each start to its newest model of that family (Claude Code's opus,
+	// sonnet, fable, haiku): label names the model it resolves to now. A seat on it follows each new release.
+	Latest        bool `protobuf:"varint,4,opt,name=latest,proto3" json:"latest,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -21760,6 +21763,13 @@ func (x *CircleModel) GetProvider() Provider {
 		return x.Provider
 	}
 	return Provider_PROVIDER_UNSPECIFIED
+}
+
+func (x *CircleModel) GetLatest() bool {
+	if x != nil {
+		return x.Latest
+	}
+	return false
 }
 
 type CircleProvider struct {
@@ -30965,11 +30975,12 @@ const file_plan_v1_plan_proto_rawDesc = "" +
 	"\aaccount\x18\x03 \x01(\tB#\xbaH \xd8\x01\x01r\x1b2\x19^[a-z0-9][a-z0-9-]{0,31}$R\aaccount\"T\n" +
 	"\x17LeadServiceMoveResponse\x12%\n" +
 	"\x04seat\x18\x01 \x01(\v2\x11.plan.v1.LeadSeatR\x04seat\x12\x12\n" +
-	"\x04note\x18\x02 \x01(\tR\x04note\"b\n" +
+	"\x04note\x18\x02 \x01(\tR\x04note\"z\n" +
 	"\vCircleModel\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12-\n" +
-	"\bprovider\x18\x03 \x01(\x0e2\x11.plan.v1.ProviderR\bprovider\"\xe0\x01\n" +
+	"\bprovider\x18\x03 \x01(\x0e2\x11.plan.v1.ProviderR\bprovider\x12\x16\n" +
+	"\x06latest\x18\x04 \x01(\bR\x06latest\"\xe0\x01\n" +
 	"\x0eCircleProvider\x12-\n" +
 	"\bprovider\x18\x01 \x01(\x0e2\x11.plan.v1.ProviderR\bprovider\x12\x1b\n" +
 	"\tsigned_in\x18\x02 \x01(\bR\bsignedIn\x12#\n" +

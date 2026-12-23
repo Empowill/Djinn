@@ -5280,6 +5280,9 @@ message CircleModel {
   string label = 2;
   // The provider that runs this model.
   Provider provider = 3;
+  // The id is an alias its agent resolves at each start to its newest model of that family (Claude Code's opus,
+  // sonnet, fable, haiku): label names the model it resolves to now. A seat on it follows each new release.
+  bool latest = 4;
 }
 
 message CircleProvider {

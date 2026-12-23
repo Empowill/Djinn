@@ -1034,9 +1034,18 @@ test("the Summoning Circle lists one global row per kind of worker, shows each m
     s.canonicalModelId("Gemini 4 Argon (High)"),
     "gemini-4-argon-high",
   );
-  assert.equal(s.canonicalModelId("sonnet"), "claude-sonnet-5-6");
-  assert.equal(s.canonicalModelId("fable"), "claude-fable-5-2");
-  assert.equal(s.canonicalModelId("opus"), "claude-opus-5-6");
+  // Claude Code's aliases stay as they are: the agent resolves them to its newest model at each start (Q64 A).
+  assert.equal(s.canonicalModelId("sonnet"), "sonnet");
+  assert.equal(s.canonicalModelId("opus"), "opus");
+  assert.equal(s.canonicalModelId("Claude Opus 5.6"), "claude-opus-5-6");
+  assert.equal(
+    s.modelLabel({ id: "opus", label: "Claude Opus 5.6", latest: true }),
+    "Claude Opus 5.6, always the newest",
+  );
+  assert.equal(
+    s.modelLabel({ id: "claude-opus-5-6", label: "Claude Opus 5.6" }),
+    "Claude Opus 5.6",
+  );
   assert.equal(s.shortModel("Gemini 4 Argon (High)"), "gemini 4 argon");
 });
 
