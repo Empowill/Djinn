@@ -81,12 +81,15 @@ export const DEFAULT_CIRCLE_PROVIDERS: readonly CircleProvider[] = [
 ];
 
 const MODEL_ALIASES: Readonly<Record<string, string>> = {
-  fable: "claude-fable-5-1",
+  fable: "claude-fable-5-2",
+  "claude fable 5.2": "claude-fable-5-2",
   "claude fable 5.1": "claude-fable-5-1",
-  sonnet: "claude-sonnet-5-5",
+  sonnet: "claude-sonnet-5-6",
+  "claude sonnet 5.6": "claude-sonnet-5-6",
   "claude sonnet 5.5": "claude-sonnet-5-5",
   "claude sonnet 4.5": "claude-sonnet-4-5",
-  opus: "claude-opus-5-5",
+  opus: "claude-opus-5-6",
+  "claude opus 5.6": "claude-opus-5-6",
   "claude opus 5.5": "claude-opus-5-5",
   "claude opus 5.8": "claude-opus-5-5",
   "claude-opus-5-8": "claude-opus-5-5",

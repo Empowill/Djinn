@@ -980,8 +980,8 @@ func TestProjectShow(t *testing.T) {
 		"install=go tool task install REPOSITORY, install_questions=always DEFAULT, install_builds=true DEFAULT, push=standard DEFAULT, push_strategy=wish DEFAULT, babysit=true DEFAULT, watch_commands= DEFAULT, serve_commands= DEFAULT, gates_off= DEFAULT, config_branch= DEFAULT"; got != want {
 		t.Errorf("both files: %s; want %s", got, want)
 	}
-	if p, m, ok := ResolveWorkerSeat(home, planv1.WorkerKind_WORKER_KIND_WORK); !ok || p != planv1.Provider_PROVIDER_CLAUDE || m != "claude-sonnet-5-5" {
-		t.Errorf("migrated work seat = (%v, %q, %v); want (PROVIDER_CLAUDE, claude-sonnet-5-5, true)", p, m, ok)
+	if p, m, ok := ResolveWorkerSeat(home, planv1.WorkerKind_WORKER_KIND_WORK); !ok || p != planv1.Provider_PROVIDER_CLAUDE || m != "claude-sonnet-5-6" {
+		t.Errorf("migrated work seat = (%v, %q, %v); want (PROVIDER_CLAUDE, claude-sonnet-5-6, true)", p, m, ok)
 	}
 
 	// A malformed file is a problem shown, not a failure: the other file still counts.

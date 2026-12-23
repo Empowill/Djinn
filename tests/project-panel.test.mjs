@@ -1034,8 +1034,9 @@ test("the Summoning Circle lists one global row per kind of worker, shows each m
     s.canonicalModelId("Gemini 4 Argon (High)"),
     "gemini-4-argon-high",
   );
-  assert.equal(s.canonicalModelId("sonnet"), "claude-sonnet-5-5");
-  assert.equal(s.canonicalModelId("fable"), "claude-fable-5-1");
+  assert.equal(s.canonicalModelId("sonnet"), "claude-sonnet-5-6");
+  assert.equal(s.canonicalModelId("fable"), "claude-fable-5-2");
+  assert.equal(s.canonicalModelId("opus"), "claude-opus-5-6");
   assert.equal(s.shortModel("Gemini 4 Argon (High)"), "gemini 4 argon");
 });
 
