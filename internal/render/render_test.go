@@ -902,6 +902,14 @@ func TestPage(t *testing.T) {
 			french(t, "work.committed", map[string]string{"branch": "feat/x", "sha": "1a2b3c4d"})) {
 			t.Error("the French page does not say where the work stands")
 		}
+		// Committed is a fact of its day: the day says it, and its branch gone since says so (L173, A5).
+		gone := &planv1.Task{Id: "t9", Code: "W9", Status: done, Integration: &planv1.TaskIntegration{
+			State: planv1.IntegrationState_INTEGRATION_STATE_COMMITTED, Branch: "ET-3510-old-role-types", Sha: "1a2b3c4d5e",
+			UpdateTime: timestamppb.New(time.Date(2026, 10, 14, 9, 0, 0, 0, time.UTC)), BranchGone: true,
+		}}
+		if got, _ := Work(gone, nil, Translator("en")); got != "Committed into ET-3510-old-role-types as 1a2b3c4d on 2026-10-14, branch gone" {
+			t.Errorf("work of a branch gone = %q", got)
+		}
 	})
 
 	// A failed merge shows being fixed, orange, while its correction works; red when no correction

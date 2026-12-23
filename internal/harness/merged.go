@@ -22,7 +22,8 @@ import (
 //     what one of its tasks opened) printed its done line after the last of its work ended; or the integration found
 //     it merged on the forge (azimaPRPass), as it already looks. No forge is asked more than that.
 //   - its commits: its own branch and the branch of each of its done tasks, with the commit each was merged as, are all
-//     in the remote's main, fetched at most once each merge_main_minutes by this look, or by the merge of main.
+//     in the remote's main, fetched at most once each merge_main_minutes by this look, or by the merge of main. Work
+//     that brought no commit of its own is not merged by its commits: the lead hears it has nothing to merge (A4).
 // Work added to the azima clears it (reopenAzima); its end lets Djinn look again. The lead hears it once it turns on.
 
 // fetchedKey keys a fetch of main made in a pass: by repository and ref.
@@ -47,6 +48,10 @@ func (h *Harness) lookMerged(ctx context.Context, wish *planv1.Wish, now bool, f
 			continue
 		}
 		m := requestMerged(azima, tasks, work)
+		if m == nil && work.nothingOwn() {
+			h.tellNothingToMerge(ctx, azima)
+			continue
+		}
 		if m == nil {
 			m = h.commitsInMain(ctx, wish, azima, work, now, fetched)
 		}
@@ -54,6 +59,52 @@ func (h *Harness) lookMerged(ctx context.Context, wish *planv1.Wish, now bool, f
 			h.markMerged(ctx, azima.GetId(), m, true)
 		}
 	}
+}
+
+// nothingOwn tells whether no done task of the work brought anything to integrate: each has no integration record (an
+// investigation, a mockup, a task done with no commit of its own, its work dropped). Such work is in main from the
+// start, its branches main's history (L173, A4: nine azimas of investigations, mockups and tasks with no commit were
+// said merged into main at the first fetch). Changes left not committed are work: a review worker commits them.
+func (w azimaWork) nothingOwn() bool {
+	return !slices.ContainsFunc(w.done, func(t *planv1.Task) bool { return t.GetIntegration() != nil })
+}
+
+// nothingToMergeLine is the event of an azima whose work brought no commit of its own, and the lead's line about it.
+const nothingToMergeLine = "nothing to merge into main: no part brought a commit of its own"
+
+// tellNothingToMerge tells the lead, once, that azima, its work settled, brought no commit to merge into main: Djinn
+// marks nothing, and the lead closes it once its work is done (an investigation read, a mockup chosen).
+// An azima closed already hears nothing. The event it writes on the azima keeps it told across a restart.
+func (h *Harness) tellNothingToMerge(ctx context.Context, azima *planv1.Task) {
+	h.mu.Lock()
+	told := h.nothingTold[azima.GetId()]
+	h.nothingTold[azima.GetId()] = true
+	h.mu.Unlock()
+	if told || plan.Finished(azima) {
+		return
+	}
+	said := false
+	_ = store.Latest(ctx, h.store, store.Where{"task_id": azima.GetId()}, func(e *planv1.TaskEvent) bool {
+		said = e.GetKind() == planv1.TaskEventKind_TASK_EVENT_KIND_STATUS && e.GetText() == nothingToMergeLine
+		return !said
+	})
+	if said {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	err := h.store.Tx(ctx, func(tx *store.Tx) error {
+		if err := tx.Journal(actorHarness, methodAzimaBranch, azima); err != nil {
+			return err
+		}
+		return putEvents(ctx, tx, newEvent(azima.GetId(), Event{Kind: planv1.TaskEventKind_TASK_EVENT_KIND_STATUS, Text: nothingToMergeLine}))
+	})
+	if err != nil {
+		logx.L().Error("record an azima with nothing to merge", "azima", azima.GetCode(), "err", err)
+		return
+	}
+	h.notify()
+	h.tellLead(ctx, planv1.LeadEventKind_LEAD_EVENT_KIND_MOVE, azima.GetWishId(), azima.GetCode(),
+		fmt.Sprintf("Djinn: %s has nothing to merge into main, no part brought a commit of its own: close it once its work is done.", azima.GetCode()))
 }
 
 // azimaWork is the work part of an azima: its done tasks, the watchers of its requests, and when the last of its work
@@ -269,7 +320,7 @@ func mergedLine(azima *planv1.Task, m *planv1.AzimaMerged, tasks []*planv1.Task)
 	}
 	var left []string
 	for _, t := range tasks {
-		if plan.IsAzima(t) && !t.GetDraft() && t.GetAzima().GetMerged() == nil {
+		if plan.IsAzima(t) && !t.GetDraft() && t.GetAzima().GetMerged() == nil && t.GetStatus() != planv1.TaskStatus_TASK_STATUS_DONE {
 			left = append(left, t.GetCode())
 		}
 	}

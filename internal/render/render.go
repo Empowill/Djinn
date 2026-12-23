@@ -1086,6 +1086,12 @@ func Work(t *planv1.Task, code func(id string) string, tr func(string, ...string
 			return "", ""
 		}
 		text, class = tr("work.committed", "branch", in.GetBranch(), "sha", ShortSha(in.GetSha())), "ok"
+		if at := in.GetUpdateTime(); at != nil {
+			text = tr("work.committed_on", "branch", in.GetBranch(), "sha", ShortSha(in.GetSha()), "date", at.AsTime().UTC().Format("2006-01-02"))
+		}
+		if in.GetBranchGone() {
+			text += ", " + tr("work.branch_gone")
+		}
 	case planv1.IntegrationState_INTEGRATION_STATE_CONFLICT:
 		text, class = tr("work.conflict", "reason", in.GetReason()), "fail"
 	case planv1.IntegrationState_INTEGRATION_STATE_RED:

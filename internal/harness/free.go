@@ -143,6 +143,12 @@ type freed struct {
 	// up to queue it (recoverTeardowns).
 	unqueued bool
 	kept     []kept
+	// inMain: a worktree or a branch went though its commits are found nowhere else, its content already in main
+	// (contentInMain).
+	inMain bool
+	// gone tells, for work committed, whether its integration branch is gone, here and on the remotes; nil when the
+	// pass did not look.
+	gone *bool
 }
 
 // kept is a part of a task the pass kept, and why: the window's band reads the part and the reason, the log the text.
@@ -584,6 +590,11 @@ func (h *Harness) freeTask(ctx context.Context, j freeJob) freed {
 			why: keepWhy{reason: machinev1.DiskFreeingReason_DISK_FREEING_REASON_NO_PROJECT, detail: dir}})
 	}
 	safe := h.safeTips(ctx, t, !branchCut)
+	inMain := h.contentInMain(ctx, j, t)
+	if t.GetIntegration().GetState() == planv1.IntegrationState_INTEGRATION_STATE_COMMITTED && isDir(dir) {
+		gone := branchGone(ctx, dir, t.GetIntegration().GetBranch())
+		got.gone = &gone
+	}
 	treeKept := len(got.kept) > 0
 	var saved []string // The heads of the worktrees removed, none of their commits unsaved.
 	// Forced by a grant, it is forced still as stored now; djinn task clean-finished --force forces any it cleans.
@@ -593,6 +604,10 @@ func (h *Harness) freeTask(ctx context.Context, j freeJob) freed {
 			break
 		}
 		why, head := holdsWork(ctx, dir, wt, safe, force)
+		if why.reason == machinev1.DiskFreeingReason_DISK_FREEING_REASON_UNPUSHED && onBranch(ctx, dir, head, t.GetBranch()) && inMain(head) {
+			// On its branch only: a detached head's commits are named by no branch, and stay (Q957).
+			why, got.inMain = keepWhy{}, true
+		}
 		if !why.none() && !(force && onBranch(ctx, dir, head, t.GetBranch())) {
 			got.kept, treeKept = append(got.kept, kept{part: machinev1.DiskFreeingPart_DISK_FREEING_PART_WORKTREE, why: why}), true
 			break
@@ -635,7 +650,11 @@ func (h *Harness) freeTask(ctx context.Context, j freeJob) freed {
 	}
 	// Its worktree's head was counted against the same safe tips a moment ago: no need to count it again.
 	if !slices.Contains(saved, tip) {
-		if why := unsaved(ctx, dir, tip, safe); !why.none() {
+		why := unsaved(ctx, dir, tip, safe)
+		if why.reason == machinev1.DiskFreeingReason_DISK_FREEING_REASON_UNPUSHED && inMain(tip) {
+			why, got.inMain = keepWhy{}, true
+		}
+		if !why.none() {
 			got.kept = append(got.kept, branch(why))
 			return got
 		}
@@ -646,6 +665,59 @@ func (h *Harness) freeTask(ctx context.Context, j freeJob) freed {
 	}
 	got.branchCut = true
 	return got
+}
+
+// contentInMain is how the pass tells, for task t of job j, a commit whose content is in main already: replayed on
+// the project's main, as the remote holds it, it gives main's tree again (git merge-tree --write-tree). Work merged by
+// a squash is in main though none of its commits is (L173, A5: W13, W82 and W116 of wish Dew, their azima validated,
+// kept for good, an event at each pass). Only for a task whose azima is validated or whose wish is granted, and only
+// once its commits were counted unsaved: it says false for any other, and whenever git cannot tell.
+func (h *Harness) contentInMain(ctx context.Context, j freeJob, t *planv1.Task) func(tip string) bool {
+	if !cascade(j.rule) || !j.project.GetGit() {
+		return func(string) bool { return false }
+	}
+	dir := j.project.GetDirectory()
+	var ref string
+	looked := false
+	return func(tip string) bool {
+		if tip == "" {
+			return false
+		}
+		if !looked {
+			looked = true
+			settings, err := plan.LoadSettings(h.home, j.project)
+			if err != nil {
+				settings = plan.ResolveSettings(nil, nil)
+			}
+			if _, r, err := mainRef(ctx, dir, settings.MainBranch); err == nil && commitOf(ctx, dir, r) != "" {
+				ref = r
+			}
+		}
+		if ref == "" {
+			return false
+		}
+		merged, err := git(ctx, dir, "merge-tree", "--write-tree", ref, tip)
+		if err != nil {
+			return false // A conflict, or a git older than 2.38: its work is not known to be in main.
+		}
+		tree, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", ref+"^{tree}")
+		first, _, _ := strings.Cut(strings.TrimSpace(merged), "\n")
+		in := err == nil && tree != "" && first == tree
+		if in {
+			logx.L().Info("work found in main by its content", "loop", "free", "task", t.GetCode(), "tip", short8(tip), "main", ref)
+		}
+		return in
+	}
+}
+
+// branchGone tells whether branch is found neither in the repository of dir nor on any of its remotes: the branch a
+// task's work was committed into, rebased, squashed and deleted since (L173: ET-3510-old-role-types of wish Dew).
+func branchGone(ctx context.Context, dir, branch string) bool {
+	if branch == "" {
+		return false
+	}
+	out, err := git(ctx, dir, "for-each-ref", "--count=1", "--format=%(refname)", "refs/heads/"+branch, "refs/remotes/*/"+branch)
+	return err == nil && strings.TrimSpace(out) == ""
 }
 
 // safeTips are the commits whose history holds work safely: the integration branch t merged into, the branches of its
@@ -778,6 +850,9 @@ func freeText(j freeJob, got freed) string {
 			parts = append(parts, "branch "+b+" kept")
 		}
 	}
+	if got.inMain {
+		parts = append(parts, "its commits are found nowhere else, but its work is in main by its content")
+	}
 	for _, k := range got.kept {
 		parts = append(parts, k.String())
 	}
@@ -808,7 +883,8 @@ func azimaFreeLine(a *machinev1.DiskFreeingAzima, t *planv1.Task, got freed) str
 // azima the cascade's line; a kept task is logged with why.
 func (h *Harness) recordFreed(ctx context.Context, j freeJob, got freed, azimaLine string) {
 	text := freeText(j, got)
-	if text == "" && azimaLine == "" {
+	gone := got.gone != nil && *got.gone != j.task.GetIntegration().GetBranchGone()
+	if text == "" && azimaLine == "" && !gone {
 		return
 	}
 	if len(got.kept) > 0 {
@@ -832,6 +908,11 @@ func (h *Harness) recordFreed(ctx context.Context, j freeJob, got freed, azimaLi
 		if got.scratch && t.GetScratch() != "" && len(h.freeScratch(t)) == 0 {
 			t.Scratch, changed = "", true
 		}
+		if in := t.GetIntegration(); got.gone != nil && in.GetState() == planv1.IntegrationState_INTEGRATION_STATE_COMMITTED &&
+			in.GetBranchGone() != *got.gone {
+			t.Integration = proto.CloneOf(in)
+			t.Integration.BranchGone, changed = *got.gone, true
+		}
 		if got.worktree || got.scratch || got.branchCut {
 			f := proto.CloneOf(t.GetFreed())
 			if f == nil || got.worktree || got.scratch {
@@ -851,12 +932,14 @@ func (h *Harness) recordFreed(ctx context.Context, j freeJob, got freed, azimaLi
 				return err
 			}
 		}
-		if text != "" {
+		// Kept again for the same reason, nothing freed: said already, on the task and its azima.
+		again := text != "" && len(got.kept) > 0 && !got.worktree && !got.scratch && !got.branchCut && saidLast(ctx, tx, t.GetId(), text)
+		if text != "" && !again {
 			if err := putEvents(ctx, tx, newEvent(t.GetId(), Event{Kind: planv1.TaskEventKind_TASK_EVENT_KIND_STATUS, Text: text})); err != nil {
 				return err
 			}
 		}
-		if azimaLine != "" && j.azima != nil {
+		if azimaLine != "" && j.azima != nil && !again {
 			return putEvents(ctx, tx, newEvent(j.azima.GetId(), Event{Kind: planv1.TaskEventKind_TASK_EVENT_KIND_STATUS, Text: azimaLine}))
 		}
 		return nil
@@ -864,6 +947,21 @@ func (h *Harness) recordFreed(ctx context.Context, j freeJob, got freed, azimaLi
 	if err != nil {
 		logx.L().Error("record a finished task's folders freed", "loop", "free", "task", j.task.GetCode(), "err", err)
 	}
+}
+
+// saidLast tells whether text is the last status event of the task id: the pass that keeps the same thing for the same
+// reason does not write it again, nor its azima's line (L173: "branch w13-… kept: 2 commits found neither in … nor on the remote", once every
+// pass for weeks).
+func saidLast(ctx context.Context, r store.Reader, id, text string) bool {
+	said := false
+	_ = store.Latest(ctx, r, store.Where{"task_id": id}, func(e *planv1.TaskEvent) bool {
+		if e.GetKind() != planv1.TaskEventKind_TASK_EVENT_KIND_STATUS {
+			return true
+		}
+		said = e.GetText() == text
+		return false
+	})
+	return said
 }
 
 // methodFree journals what the freeing pass changes of a task.
