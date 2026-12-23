@@ -1817,6 +1817,7 @@
   "plan.paused.other": "{count} workers paused: stopped, their work kept until they go on",
   "sidebar.summoning_circle": "Summoning Circle",
   "sidebar.summoning_no_lead": "No session of the Djinn can start yet: set up an agent here",
+  "summoning.model_latest": "{model}, always the newest",
   "summoning.models_title": "Models by worker kind",
   "summoning.page_detail": "Who works, on which account, with which model",
   "summoning.title": "Summoning Circle",

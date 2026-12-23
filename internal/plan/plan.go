@@ -195,6 +195,8 @@ func Handlers(s *store.Store, opts ...Option) map[string]http.Handler {
 		opt(&o)
 	}
 	out := map[string]http.Handler{}
+	// The models the agents listed, so that a task spawned before the Circle opens may name one (circle_models.go).
+	LoadLiveModels(o.home)
 	opt := connect.WithInterceptors(WorkerGuard, Validate)
 	p, h := planv1connect.NewProjectServiceHandler(&Projects{Store: s, Home: o.home, Pusher: o.pusher, NameMax: o.nameMax}, opt)
 	out[p] = h

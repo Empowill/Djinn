@@ -49,6 +49,8 @@ export interface CircleModel {
   readonly id: string;
   readonly label: string;
   readonly provider: Provider;
+  // An alias its agent resolves to its newest model at each start: label names the model it resolves to now.
+  readonly latest?: boolean;
 }
 
 export interface CircleProvider {
@@ -80,17 +82,18 @@ export const DEFAULT_CIRCLE_PROVIDERS: readonly CircleProvider[] = [
   },
 ];
 
+// Claude Code's own aliases (opus, sonnet, fable, haiku) are not here: a seat keeps them as they are, and the agent
+// resolves them to its newest model at each start (Q64 A).
 const MODEL_ALIASES: Readonly<Record<string, string>> = {
-  fable: "claude-fable-5-1",
+  "claude fable 5.2": "claude-fable-5-2",
   "claude fable 5.1": "claude-fable-5-1",
-  sonnet: "claude-sonnet-5-5",
+  "claude sonnet 5.6": "claude-sonnet-5-6",
   "claude sonnet 5.5": "claude-sonnet-5-5",
   "claude sonnet 4.5": "claude-sonnet-4-5",
-  opus: "claude-opus-5-5",
+  "claude opus 5.6": "claude-opus-5-6",
   "claude opus 5.5": "claude-opus-5-5",
   "claude opus 5.8": "claude-opus-5-5",
   "claude-opus-5-8": "claude-opus-5-5",
-  haiku: "claude-haiku-5-5",
   "claude haiku 5.5": "claude-haiku-5-5",
   "gpt-5.5": "gpt-5.5",
   "gpt-5.3 codex": "gpt-5.3-codex",
@@ -111,6 +114,12 @@ const MODEL_ALIASES: Readonly<Record<string, string>> = {
   "gemini-3.8-pro-high": "gemini-4-argon-high",
   pro: "gemini-4-argon-high",
 };
+
+// modelLabel is how the Circle names a model: an alias that follows the newest model says so beside the one it
+// names now.
+export function modelLabel(m: CircleModel): string {
+  return m.latest ? t("summoning.model_latest", { model: m.label }) : m.label;
+}
 
 export function canonicalModelId(model: string): string {
   const trimmed = model.trim();
@@ -591,7 +600,7 @@ export function SummoningCircle({
                         )}
                         {options.map((m) => (
                           <option key={m.id} value={m.id}>
-                            {m.label}
+                            {modelLabel(m)}
                           </option>
                         ))}
                         {leadUnavailableForRow.map((p) => (
@@ -848,7 +857,7 @@ export function UpdateModelsSection({
           <option value="">{t("summoning.bulk_choose")}</option>
           {models.map((m) => (
             <option key={m.id} value={m.id}>
-              {m.label}
+              {modelLabel(m)}
             </option>
           ))}
         </select>

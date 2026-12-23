@@ -980,8 +980,8 @@ func TestProjectShow(t *testing.T) {
 		"install=go tool task install REPOSITORY, install_questions=always DEFAULT, install_builds=true DEFAULT, push=standard DEFAULT, push_strategy=wish DEFAULT, babysit=true DEFAULT, watch_commands= DEFAULT, serve_commands= DEFAULT, gates_off= DEFAULT, config_branch= DEFAULT"; got != want {
 		t.Errorf("both files: %s; want %s", got, want)
 	}
-	if p, m, ok := ResolveWorkerSeat(home, planv1.WorkerKind_WORKER_KIND_WORK); !ok || p != planv1.Provider_PROVIDER_CLAUDE || m != "claude-sonnet-5-5" {
-		t.Errorf("migrated work seat = (%v, %q, %v); want (PROVIDER_CLAUDE, claude-sonnet-5-5, true)", p, m, ok)
+	if p, m, ok := ResolveWorkerSeat(home, planv1.WorkerKind_WORKER_KIND_WORK); !ok || p != planv1.Provider_PROVIDER_CLAUDE || m != "sonnet" {
+		t.Errorf("migrated work seat = (%v, %q, %v); want (PROVIDER_CLAUDE, sonnet, true): an alias follows the newest", p, m, ok)
 	}
 
 	// A malformed file is a problem shown, not a failure: the other file still counts.
@@ -1227,8 +1227,8 @@ func TestLeadCircleAndMigration(t *testing.T) {
 	if got := byKind[planv1.WorkerKind_WORKER_KIND_WORK]; got.GetProvider() != planv1.Provider_PROVIDER_ANTIGRAVITY || got.GetModel() != "gemini-4-argon-high" {
 		t.Errorf("migrated work row = %v, want antigravity / gemini-4-argon-high", got)
 	}
-	if got := byKind[planv1.WorkerKind_WORKER_KIND_QUESTION]; got.GetProvider() != planv1.Provider_PROVIDER_CLAUDE || got.GetModel() != "claude-haiku-5-5" {
-		t.Errorf("migrated question row = %v, want claude / claude-haiku-5-5", got)
+	if got := byKind[planv1.WorkerKind_WORKER_KIND_QUESTION]; got.GetProvider() != planv1.Provider_PROVIDER_CLAUDE || got.GetModel() != "haiku" {
+		t.Errorf("migrated question row = %v, want claude / haiku: an alias follows the newest", got)
 	}
 	rem, err := ReadSettings(devFile)
 	if err != nil {
@@ -1318,8 +1318,8 @@ func TestLeadCircleAndMigration(t *testing.T) {
 }
 
 // TestLeadCircleProvidersAndModels (W417): GetCircle offers only providers that are installed and signed in,
-// takes Antigravity models from `agy models` and Claude/Codex models from the shared price table, ensures every
-// offered model ID is in usage.DefaultTable().Models, and offers Antigravity on the lead row when terminal-driven
+// takes Antigravity models from `agy models`, priced or not, and Claude/Codex models from the shared price table when
+// their command line lists none, and offers Antigravity on the lead row when terminal-driven
 // while explaining why when the driven lead is active.
 func TestLeadCircleProvidersAndModels(t *testing.T) {
 	t.Parallel()
@@ -1350,8 +1350,8 @@ func TestLeadCircleProvidersAndModels(t *testing.T) {
 	writeExecutable("codex", "#!/bin/sh\nexit 0\n", "@exit /b 0\r\n")
 	writeExecutable(
 		"agy",
-		"#!/bin/sh\nif [ \"$1\" = \"models\" ]; then\n  printf 'Available models:\\r\\n\\r\\n  \\r  gemini-4-argon-high\\r\\n  gemini-3.8-flash-high (default)\\r\\n  unpriced-experimental-model\\r\\n'\n  exit 0\nfi\nexit 0\n",
-		"@echo off\r\nif not \"%~1\"==\"models\" exit /b 0\r\necho Available models:\r\necho.\r\necho   gemini-4-argon-high\r\necho   gemini-3.8-flash-high (default)\r\necho   unpriced-experimental-model\r\nexit /b 0\r\n",
+		"#!/bin/sh\nif [ \"$1\" = \"models\" ]; then\n  printf 'Available models:\\r\\n\\r\\n  \\r  gemini-4-argon-high\\r\\n  gemini-3.8-flash-high (default)\\r\\n  unpriced-experimental-model\\r\\n  gemini-9-experimental\\r\\n'\n  exit 0\nfi\nexit 0\n",
+		"@echo off\r\nif not \"%~1\"==\"models\" exit /b 0\r\necho Available models:\r\necho.\r\necho   gemini-4-argon-high\r\necho   gemini-3.8-flash-high (default)\r\necho   unpriced-experimental-model\r\necho   gemini-9-experimental\r\nexit /b 0\r\n",
 	)
 
 	// Sign in Claude and Antigravity, leave Codex unsigned.
@@ -1397,7 +1397,8 @@ func TestLeadCircleProvidersAndModels(t *testing.T) {
 	seenModels := make(map[string]*planv1.CircleModel)
 	for _, m := range res.Msg.GetModels() {
 		seenModels[m.GetId()] = m
-		if _, ok := table.Models[m.GetId()]; !ok {
+		// This claude lists no model: the table serves for it. agy's list is offered priced or not (Q64 A).
+		if _, ok := table.Models[m.GetId()]; !ok && m.GetProvider() == planv1.Provider_PROVIDER_CLAUDE {
 			t.Errorf("offered model %q is not in usage.DefaultTable().Models", m.GetId())
 		}
 		if m.GetLabel() == "" {
@@ -1417,6 +1418,12 @@ func TestLeadCircleProvidersAndModels(t *testing.T) {
 	}
 	if _, ok := seenModels["gemini-3.8-flash-high"]; !ok {
 		t.Errorf("gemini-3.8-flash-high from agy models missing from offered models")
+	}
+	if m := seenModels["gemini-9-experimental"]; m == nil || m.GetLabel() != "gemini-9-experimental" {
+		t.Errorf("gemini-9-experimental from agy models = %v; want offered though unpriced", m)
+	}
+	if _, ok := seenModels["unpriced-experimental-model"]; ok {
+		t.Error("unpriced-experimental-model offered: not an Antigravity id")
 	}
 	if _, ok := seenModels["gemini-4-argon-medium"]; ok {
 		t.Errorf("gemini-4-argon-medium was offered even though `agy models` did not list it")

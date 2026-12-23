@@ -180,6 +180,7 @@ export {
   UpdateModelsSection,
   canonicalModelId,
   loadOf,
+  modelLabel,
 } from "@/src/summoning-circle.tsx";
 export {
   LastPushes,
