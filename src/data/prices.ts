@@ -194,12 +194,15 @@ export function resolveModelToTable(
 
   // Common aliases
   switch (m) {
+    case "fable":
+    case "claude-fable":
+      return "claude-fable-5-2";
     case "sonnet":
     case "claude-sonnet":
-      return "claude-sonnet-5-5";
+      return "claude-sonnet-5-6";
     case "opus":
     case "claude-opus":
-      return "claude-opus-5-5";
+      return "claude-opus-5-6";
     case "haiku":
     case "claude-haiku":
       return "claude-haiku-5-5";

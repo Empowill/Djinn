@@ -119,15 +119,18 @@ var CircleRowOrder = []planv1.WorkerKind{
 // circleModelAliases maps human-readable labels, short aliases, and legacy unverified identifiers to canonical model
 // identifiers in the shared price table (internal/usage/prices.yaml) so Djinn always stores and sends verified IDs.
 var circleModelAliases = map[string]string{
+	"claude fable 5.2":          "claude-fable-5-2",
 	"claude fable 5.1":          "claude-fable-5-1",
-	"fable":                     "claude-fable-5-1",
+	"fable":                     "claude-fable-5-2",
+	"claude sonnet 5.6":         "claude-sonnet-5-6",
 	"claude sonnet 5.5":         "claude-sonnet-5-5",
-	"sonnet":                    "claude-sonnet-5-5",
+	"sonnet":                    "claude-sonnet-5-6",
 	"claude sonnet 4.5":         "claude-sonnet-4-5",
 	"claude opus 5.8":           "claude-opus-5-5",
 	"claude-opus-5-8":           "claude-opus-5-5",
+	"claude opus 5.6":           "claude-opus-5-6",
 	"claude opus 5.5":           "claude-opus-5-5",
-	"opus":                      "claude-opus-5-5",
+	"opus":                      "claude-opus-5-6",
 	"claude haiku 5.5":          "claude-haiku-5-5",
 	"haiku":                     "claude-haiku-5-5",
 	"gpt-5.5":                   "gpt-5.5",

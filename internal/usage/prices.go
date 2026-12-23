@@ -184,12 +184,14 @@ func (t *PriceTable) ResolveModel(model string, provider planv1.Provider) string
 
 	// Check common aliases
 	switch m {
-	case "fable", "claude-fable", "claude fable 5.1":
+	case "fable", "claude-fable", "claude fable 5.2":
+		return "claude-fable-5-2"
+	case "claude fable 5.1":
 		return "claude-fable-5-1"
 	case "sonnet", "claude-sonnet":
-		return "claude-sonnet-5-5"
+		return "claude-sonnet-5-6"
 	case "opus", "claude-opus":
-		return "claude-opus-5-5"
+		return "claude-opus-5-6"
 	case "haiku", "claude-haiku":
 		return "claude-haiku-5-5"
 	case "argon", "gemini-argon", "gemini-4-argon", "gemini 4 argon", "gemini 4 argon (high)":

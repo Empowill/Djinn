@@ -164,11 +164,13 @@ func TestResolveModel(t *testing.T) {
 		{"empty fake", "", planv1.Provider_PROVIDER_FAKE, ""},
 		{"exact", "claude-opus-5-5", planv1.Provider_PROVIDER_CLAUDE, "claude-opus-5-5"},
 		{"vendor prefix and case", "Anthropic/Claude-Opus-5-5", planv1.Provider_PROVIDER_CLAUDE, "claude-opus-5-5"},
-		{"sonnet", "sonnet", planv1.Provider_PROVIDER_CLAUDE, "claude-sonnet-5-5"},
-		{"claude-sonnet", "claude-sonnet", planv1.Provider_PROVIDER_CLAUDE, "claude-sonnet-5-5"},
-		{"fable", "fable", planv1.Provider_PROVIDER_CLAUDE, "claude-fable-5-1"},
+		{"sonnet", "sonnet", planv1.Provider_PROVIDER_CLAUDE, "claude-sonnet-5-6"},
+		{"claude-sonnet", "claude-sonnet", planv1.Provider_PROVIDER_CLAUDE, "claude-sonnet-5-6"},
+		{"fable", "fable", planv1.Provider_PROVIDER_CLAUDE, "claude-fable-5-2"},
 		{"claude-fable-5-1", "claude-fable-5-1", planv1.Provider_PROVIDER_CLAUDE, "claude-fable-5-1"},
-		{"opus", "opus", planv1.Provider_PROVIDER_CLAUDE, "claude-opus-5-5"},
+		{"opus", "opus", planv1.Provider_PROVIDER_CLAUDE, "claude-opus-5-6"},
+		{"claude-opus-5-6", "claude-opus-5-6", planv1.Provider_PROVIDER_CLAUDE, "claude-opus-5-6"},
+		{"claude-sonnet-5-6", "claude-sonnet-5-6", planv1.Provider_PROVIDER_CLAUDE, "claude-sonnet-5-6"},
 		{"haiku", "claude-haiku", planv1.Provider_PROVIDER_CLAUDE, "claude-haiku-5-5"},
 		{"argon", "argon", planv1.Provider_PROVIDER_ANTIGRAVITY, "gemini-4-argon-high"},
 		{"gemini-4-argon", "gemini-4-argon", planv1.Provider_PROVIDER_ANTIGRAVITY, "gemini-4-argon-high"},
@@ -217,6 +219,15 @@ func TestEstimate(t *testing.T) {
 		// claude-opus-5-5 (1-hour cache write of claude -p): (3*4 + 286*20 + 47074*0.20 + 18102*8.0) / 1e6 = 0.1599628.
 		{"claude-opus-5-5 1h cache write", &planv1.Usage{InputTokens: 3, OutputTokens: 286, CacheReadTokens: 47074, CacheWriteTokens: 18102},
 			"claude-opus-5-5", 0.1599628, true},
+		// claude-opus-5-6: (1000*4 + 500*20 + 2000*0.20 + 1000*8.0) / 1e6 = 22400 / 1e6 = 0.0224.
+		{"claude-opus-5-6", &planv1.Usage{InputTokens: 1000, OutputTokens: 500, CacheReadTokens: 2000, CacheWriteTokens: 1000},
+			"claude-opus-5-6", 0.0224, true},
+		// claude-sonnet-5-6: (1000*2 + 500*10 + 2000*0.10 + 1000*4.0) / 1e6 = 11200 / 1e6 = 0.0112.
+		{"claude-sonnet-5-6", &planv1.Usage{InputTokens: 1000, OutputTokens: 500, CacheReadTokens: 2000, CacheWriteTokens: 1000},
+			"claude-sonnet-5-6", 0.0112, true},
+		// claude-fable-5-2: (1000*8 + 500*40 + 2000*0.20 + 1000*16.0) / 1e6 = 44400 / 1e6 = 0.0444.
+		{"claude-fable-5-2", &planv1.Usage{InputTokens: 1000, OutputTokens: 500, CacheReadTokens: 2000, CacheWriteTokens: 1000},
+			"claude-fable-5-2", 0.0444, true},
 		// gemini-4-argon-high: (1778032*2 + (282495-29581)*12 + 29581*12 + 15863821*0.20) / 1e6 = 10.1187682.
 		{"gemini-4-argon-high", &planv1.Usage{InputTokens: 1778032, OutputTokens: 282495, ThinkingTokens: 29581, CacheReadTokens: 15863821},
 			"Gemini 4 Argon (High)", 10.1187682, true},
